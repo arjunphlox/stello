@@ -125,6 +125,17 @@ private struct RootView: View {
             .task { FolderWriteObserver.shared.start(container: container) }
             // Re-read the folders in Settings › Folders (changed files only).
             .task { FolderSources.shared.refreshAll() }
+            #if os(macOS)
+            // On the Mac, switching back from Finder or an editor doesn't change scenePhase:
+            // read the folders again when Stello comes to the front, and every minute while
+            // it's in front, so edits made in the files show up.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                FolderSources.shared.refreshAll()
+            }
+            .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in
+                if NSApp.isActive { FolderSources.shared.refreshAll() }
+            }
+            #endif
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     FolderSources.shared.refreshAll()

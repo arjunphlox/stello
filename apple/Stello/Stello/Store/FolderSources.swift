@@ -321,7 +321,7 @@ final class FolderSources {
             }
         }
         lookup = out
-        held = Set(out.compactMap { id, locs in locs.contains { !$0.found } ? id.lowercased() : nil })
+        held = Set(out.compactMap { id, locs in FolderWriter.isLibraryID(id) && locs.contains { !$0.found } ? id.lowercased() : nil })
     }
 
     /// True when an added folder holds a Stello file for the item: only those show (grid part 1).
