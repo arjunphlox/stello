@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import Combine
 
 #if os(macOS)
 import AppKit
