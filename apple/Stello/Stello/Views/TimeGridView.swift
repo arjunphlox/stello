@@ -144,6 +144,9 @@ struct TimeGridView: View {
     @State private var pendingSlug: String?
     /// The full view: the card (index into layout.cards) that fills the frame.
     @State private var full: Int?
+    #if DEBUG
+    @State private var shotFull = UserDefaults.standard.integer(forKey: "screenshotCalendarFull") > 0
+    #endif
     @FocusState private var focused: Bool
 
     private var homeYear: Int { TimeGridDates.homeWeek().year }
@@ -1092,8 +1095,6 @@ struct TimeGridView: View {
             // Screenshot runs: `-screenshotCalendarZoom 0.6` starts zoomed out around Stello.
             let shotZoom = UserDefaults.standard.double(forKey: "screenshotCalendarZoom")
             if shotZoom > 0 { filled = false; cam = .centred(on: .zero, k: CGFloat(shotZoom), size: size) }
-            // `-screenshotCalendarFull 1`: opens the newest save's full view.
-            if UserDefaults.standard.integer(forKey: "screenshotCalendarFull") > 0, let i = fullOrder.first { openFull(i, animated: false) }
             #endif
             updateLabel(force: true)
         } else if let keepFull {
@@ -1106,6 +1107,10 @@ struct TimeGridView: View {
         } else if sizeChanged {
             cam = clamped(cam)
         }
+        #if DEBUG
+        // `-screenshotCalendarFull 1`: opens the newest save's full view once saves are in.
+        if shotFull, let i = fullOrder.first { shotFull = false; openFull(i, animated: false) }
+        #endif
         if let slug = pendingSlug, let idx = items.firstIndex(where: { $0.slug == slug }) {
             pendingSlug = nil
             if TimeGridDates.isoWeek(items[idx].addedAt).year != year { setYear(TimeGridDates.isoWeek(items[idx].addedAt).year) }
