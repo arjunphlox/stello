@@ -61,9 +61,9 @@ final class WindowChromeController {
         let y: CGFloat
         var x: CGFloat
         if calendarChrome {
-            // Centred on the calendar's frame line, 10pt past its rounded corner.
+            // Centred on the calendar's frame line, starting on its left edge.
             x = StelloLayout.calendarButtonsX
-            y = (titlebarContainer.frame.height - StelloLayout.calendarFrameLineY - buttonSize.height / 2).rounded()
+            y = titlebarContainer.frame.height - StelloLayout.calendarFrameLineY - buttonSize.height / 2
         } else {
             // Window inset reaches the header card edge; header padding is the 12pt gap inside the card.
             let inset = StelloLayout.windowInset + StelloLayout.headerPadding

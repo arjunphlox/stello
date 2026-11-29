@@ -76,6 +76,19 @@ struct TimeGridView: View {
     static let col = TimeGridLayout.column
     static let inset: CGFloat = 16
     static let radius: CGFloat = 14
+    /// Mac: the frame sits 20 in on every side (top line through the window buttons'
+    /// centre, where macOS puts them in a short title bar) with a 12 smooth corner,
+    /// and its top-left corner opens around the buttons and the pill. Elsewhere the
+    /// prototype's 16 / 14 with the corner drawn.
+    #if os(macOS)
+    private let inset = StelloLayout.calendarFrameInset
+    private let radius = StelloLayout.calendarFrameRadius
+    private var openCorner: Bool { windowButtons > 0 }
+    #else
+    private let inset = Self.inset
+    private let radius = Self.radius
+    private let openCorner = false
+    #endif
     /// A column narrower than this on screen: paint small pictures instead of cards.
     static let paintColumn: CGFloat = 36
     /// More cards than this in view: paint.
@@ -124,14 +137,14 @@ struct TimeGridView: View {
     // MARK: - Frame
 
     private func frameRect(_ s: CGSize) -> CGRect {
-        let t = max(Self.inset, topInset + 8)
-        return CGRect(x: Self.inset, y: t, width: max(0, s.width - 2 * Self.inset),
+        let t = max(inset, topInset + 8)
+        return CGRect(x: inset, y: t, width: max(0, s.width - 2 * inset),
                       height: max(0, s.height - bottomReserve - t))
     }
 
     /// Prototype option 2: the frame line breaks 10pt past its rounded corner; the
     /// window buttons (if any) sit in that gap, then the time pill 12pt after them.
-    private var gapStart: CGFloat { Self.inset + Self.radius + 10 }
+    private var gapStart: CGFloat { openCorner ? inset : inset + radius + 10 }
     private var pillX: CGFloat { gapStart + (windowButtons > 0 ? windowButtons + 12 : 0) }
 
     private func minK(_ s: CGSize) -> CGFloat {
@@ -212,7 +225,7 @@ struct TimeGridView: View {
             }
         }
         .frame(width: s.width, height: s.height, alignment: .topLeading)
-        .clipShape(TimeGridClip(rect: filled ? f : CGRect(origin: .zero, size: s), radius: filled ? Self.radius : 0))
+        .clipShape(TimeGridClip(rect: filled ? f : CGRect(origin: .zero, size: s), radius: filled ? radius : 0))
         .contentShape(Rectangle())
         .gesture(panGesture)
         .simultaneousGesture(pinchGesture)
@@ -429,12 +442,17 @@ struct TimeGridView: View {
     }
 
     private func framePath(_ f: CGRect) -> Path {
-        let l = f.minX + 0.5, t = f.minY + 0.5, r = f.maxX - 0.5, b = f.maxY - 0.5, rad = Self.radius
+        let l = f.minX + 0.5, t = f.minY + 0.5, r = f.maxX - 0.5, b = f.maxY - 0.5, rad = radius
         let g0 = gapStart - 6, g1 = pillX - 6 + pillWidth + 12
         var p = Path()
         p.move(to: CGPoint(x: g1, y: t))
         p.addArc(tangent1End: CGPoint(x: r, y: t), tangent2End: CGPoint(x: r, y: b), radius: rad)
         p.addArc(tangent1End: CGPoint(x: r, y: b), tangent2End: CGPoint(x: l, y: b), radius: rad)
+        if openCorner {
+            // The left side stops below the window buttons (their radius + 6).
+            p.addLine(to: CGPoint(x: l, y: t + 13))
+            return p
+        }
         p.addArc(tangent1End: CGPoint(x: l, y: b), tangent2End: CGPoint(x: l, y: t), radius: rad)
         p.addArc(tangent1End: CGPoint(x: l, y: t), tangent2End: CGPoint(x: r, y: t), radius: rad)
         p.addLine(to: CGPoint(x: g0, y: t))
@@ -476,7 +494,7 @@ struct TimeGridView: View {
         .fixedSize()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
         .help("Go to a time")
-        .offset(x: pillX, y: f.minY - 16)
+        .offset(x: pillX, y: f.minY + 0.5 - 16)   // centred on the 1pt line
     }
 
     private struct MenuYear: Identifiable {
@@ -501,6 +519,15 @@ struct TimeGridView: View {
         let text: String
         let target: CGPoint?
         let now: Bool
+    }
+
+    /// A dot on a frame edge sits centred on the 1pt line, which is drawn half a
+    /// point inside the frame rect.
+    private func onLine(_ p: CGPoint, _ f: CGRect) -> CGPoint {
+        var q = p
+        if abs(q.x - f.minX) < 1 { q.x = f.minX + 0.5 } else if abs(q.x - f.maxX) < 1 { q.x = f.maxX - 0.5 }
+        if abs(q.y - f.minY) < 1 { q.y = f.minY + 0.5 } else if abs(q.y - f.maxY) < 1 { q.y = f.maxY - 0.5 }
+        return q
     }
 
     private func edgeDotList(_ c: TimeGridCamera, _ s: CGSize, _ f: CGRect) -> [EdgeDot] {
@@ -535,7 +562,7 @@ struct TimeGridView: View {
             default: pt = CGPoint(x: cx, y: f.maxY); arrow = "↓ \(b.g.short)"
             }
             if side == "t", pt.x < pillX + pillWidth + 24 { continue }
-            dots.append(EdgeDot(id: side, point: pt, text: arrow,
+            dots.append(EdgeDot(id: side, point: onLine(pt, f), text: arrow,
                                 target: CGPoint(x: b.g.x + b.g.width / 2, y: (b.g.top + b.g.bottom) / 2), now: false))
         }
         // Recent: the Stello card, when it's off screen (or another year is showing).
@@ -551,7 +578,7 @@ struct TimeGridView: View {
             var x = cx + dx * kk, y = cy + dy * kk
             if kx < ky { y = max(f.minY + 24, min(f.maxY - 24, y)) } else { x = max(f.minX + 24, min(f.maxX - 24, x)) }
             if ky <= kx, dy < 0 { x = max(x, pillX + pillWidth + 24) }
-            dots.append(EdgeDot(id: "now", point: CGPoint(x: x, y: y), text: "Recent · back to Stello", target: nil, now: true))
+            dots.append(EdgeDot(id: "now", point: onLine(CGPoint(x: x, y: y), f), text: "Recent · back to Stello", target: nil, now: true))
         }
         return dots
     }
