@@ -823,17 +823,6 @@ struct MasonryGridView: View {
                     onOpen: { onCardTap(item) }
                 )
                 .overlay { GridSelectionMark(isSelected: selection.contains(item)) }
-                .overlay(alignment: .topLeading) {
-                    // Split view: a dot on cards already on the canvas (web `.on-canvas`).
-                    if CanvasStore.shared.viewMode == .split, CanvasStore.shared.doc.contains(item.slug) {
-                        Circle()
-                            .fill(theme.accentColor)
-                            .frame(width: 10, height: 10)
-                            .overlay(Circle().stroke(.black.opacity(0.35), lineWidth: 2))
-                            .padding(10)
-                            .allowsHitTesting(false)
-                    }
-                }
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(selection.contains(item) ? .isSelected : [])
@@ -856,8 +845,10 @@ struct MasonryGridView: View {
     // MARK: - Selection
 
     private var canvasDragEnabled: Bool {
+        // The Mac dragged cards onto the canvas only in Split view (gone): a drag
+        // draws a selection box instead.
         #if os(macOS)
-        CanvasStore.shared.viewMode == .split
+        false
         #else
         true
         #endif

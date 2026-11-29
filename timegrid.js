@@ -1040,7 +1040,7 @@
     }
     requestAnimationFrame(gapNow);
   }
-  function wantActive() { return !html.classList.contains('view-canvas') && !html.classList.contains('view-split'); }
+  function wantActive() { return !html.classList.contains('view-canvas'); }
   function init() {
     App = window.StelloApp; if (!App) return;
     setActive(wantActive());

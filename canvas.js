@@ -1443,14 +1443,11 @@
     localStorage.setItem(VIEW_KEY, mode);
     const html = document.documentElement;
     html.classList.toggle('view-canvas', mode === 'canvas');
-    html.classList.toggle('view-split', mode === 'split');
-    // Where the canvas lives: inside the grid column (canvas) or beside it (split).
-    if (mode === 'split') { if (els.root.parentElement !== mc.parentElement) mc.after(els.root); }
-    else if (els.root.parentElement !== mc) mc.appendChild(els.root);
+    html.classList.remove('view-split');   // an older page may still carry it
+    if (els.root.parentElement !== mc) mc.appendChild(els.root);
     els.root.hidden = mode === 'grid';
-    // Zoom sits in the bottom bar in canvas view, inside the canvas panel in split.
-    if (mode === 'split') { if (els.zoom.parentElement !== els.root) els.root.appendChild(els.zoom); if (els.docbox.parentElement !== els.root) els.root.appendChild(els.docbox); }
-    else {
+    // Zoom sits in the bottom bar.
+    {
       const bar0 = els.switch.parentElement;
       if (bar0 && bar0.lastElementChild !== els.zoom) bar0.appendChild(els.zoom);
       // Canvas view: the canvas name follows the view switch.
@@ -1992,7 +1989,7 @@
 
   function bindGridDrag() {
     const mc = mainEl(); if (!mc) return;
-    const active = () => mode === 'split' || (mode === 'grid' && isPhone());
+    const active = () => mode === 'grid' && isPhone();
     // The browser's own image drag would swallow the pointer events.
     mc.addEventListener('dragstart', (e) => { if (active() && e.target.closest && e.target.closest('.grid-container .card')) e.preventDefault(); });
     // Touch: a plain swipe scrolls the grid; press and hold a card to pick it up.
@@ -2440,8 +2437,6 @@
     // Keys (canvas view only; fields keep their own keys).
     window.addEventListener('keydown', (e) => {
       if (mode === 'grid') return;
-      // Split: the canvas takes keys only while you are working in it.
-      if (mode === 'split' && !overCanvas && !els.root.contains(document.activeElement)) return;
       if (e.target && e.target.matches && e.target.matches('input, textarea, [contenteditable="true"]')) return;
       if (document.querySelector('.modal-overlay:not([hidden]), .settings-modal.open')) return;
       if (e.code === 'Space') { spaceDown = true; els.stage.classList.add('is-hand'); if (e.target === els.stage || e.target === document.body) e.preventDefault(); return; }
@@ -2742,7 +2737,7 @@
     setMode(start, { quiet: true });
     pullDoc();
     window.addEventListener('focus', () => { if (!dirty && !pushing) pullDoc(); });
-    window.StelloCanvas = { setMode, addAuto, addMany, ownsTouchHold: () => mode === 'split' || (mode === 'grid' && isPhone()), addAt: (slugs, sx, sy) => addToCanvas(slugs, screenToWorld(sx, sy)), has: (s) => !!cardRec(s), setReturn: (v) => localStorage.setItem(RETURN_KEY, v), focusOn, centerOn: (sx, sy, k) => { const w = screenToWorld(sx, sy); const r = stageRect(); view.k = k; view.x = r.width / 2 - w.x * k; view.y = r.height / 2 - w.y * k; schedule(); }, fit: () => fit(true), get view() { return view; }, zoomAt, stepZoom, flyTo, select: (s) => { sel = s; schedule(true); } };
+    window.StelloCanvas = { setMode, addAuto, addMany, ownsTouchHold: () => mode === 'grid' && isPhone(), addAt: (slugs, sx, sy) => addToCanvas(slugs, screenToWorld(sx, sy)), has: (s) => !!cardRec(s), setReturn: (v) => localStorage.setItem(RETURN_KEY, v), focusOn, centerOn: (sx, sy, k) => { const w = screenToWorld(sx, sy); const r = stageRect(); view.k = k; view.x = r.width / 2 - w.x * k; view.y = r.height / 2 - w.y * k; schedule(); }, fit: () => fit(true), get view() { return view; }, zoomAt, stepZoom, flyTo, select: (s) => { sel = s; schedule(true); } };
   }
   if (window.StelloApp) init();
   else document.addEventListener('stello:ready', init, { once: true });

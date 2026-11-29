@@ -131,8 +131,8 @@ struct ContentView: View {
         let sortedItems = screenshotItems
 
         // Canvas screenshots: a throwaway local canvas with the first few items.
-        if args.contains("-screenshotCanvas") || args.contains("-screenshotSplit") {
-            canvasStore.viewMode = args.contains("-screenshotSplit") ? .split : .canvas
+        if args.contains("-screenshotCanvas") {
+            canvasStore.viewMode = .canvas
             // -screenshotLayer1: a tight 4 × 3 block so families form, with the first
             // card selected so its Layer 1 lines show (and -screenshotDetails opens ≡).
             let layer1 = args.contains("-screenshotLayer1")
@@ -287,12 +287,11 @@ struct ContentView: View {
             // Cards + header keep their exact baseline x via compensating padding/frames.
             let gridColumnWidth = gridWidth + StelloLayout.windowInset
 
-            // Grid / Split / Canvas (web #94-#99). Split: grid on the left (46%),
-            // the canvas as an inset panel on the right. Canvas: the grid leaves the
-            // hierarchy entirely, so nothing renders behind it (web #98 lesson).
+            // Calendar / Constellation (Split is gone: CanvasStore reads an old saved
+            // Split as Constellation). Constellation: the calendar leaves the hierarchy
+            // entirely, so nothing renders behind it (web #98 lesson).
             let mode = canvasStore.viewMode
-            let splitGridWidth = ((gridWidth - StelloLayout.columnGap) * 0.46).rounded()
-            let shownGridWidth = mode == .split ? splitGridWidth : gridWidth
+            let shownGridWidth = gridWidth
             let canvasFullBleed = mode == .canvas && !panelOpen
             // The calendar draws its own frame inset on both sides, so it takes the
             // whole window width (else its right margin gets an extra window inset).
@@ -337,13 +336,7 @@ struct ContentView: View {
                 .layoutPriority(0)
                 }
 
-                if mode == .split {
-                    CanvasView(isPanel: true, onOpen: openFromCanvas)
-                        .frame(width: max(0, gridWidth - StelloLayout.columnGap - splitGridWidth))
-                        .padding(.top, StelloLayout.windowInset)
-                        .padding(.bottom, StelloLayout.bottomEdgeGap())
-                        .transition(.opacity)
-                } else if mode == .canvas {
+                if mode == .canvas {
                     CanvasView(showsZoom: false, onOpen: openFromCanvas)
                         .overlay(alignment: .bottom) {
                             CanvasBottomBar(
