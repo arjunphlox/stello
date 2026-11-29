@@ -67,8 +67,11 @@ struct TimeGridView: View {
     let libraryCount: Int
     /// Window safe area at the top (iPhone status bar).
     var topInset: CGFloat = 0
-    /// Space the Mac window buttons need at the top left.
-    var leadingInset: CGFloat = 0
+    /// Width of the window buttons that sit on the frame line, top left (0 = none).
+    var windowButtons: CGFloat = 0
+    /// The old grid's column count at this window width: the cards' title and
+    /// pill sizes follow it, so they match the grid card exactly.
+    var gridColumns: Int = 6
     /// Room the bottom bar takes.
     var bottomReserve: CGFloat = 64
     var onOpen: (Item) -> Void
@@ -76,6 +79,21 @@ struct TimeGridView: View {
     static let col = TimeGridLayout.column
     static let inset: CGFloat = 16
     static let radius: CGFloat = 14
+    /// Mac: the frame sits 24 in on the sides, the top and above the bar (top line through the window buttons'
+    /// centre, where macOS puts them in a short title bar) with a 12 smooth corner,
+    /// and its top-left corner opens around the buttons and the pill. Elsewhere the
+    /// prototype's 16 / 14 with the corner drawn.
+    #if os(macOS)
+    private let inset = StelloLayout.calendarFrameInset
+    private let frameTop = StelloLayout.calendarFrameTop
+    private let radius = StelloLayout.calendarFrameRadius
+    private var openCorner: Bool { windowButtons > 0 }
+    #else
+    private let inset = Self.inset
+    private let frameTop = Self.inset
+    private let radius = Self.radius
+    private let openCorner = false
+    #endif
     /// A column narrower than this on screen: paint small pictures instead of cards.
     static let paintColumn: CGFloat = 36
     /// More cards than this in view: paint.
@@ -124,12 +142,20 @@ struct TimeGridView: View {
     // MARK: - Frame
 
     private func frameRect(_ s: CGSize) -> CGRect {
-        let t = max(Self.inset, topInset + 8)
-        return CGRect(x: Self.inset, y: t, width: max(0, s.width - 2 * Self.inset),
+        let t = max(frameTop, topInset + 8)
+        return CGRect(x: inset, y: t, width: max(0, s.width - 2 * inset),
                       height: max(0, s.height - bottomReserve - t))
     }
 
-    private var pillX: CGFloat { max(Self.inset + Self.radius + 10, leadingInset) }
+    /// Prototype option 2: the frame line breaks 10pt past its rounded corner; the
+    /// window buttons (if any) sit in that gap, then the time pill 12pt after them.
+    private var gapStart: CGFloat { openCorner ? inset : inset + radius + 10 }
+    private var pillX: CGFloat { gapStart + (windowButtons > 0 ? windowButtons + pillGap : 0) }
+    #if os(macOS)
+    private let pillGap = StelloLayout.calendarPillGap
+    #else
+    private let pillGap: CGFloat = 12
+    #endif
 
     private func minK(_ s: CGSize) -> CGFloat {
         let b = layout.bounds.width
@@ -209,7 +235,7 @@ struct TimeGridView: View {
             }
         }
         .frame(width: s.width, height: s.height, alignment: .topLeading)
-        .clipShape(TimeGridClip(rect: filled ? f : CGRect(origin: .zero, size: s), radius: filled ? Self.radius : 0))
+        .clipShape(TimeGridClip(rect: filled ? f : CGRect(origin: .zero, size: s), radius: filled ? radius : 0))
         .contentShape(Rectangle())
         .gesture(panGesture)
         .simultaneousGesture(pinchGesture)
@@ -238,10 +264,20 @@ struct TimeGridView: View {
         return pow(1.2, (log(k) / log(1.2) - 1e-6).rounded(.up))
     }
 
+    static func layoutZoom(_ k: CGFloat) -> CGFloat {
+        guard k > 0 else { return 1 }
+        return pow(1.04, (log(k) / log(1.04)).rounded())
+    }
+
     private func cardsLayer(_ vis: [Int], _ c: TimeGridCamera) -> some View {
         let bucket = zoomBucket(c.k)
         let drawWidth = Self.col * drawZoom(c.k)
         let overlays = c.k * Self.col >= 120
+        // Cards are laid out at (about) their screen size, so the old card's title,
+        // URL pill and badges keep their normal size at any zoom. k0 moves in 4%
+        // steps: a pan reuses the layer (Equatable token); a pinch re-lays it only
+        // every few frames, and the leftover scale is never more than 2%.
+        let k0 = Self.layoutZoom(c.k)
         var shown: [Int] = []
         var placed: [TimeGridPlaced] = []
         for i in vis {
@@ -252,22 +288,24 @@ struct TimeGridView: View {
             // the world layer draws its colour block.
             guard let id = itemID(card.index), covers.ready(id, width: drawWidth) else { continue }
             shown.append(i)
-            placed.append(TimeGridPlaced(item: item, rect: card.rect,
+            let r = card.rect
+            placed.append(TimeGridPlaced(item: item, rect: CGRect(x: r.minX * k0, y: r.minY * k0, width: r.width * k0, height: r.height * k0),
                                          miss: matches.map { !$0.contains(item.slug) } ?? false,
                                          glow: glowSlug == item.slug))
         }
         return TimeGridCards(
             placed: placed,
-            token: TimeGridCards.Token(ids: shown, bucket: bucket, drawWidth: drawWidth, overlays: overlays,
+            token: TimeGridCards.Token(ids: shown, bucket: bucket, k0: k0, drawWidth: drawWidth, overlays: overlays,
                                        matchVersion: matchVersion,
                                        glow: glowSlug, year: year, count: items.count),
-            columnWidth: Self.col * bucket,
+            columnWidth: Self.col * k0,
             drawWidth: drawWidth,
             overlays: overlays,
+            gridColumns: gridColumns,
             onOpen: onOpen
         )
         .equatable()
-        .scaleEffect(c.k, anchor: .topLeading)
+        .scaleEffect(c.k / k0, anchor: .topLeading)
         .offset(x: c.x, y: c.y)
     }
 
@@ -400,27 +438,33 @@ struct TimeGridView: View {
         let r = c.toScreen(layout.headerRect), k = c.k
         guard r.maxX > 0, r.minX < s.width, r.maxY > 0, r.minY < s.height else { return }
         let ink = theme.accentContrast
-        let title = ctx.resolve(Text("Stello").font(.karst(size: 22 * k)).tracking(-0.03 * 22 * k).foregroundStyle(ink))
+        // World units (the card is 200 wide), same as web: title 11, count 3, padding 4.
+        let title = ctx.resolve(Text("Stello").font(.karst(size: 11 * k)).tracking(-0.03 * 11 * k).foregroundStyle(ink))
         let ts = title.measure(in: CGSize(width: CGFloat.infinity, height: .infinity))
-        let base = CGPoint(x: r.minX + 8 * k, y: r.maxY - 8 * k + ts.height * 0.12)
+        let base = CGPoint(x: r.minX + 4 * k, y: r.maxY - 4 * k + ts.height * 0.12)
         ctx.draw(title, at: base, anchor: .bottomLeading)
-        let count = ctx.resolve(Text("\(libraryCount)").font(.karst(size: 6 * k)).foregroundStyle(ink.opacity(0.55)))
-        ctx.draw(count, at: CGPoint(x: base.x + ts.width + 1.5 * k, y: base.y - ts.height * 0.82), anchor: .topLeading)
+        let count = ctx.resolve(Text("\(libraryCount)").font(.karst(size: 3 * k)).foregroundStyle(ink.opacity(0.55)))
+        ctx.draw(count, at: CGPoint(x: base.x + ts.width + 0.75 * k, y: base.y - ts.height * 0.82), anchor: .topLeading)
         if 3 * k >= 9 {
             let tag = ctx.resolve(Text(Self.taglines[tagIndex % Self.taglines.count])
                 .font(.karst(size: 3 * k)).foregroundStyle(ink.opacity(0.55)))
-            ctx.draw(tag, at: CGPoint(x: r.maxX - 8 * k, y: r.maxY - 8 * k), anchor: .bottomTrailing)
+            ctx.draw(tag, at: CGPoint(x: r.maxX - 4 * k, y: r.maxY - 4 * k), anchor: .bottomTrailing)
         }
     }
 
     private func framePath(_ f: CGRect) -> Path {
-        let l = f.minX + 0.5, t = f.minY + 0.5, r = f.maxX - 0.5, b = f.maxY - 0.5, rad = Self.radius
-        let g0 = pillX - 6, g1 = pillX - 6 + pillWidth + 12
+        let l = f.minX + 0.5, t = f.minY + 0.5, r = f.maxX - 0.5, b = f.maxY - 0.5, rad = radius
+        let g0 = gapStart - 6, g1 = pillX - 6 + pillWidth + 12
         var p = Path()
         p.move(to: CGPoint(x: g1, y: t))
         p.addArc(tangent1End: CGPoint(x: r, y: t), tangent2End: CGPoint(x: r, y: b), radius: rad)
         p.addArc(tangent1End: CGPoint(x: r, y: b), tangent2End: CGPoint(x: l, y: b), radius: rad)
         p.addArc(tangent1End: CGPoint(x: l, y: b), tangent2End: CGPoint(x: l, y: t), radius: rad)
+        if openCorner {
+            // The left side stops below the window buttons (their radius + 6).
+            p.addLine(to: CGPoint(x: l, y: t + 13))
+            return p
+        }
         p.addArc(tangent1End: CGPoint(x: l, y: t), tangent2End: CGPoint(x: r, y: t), radius: rad)
         p.addLine(to: CGPoint(x: g0, y: t))
         return p
@@ -461,7 +505,7 @@ struct TimeGridView: View {
         .fixedSize()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
         .help("Go to a time")
-        .offset(x: pillX, y: f.minY - 16)
+        .offset(x: pillX, y: f.minY + 0.5 - 16)   // centred on the 1pt line
     }
 
     private struct MenuYear: Identifiable {
@@ -486,6 +530,15 @@ struct TimeGridView: View {
         let text: String
         let target: CGPoint?
         let now: Bool
+    }
+
+    /// A dot on a frame edge sits centred on the 1pt line, which is drawn half a
+    /// point inside the frame rect.
+    private func onLine(_ p: CGPoint, _ f: CGRect) -> CGPoint {
+        var q = p
+        if abs(q.x - f.minX) < 1 { q.x = f.minX + 0.5 } else if abs(q.x - f.maxX) < 1 { q.x = f.maxX - 0.5 }
+        if abs(q.y - f.minY) < 1 { q.y = f.minY + 0.5 } else if abs(q.y - f.maxY) < 1 { q.y = f.maxY - 0.5 }
+        return q
     }
 
     private func edgeDotList(_ c: TimeGridCamera, _ s: CGSize, _ f: CGRect) -> [EdgeDot] {
@@ -520,7 +573,7 @@ struct TimeGridView: View {
             default: pt = CGPoint(x: cx, y: f.maxY); arrow = "↓ \(b.g.short)"
             }
             if side == "t", pt.x < pillX + pillWidth + 24 { continue }
-            dots.append(EdgeDot(id: side, point: pt, text: arrow,
+            dots.append(EdgeDot(id: side, point: onLine(pt, f), text: arrow,
                                 target: CGPoint(x: b.g.x + b.g.width / 2, y: (b.g.top + b.g.bottom) / 2), now: false))
         }
         // Recent: the Stello card, when it's off screen (or another year is showing).
@@ -536,7 +589,7 @@ struct TimeGridView: View {
             var x = cx + dx * kk, y = cy + dy * kk
             if kx < ky { y = max(f.minY + 24, min(f.maxY - 24, y)) } else { x = max(f.minX + 24, min(f.maxX - 24, x)) }
             if ky <= kx, dy < 0 { x = max(x, pillX + pillWidth + 24) }
-            dots.append(EdgeDot(id: "now", point: CGPoint(x: x, y: y), text: "Recent · back to Stello", target: nil, now: true))
+            dots.append(EdgeDot(id: "now", point: onLine(CGPoint(x: x, y: y), f), text: "Recent · back to Stello", target: nil, now: true))
         }
         return dots
     }
@@ -1009,12 +1062,14 @@ struct TimeGridPlaced {
     let glow: Bool
 }
 
-/// The cards near the screen, at world size; the camera scales and moves the layer.
+/// The cards near the screen, laid out at about screen size (TimeGridView.layoutZoom);
+/// the camera scales the small leftover and moves the layer.
 /// Equatable on a token so a pan that shows the same cards skips this body.
 struct TimeGridCards: View, Equatable {
     struct Token: Equatable {
         let ids: [Int]
         let bucket: CGFloat
+        let k0: CGFloat
         let drawWidth: CGFloat
         let overlays: Bool
         let matchVersion: Int
@@ -1028,6 +1083,7 @@ struct TimeGridCards: View, Equatable {
     let columnWidth: CGFloat
     let drawWidth: CGFloat
     let overlays: Bool
+    let gridColumns: Int
     let onOpen: (Item) -> Void
 
     @Environment(\.appTheme) private var theme
@@ -1037,7 +1093,7 @@ struct TimeGridCards: View, Equatable {
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(placed, id: \.item.id) { p in
-                ItemCardView(item: p.item, resolvedColumns: overlays ? 3 : 12, columnWidth: columnWidth,
+                ItemCardView(item: p.item, resolvedColumns: overlays ? gridColumns : 12, columnWidth: columnWidth,
                              coverDrawWidth: drawWidth, onOpen: { onOpen(p.item) })
                     .frame(width: p.rect.width, height: p.rect.height, alignment: .top)
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
@@ -1314,7 +1370,13 @@ final class TimeGridCovers {
             ctx.autosaveEnabled = false
             var done: Set<UUID> = []
             for r in list {
-                guard let image = ctx.model(for: r.image) as? ItemImage,
+                // Fetch rather than model(for:): that hands back a stub for a row this
+                // context can't load (in-memory store, an image not saved yet), and
+                // reading it trips a SwiftData assertion.
+                let id = r.image
+                var fd = FetchDescriptor<ItemImage>(predicate: #Predicate { $0.persistentModelID == id })
+                fd.fetchLimit = 1
+                guard let image = (try? ctx.fetch(fd))?.first,
                       let data = image.data, !data.isEmpty else { continue }
                 if await CoverImageCache.decode(data, key: "\(r.key)-\(r.px)", maxPixels: r.px, cover: r.key) != nil {
                     done.insert(r.id)

@@ -418,35 +418,67 @@ struct MasonryGridView: View {
         GeometryReader { viewport in
             let safeTop = embedInPanelLayout ? 0 : Self.compactSafeTop(viewport)
             let bar = StelloLayout.controlBarHeight(compactPhone: isCompactPhone)
-            let bottom = StelloLayout.bottomEdgeGap(proxySafeBottom: viewport.safeAreaInsets.bottom)
+            let bottom = Self.calendarBarEdge != nil ? Self.calendarBarBottom : StelloLayout.bottomEdgeGap(proxySafeBottom: viewport.safeAreaInsets.bottom)
             TimeGridView(
                 items: allItems,
                 matches: cachedMatchSlugs,
                 libraryCount: libraryWindow?.count(loaded: allItems.count) ?? allItems.count,
                 topInset: safeTop,
-                leadingInset: Self.calendarLeadingInset,
-                bottomReserve: bar + bottom + 12,
+                windowButtons: calendarWindowButtons(viewport.size),
+                gridColumns: min(9, MasonryLayout(forcedColumns: nil).resolvedColumnCount(for: autoColumnsWidth ?? viewport.size.width)),
+                // Mac: the frame keeps its 32 margin above the bar too (even all round).
+                bottomReserve: bar + bottom + Self.calendarBarGap,
                 onOpen: { item in
                     if let onCardTap { onCardTap(item) } else { screenshotDetailItem = item }
                 }
             )
             .frame(width: viewport.size.width, height: viewport.size.height)
             .overlay(alignment: .bottom) {
-                bottomControlOverlay(safeBottom: viewport.safeAreaInsets.bottom)
+                bottomControlOverlay(safeBottom: viewport.safeAreaInsets.bottom, edge: Self.calendarBarEdge)
                     // With no panel open the calendar spans the whole window (ContentView),
                     // so the bar needs its own trailing window inset.
-                    .padding(.trailing, embedInPanelLayout && panelContent == .none && CanvasStore.shared.viewMode == .grid ? StelloLayout.windowInset : 0)
+                    .padding(.trailing, Self.calendarBarEdge == nil && embedInPanelLayout && panelContent == .none && CanvasStore.shared.viewMode == .grid ? StelloLayout.windowInset : 0)
             }
         }
         .onAppear { LaunchClock.gridAppeared(loaded: allItems.count) }
     }
 
-    /// The Mac window buttons sit over the calendar's top left.
-    private static var calendarLeadingInset: CGFloat {
+    /// Mac: the bar keeps the frame's 32 margin on the left and right.
+    private static var calendarBarEdge: CGFloat? {
         #if os(macOS)
-        StelloLayout.macTitleBarLeadingInset
+        StelloLayout.calendarFrameInset
+        #else
+        nil
+        #endif
+    }
+
+    private static var calendarBarBottom: CGFloat {
+        #if os(macOS)
+        StelloLayout.calendarBarBottom
         #else
         0
+        #endif
+    }
+
+    private static var calendarBarGap: CGFloat {
+        #if os(macOS)
+        StelloLayout.calendarFrameInset
+        #else
+        12
+        #endif
+    }
+
+    /// Width of the window buttons on the calendar's frame line: the real ones on
+    /// the Mac, the 64pt zone the prototype keeps for iPad window controls; none on iPhone.
+    private func calendarWindowButtons(_ size: CGSize) -> CGFloat {
+        #if os(macOS)
+        WindowChromeController.shared.buttonsWidth
+        #else
+        // iPad: only a window smaller than the screen has window controls top-left.
+        let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+        let screen = scene?.screen.bounds.size ?? size, window = scene?.windows.first?.bounds.size ?? screen
+        let windowed = abs(window.width - screen.width) > 1 || abs(window.height - screen.height) > 1
+        return isCompactPhone || !windowed ? 0 : StelloLayout.calendarButtonsWidth
         #endif
     }
 
@@ -552,10 +584,16 @@ struct MasonryGridView: View {
         .frame(maxWidth: .infinity, alignment: .top)
     }
 
-    private func bottomControlOverlay(safeBottom: CGFloat) -> some View {
+    /// `edge`: the Mac calendar's frame margin, so the bar lines up with the frame
+    /// on the left, right and bottom.
+    private func bottomControlOverlay(safeBottom: CGFloat, edge: CGFloat? = nil) -> some View {
         let screenshotHoverFilters = ProcessInfo.processInfo.arguments.contains("-screenshotHeaderHover")
         // One gap per edge: max(gutter, safe area), never summed (web --gap-bottom).
+        #if os(macOS)
+        let bottomPadding = edge != nil ? StelloLayout.calendarBarBottom : StelloLayout.bottomEdgeGap(proxySafeBottom: safeBottom)
+        #else
         let bottomPadding = StelloLayout.bottomEdgeGap(proxySafeBottom: safeBottom)
+        #endif
 
         return Group {
             if selection.isActive {
@@ -570,8 +608,8 @@ struct MasonryGridView: View {
         // Embed: leading pad compensates the gutter now included in the grid column
         // (see gridScrollContent); trailing sits flush with the column. iPhone: the
         // grid's own 12pt gutter on both sides, so the bar lines up with the cards.
-        .padding(.leading, StelloLayout.windowInset)
-        .padding(.trailing, embedInPanelLayout ? 0 : StelloLayout.windowInset)
+        .padding(.leading, edge ?? StelloLayout.windowInset)
+        .padding(.trailing, edge ?? (embedInPanelLayout ? 0 : StelloLayout.windowInset))
         .padding(.bottom, bottomPadding)
         .frame(maxWidth: .infinity, alignment: .bottom)
     }

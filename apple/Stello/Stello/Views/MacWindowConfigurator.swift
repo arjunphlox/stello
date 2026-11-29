@@ -27,6 +27,14 @@ final class WindowChromeController {
     private weak var window: NSWindow?
     private var observers: [NSObjectProtocol] = []
 
+    /// The calendar is on screen: the buttons sit on its frame line, in the gap
+    /// before the time pill (prototype option 2), instead of inside the header card.
+    var calendarChrome = false {
+        didSet { if oldValue != calendarChrome, let window { repositionTrafficLights(in: window) } }
+    }
+    /// Width of the three buttons, close to zoom (the calendar places its pill after them).
+    private(set) var buttonsWidth: CGFloat = StelloLayout.calendarButtonsWidth
+
     func attach(to window: NSWindow) {
         configureWindow(window)
         repositionTrafficLights(in: window)
@@ -47,12 +55,21 @@ final class WindowChromeController {
             button.alphaValue = 1
         }
 
-        // Window inset reaches the header card edge; header padding is the 12pt gap inside the card.
-        let inset = StelloLayout.windowInset + StelloLayout.headerPadding
         let buttonSize = close.frame.size
         let spacing = max(0, mini.frame.origin.x - close.frame.origin.x - buttonSize.width)
-        let y = titlebarContainer.frame.height - inset - buttonSize.height
-        var x = inset
+        buttonsWidth = 3 * buttonSize.width + 2 * spacing
+        let y: CGFloat
+        var x: CGFloat
+        if calendarChrome {
+            // Centred on the calendar's frame line, starting on its left edge.
+            x = StelloLayout.calendarButtonsX
+            y = titlebarContainer.frame.height - StelloLayout.calendarFrameLineY - buttonSize.height / 2
+        } else {
+            // Window inset reaches the header card edge; header padding is the 12pt gap inside the card.
+            let inset = StelloLayout.windowInset + StelloLayout.headerPadding
+            y = titlebarContainer.frame.height - inset - buttonSize.height
+            x = inset
+        }
 
         for button in [close, mini, zoom] {
             button.setFrameOrigin(NSPoint(x: x, y: y))

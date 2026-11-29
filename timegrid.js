@@ -27,6 +27,7 @@
   const MON3 = MONTHS.map(m => m.slice(0, 3)), DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const TAGS = ['Explore', 'Stellate', 'Connect the dots', 'Think in constellations', 'See the pattern, not the pile', 'Collect to connect', 'Saved, not forgotten'];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const A = () => window.StelloApp || {};
 
   let App = null;
   const html = document.documentElement;
@@ -234,6 +235,8 @@
     groupEls = [...box.children];
   }
   function clearCards() { rendered.forEach(r => { r.el.remove(); r.pill.remove(); }); rendered.clear(); }
+  // Imageless cards: the grid card's neutral tile with its kind glyph
+  const glyph = it => (A().glyphTileHTML ? A().glyphTileHTML(it) : `<span class="nm">${esc(it.title || it.domain || '')}</span>`);
   function cardEl(c, i) {
     const el = document.createElement('div');
     el.className = 'tg-card'; el.dataset.i = i; el.tabIndex = -1;
@@ -243,11 +246,12 @@
       const img = document.createElement('img');
       img.alt = ''; img.decoding = 'async'; img.draggable = false; img.src = c.it.image_path;
       img.onload = () => { const k = c.it.slug; if (bitmaps.has(k) || loading.has(k) || !window.createImageBitmap) return; loading.add(k); createImageBitmap(img, { resizeWidth: BM_W, resizeQuality: 'low' }).then(bm => keepBitmap(k, bm)).catch(() => {}).finally(() => loading.delete(k)); };
-      img.onerror = () => { img.remove(); el.insertAdjacentHTML('beforeend', `<span class="nm">${esc(c.it.domain || c.it.title || '')}</span>`); };
+      img.onerror = () => { img.remove(); el.insertAdjacentHTML('beforeend', glyph(c.it)); };
       el.appendChild(img);
-    } else el.innerHTML = `<span class="nm">${esc(c.it.title || c.it.domain || '')}</span>`;
+    } else el.innerHTML = glyph(c.it);
+    // The grid card's URL pill, review badge and post badges, at screen size (drawOverlay)
     const pill = document.createElement('div');
-    pill.className = 'tg-op'; pill.innerHTML = `<span class="pl">${esc(c.it.domain || '')}</span>`;
+    pill.className = 'tg-op'; pill.dataset.i = i; pill.innerHTML = A().cardChromeHTML ? A().cardChromeHTML(c.it) : '';
     ov.querySelector('.tg-pills').appendChild(pill);
     return { el, pill };
   }
@@ -323,6 +327,7 @@
   let rafId = null, movingT;
   function apply() {
     world.style.transform = `translate(${VW / 2 - cam.x * cam.s}px,${VH / 2 - cam.y * cam.s}px) scale(${cam.s})`;
+    world.style.setProperty('--tg-inv', 1 / cam.s);   // the glyph on imageless cards keeps its grid size
     world.classList.add('moving'); clearTimeout(movingT); movingT = setTimeout(() => world.classList.remove('moving'), 180);
     if (!rafId) rafId = requestAnimationFrame(() => { rafId = null; render(); drawOverlay(); scheduleLabel(); });
   }
@@ -335,27 +340,29 @@
       const onH = hx < VW && hx + L.HW * hs > 0 && hy < VH && hy + L.HH * hs > 0;
       oh.style.display = onH ? '' : 'none';
       if (onH) {
-        oh.style.fontSize = (22 * hs) + 'px';
-        const sup = oh.firstElementChild; sup.textContent = L.count; sup.style.fontSize = (6 * hs) + 'px'; sup.style.top = (-2 * hs) + 'px'; sup.style.paddingLeft = (1.5 * hs) + 'px';
-        oh.style.transform = `translate(${hx + 8 * hs}px,${hy + (L.HH - 8) * hs}px) translateY(-100%)`;
+        // Stello card text in world units (the card is 200 wide): title 11, count 3, padding 4
+        oh.style.fontSize = (11 * hs) + 'px';
+        const sup = oh.firstElementChild; sup.textContent = L.count; sup.style.fontSize = (3 * hs) + 'px'; sup.style.top = (-1 * hs) + 'px'; sup.style.paddingLeft = (0.75 * hs) + 'px';
+        oh.style.transform = `translate(${hx + 4 * hs}px,${hy + (L.HH - 4) * hs}px) translateY(-100%)`;
       }
       const tgOn = onH && 3 * hs >= 9;
       otg.style.display = tgOn ? '' : 'none';
-      if (tgOn) { otg.style.fontSize = (3 * hs) + 'px'; otg.style.transform = `translate(${hx + (L.HW - 8) * hs}px,${hy + (L.HH - 8) * hs}px) translate(-100%,-100%)`; }
+      if (tgOn) { otg.style.fontSize = (3 * hs) + 'px'; otg.style.transform = `translate(${hx + (L.HW - 4) * hs}px,${hy + (L.HH - 4) * hs}px) translate(-100%,-100%)`; }
     } else { oh.style.display = 'none'; otg.style.display = 'none'; }
     // domain pills on cards wide enough to hold one
     rendered.forEach((r, i) => {
       const c = L.cards[i], [x0, y0] = toScreen(c.x, c.y), w = c.w * cam.s, h = c.h * cam.s;
-      const vis = !painting && w >= 120 && x0 < VW && x0 + w > 0 && y0 < VH && y0 + h > 0 && c.it.domain;
+      const vis = !painting && w >= 120 && x0 < VW && x0 + w > 0 && y0 < VH && y0 + h > 0 && r.pill.firstChild;
       if (!vis) { if (r.pill.style.display !== 'none') r.pill.style.display = 'none'; return; }
       r.pill.style.display = '';
-      r.pill.style.transform = `translate(${x0 + w - 10}px,${y0 + h - 10}px) translate(-100%,-100%)`;
-      r.pill.firstElementChild.style.maxWidth = Math.max(40, w - 20) + 'px';
+      r.pill.style.transform = `translate(${x0}px,${y0}px)`; r.pill.style.width = w + 'px'; r.pill.style.height = h + 'px';
+      r.pill.classList.toggle('hov', i === hovered);
     });
     const ot = ov.querySelector('.tg-ot');
     if (hovered != null && rendered.has(hovered) && !drag && !painting) {
       const c = L.cards[hovered], [x0, y0] = toScreen(c.x, c.y), w = c.w * cam.s, h = c.h * cam.s;
-      ot.textContent = c.it.title || ''; ot.style.width = Math.max(0, w - 24) + 'px'; ot.style.maxHeight = Math.max(0, h - 52) + 'px';
+      const kl = A().kindLine ? A().kindLine(c.it) : '';
+      ot.innerHTML = esc(c.it.title || '') + (kl ? `<span class="card-kind-line">${esc(kl)}</span>` : ''); ot.style.width = Math.max(0, w - 24) + 'px'; ot.style.maxHeight = Math.max(0, h - 52) + 'px';
       ot.style.transform = `translate(${x0 + 12}px,${y0 + 12}px)`; ot.classList.toggle('on', w >= 96);
     } else ot.classList.remove('on');
     drawNow();
@@ -644,7 +651,11 @@
       e.preventDefault(); App.openCardMenu(L.cards[+c.dataset.i].it.slug, e.clientX, e.clientY);
     });
     world.addEventListener('mouseover', e => { const c = e.target.closest('.tg-card'); hovered = c ? +c.dataset.i : null; drawOverlay(); });
-    world.addEventListener('mouseleave', () => { hovered = null; drawOverlay(); });
+    world.addEventListener('mouseleave', e => { if (e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest('.tg-op')) return; hovered = null; drawOverlay(); });
+    // the pill layer sits over the cards: pointing at a pill keeps its card hovered
+    const pl = ov.querySelector('.tg-pills');
+    pl.addEventListener('mouseover', e => { const p = e.target.closest('.tg-op'); if (p) { hovered = +p.dataset.i; drawOverlay(); } });
+    pl.addEventListener('mouseout', e => { if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest('.tg-op, .tg-card')) { hovered = null; drawOverlay(); } });
     root.querySelector('#tg-edges').addEventListener('click', e => {
       const em = e.target.closest('.tg-em'); if (!em) return;
       if (em.classList.contains('now')) { goRecent(); return; }
