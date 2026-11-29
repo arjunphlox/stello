@@ -48,21 +48,21 @@ enum StelloLayout {
     static let headerCountBaselineOffset: CGFloat = 14
     /// macOS: leading gutter inside accent header so wordmark clears native traffic lights.
     static let macTitleBarLeadingInset: CGFloat = 78
-    /// Calendar (time grid) on Mac (Arjun, Nov 29 2026): the frame line sits 32 from
-    /// the top and the sides and 32 above the bottom bar, so all four gaps look even.
+    /// Calendar (time grid) on Mac (Arjun, Nov 29 2026): the frame line sits 24 from
+    /// the sides and 24 above the bottom bar; its top line drops 30 from the window top.
     /// The window buttons start on the frame's left line and are centred on its top
     /// line; the 32pt pill starts 17 after them (Safari's gap). Smooth 12 corners.
-    static let calendarFrameInset: CGFloat = 32
+    static let calendarFrameInset: CGFloat = 24
     static let calendarFrameRadius: CGFloat = 12
     /// Where the window buttons start: on the frame's left edge.
-    static let calendarButtonsX: CGFloat = 32
-    /// The bottom bar: 32 from the sides (in line with the frame), 24 from the bottom.
+    static let calendarButtonsX: CGFloat = 24
+    /// The bottom bar: 24 from the sides (in line with the frame), 24 from the bottom.
     static let calendarBarBottom: CGFloat = 24
     /// The frame's top edge. Arjun, Nov 29 2026: 24 put the pill too close to the
-    /// top, 40 left too much above the line; 32 is right (pill has 16 above it).
-    static let calendarFrameTop: CGFloat = 32
+    /// top, 40 left too much above the line; 30 balances it with the other sides.
+    static let calendarFrameTop: CGFloat = 30
     /// The frame's top line, from the window top (top + half a 1pt line).
-    static let calendarFrameLineY: CGFloat = 32.5
+    static let calendarFrameLineY: CGFloat = 30.5
     /// Green button to the time pill (Safari's gap to its first toolbar control).
     static let calendarPillGap: CGFloat = 17
     /// Space the window buttons take (prototype: three 12pt dots, 8 apart). The Mac
