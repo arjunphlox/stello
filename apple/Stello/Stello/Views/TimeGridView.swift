@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import Combine
 import ImageIO
 #if os(macOS)
 import AppKit
@@ -385,7 +386,10 @@ struct TimeGridView: View {
         }
         .onChange(of: items.count) { _, _ in relayout() }
         .onChange(of: items.first?.id) { _, _ in relayout() }
-        .onChange(of: datesKey) { _, _ in relayout() }
+        // A saved date can change without the count or the newest save changing; a
+        // save re-checks the dates (relayout skips when nothing moved). Not in body:
+        // folding 10k dates on every body pass slowed panning (10k check p95 63 ms).
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).debounce(for: .milliseconds(300), scheduler: RunLoop.main)) { _ in relayout() }
         .onChange(of: matches) { _, _ in matchVersion &+= 1; updateLabel(force: true) }
         .onChange(of: fullStep) { _, st in
             guard let st else { return }
@@ -1079,7 +1083,7 @@ struct TimeGridView: View {
     // MARK: - Layout
 
     /// Every saved date folded into one number, so a card moves when its date
-    /// changes (count and newest id alone miss an edit).
+    /// changes (count and newest id alone miss an edit). Read only in relayout.
     private var datesKey: Int {
         items.reduce(0) { $0 &* 31 &+ Int($1.addedAt.timeIntervalSince1970) }
     }
