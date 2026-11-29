@@ -315,11 +315,14 @@ struct ContentView: View {
                     .frame(width: shownGridWidth + StelloLayout.windowInset)
                     .frame(maxHeight: .infinity)
 
-                    headerOverlay(
-                        itemCount: libraryCount,
-                        headerScrollProgress: headerScrollProgress
-                    )
-                    .frame(width: shownGridWidth)
+                    // The calendar draws its own Stello card.
+                    if !TimeGridSwitch.isOn {
+                        headerOverlay(
+                            itemCount: libraryCount,
+                            headerScrollProgress: headerScrollProgress
+                        )
+                        .frame(width: shownGridWidth)
+                    }
                 }
                 .frame(width: shownGridWidth + StelloLayout.windowInset)
                 .frame(maxHeight: .infinity)

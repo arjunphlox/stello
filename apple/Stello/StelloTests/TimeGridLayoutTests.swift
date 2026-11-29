@@ -1,0 +1,59 @@
+import Testing
+import Foundation
+import CoreGraphics
+@testable import Stello
+
+@Suite("TimeGridLayout")
+struct TimeGridLayoutTests {
+    typealias D = TimeGridDates
+
+    private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 12) -> Date {
+        D.calendar.date(from: DateComponents(year: y, month: m, day: d, hour: h))!
+    }
+
+    @Test("ISO weeks: Monday first, late December can belong to the next year")
+    func isoWeeks() {
+        #expect(D.isoWeek(date(2026, 1, 1)).week == 1)
+        #expect(D.isoWeek(date(2024, 12, 30)).year == 2025)
+        #expect(D.isoWeek(date(2024, 12, 30)).week == 1)
+        #expect(D.weeks(in: 2026) == 53)
+        #expect(D.weekday(D.monday(year: 2026, week: 48)) == 1)
+    }
+
+    @Test("Home year: the Stello card sits on the world origin, rows grow to fit")
+    func homeLayout() {
+        let now = date(2026, 11, 29)
+        let entries = (0..<5).map { TimeGridLayout.Entry(index: $0, date: date(2026, 11, 20, 8 + $0), height: 100) }
+            + [TimeGridLayout.Entry(index: 5, date: date(2026, 3, 2), height: 300)]
+        let l = TimeGridLayout(entries: entries, year: 2026, now: now, frameSize: CGSize(width: 1000, height: 700))
+        #expect(l.hasStello)
+        #expect(l.headerRect.midX == 0 && l.headerRect.midY == 0)
+        #expect(l.cards.count == 6)
+        // Five saves on one day stack newest first, 16pt apart.
+        let day = l.cards.filter { D.dayKey($0.date) == D.dayKey(date(2026, 11, 20)) }.sorted { $0.rect.minY < $1.rect.minY }
+        #expect(day.count == 5)
+        #expect(day.first?.date ?? .distantPast > day.last?.date ?? .distantFuture)
+        #expect(day[1].rect.minY - day[0].rect.maxY == TimeGridLayout.gap)
+        // Every day of the year has a column: saves or an empty box.
+        #expect(l.groups.filter { $0.kind == .day }.count == 53 * 7)
+        #expect(l.cards(in: l.bounds).count == 6)
+        if let i = l.cardOfItem[5] {
+            #expect(l.card(at: CGPoint(x: l.cards[i].rect.midX, y: l.cards[i].rect.midY)) == i)
+        }
+    }
+
+    @Test("Another year has no Stello card")
+    func otherYear() {
+        let l = TimeGridLayout(entries: [.init(index: 0, date: date(2025, 6, 1), height: 120)], year: 2025,
+                               now: date(2026, 11, 29), frameSize: CGSize(width: 800, height: 600))
+        #expect(!l.hasStello)
+        #expect(l.cards.count == 1)
+    }
+
+    @Test("Jump menu months: newest first, newest save remembered")
+    func months() {
+        let m = TimeGridMonth.index([("a", date(2026, 11, 2)), ("b", date(2026, 11, 20)), ("c", date(2025, 1, 5))])
+        #expect(m.map(\.id) == [202610, 202500])
+        #expect(m.first?.slug == "b" && m.first?.count == 2)
+    }
+}

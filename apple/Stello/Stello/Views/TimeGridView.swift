@@ -1,0 +1,1054 @@
+import SwiftUI
+import SwiftData
+import ImageIO
+#if os(macOS)
+import AppKit
+#endif
+
+/// The calendar is the main screen (Time grid option 2, web `timegrid.js`). The old
+/// grid stays reachable for reference: launch with `-oldGrid`, or
+/// `defaults write com.arjunphlox.Stello stello.oldGrid -bool YES`. Screenshot and
+/// scale-check runs keep the old grid they were written for.
+enum TimeGridSwitch {
+    static var isOn: Bool {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-screenshotCalendar") { return true }
+        if args.contains("-oldGrid") || UserDefaults.standard.bool(forKey: "stello.oldGrid") { return false }
+        if args.contains(where: { $0.hasPrefix("-screenshot") }) { return false }
+        #if DEBUG
+        if ScaleCheck.isEnabled { return false }
+        #endif
+        return true
+    }
+}
+
+/// World point `p` shows at screen `p * k + (x, y)` (the canvas's convention).
+struct TimeGridCamera: Equatable {
+    var x: CGFloat = 0
+    var y: CGFloat = 0
+    var k: CGFloat = 1
+
+    func toScreen(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * k + x, y: p.y * k + y) }
+    func toScreen(_ r: CGRect) -> CGRect { CGRect(x: r.minX * k + x, y: r.minY * k + y, width: r.width * k, height: r.height * k) }
+    func toWorld(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - x) / k, y: (p.y - y) / k) }
+    func toWorld(_ r: CGRect) -> CGRect { CGRect(x: (r.minX - x) / k, y: (r.minY - y) / k, width: r.width / k, height: r.height / k) }
+    func centre(_ size: CGSize) -> CGPoint { toWorld(CGPoint(x: size.width / 2, y: size.height / 2)) }
+
+    mutating func zoom(to nk: CGFloat, anchor: CGPoint) {
+        let w = toWorld(anchor)
+        k = nk
+        x = anchor.x - w.x * nk
+        y = anchor.y - w.y * nk
+    }
+
+    static func centred(on p: CGPoint, k: CGFloat, size: CGSize) -> TimeGridCamera {
+        TimeGridCamera(x: size.width / 2 - p.x * k, y: size.height / 2 - p.y * k, k: k)
+    }
+}
+
+/// A fly-to or a momentum glide, worked out from the clock so every layer (cards,
+/// brackets, frame) moves together inside one `TimelineView`.
+struct TimeGridMotion {
+    enum Kind {
+        case fly(from: TimeGridCamera, to: TimeGridCamera)
+        case glide(from: TimeGridCamera, velocity: CGVector)
+    }
+    static let friction: Double = 4.2
+    let id = UUID()
+    let kind: Kind
+    let start: Date
+    let duration: Double
+}
+
+struct TimeGridView: View {
+    let items: [Item]
+    /// Slugs that pass search + filters; nil = everything.
+    let matches: Set<String>?
+    let libraryCount: Int
+    /// Window safe area at the top (iPhone status bar).
+    var topInset: CGFloat = 0
+    /// Space the Mac window buttons need at the top left.
+    var leadingInset: CGFloat = 0
+    /// Room the bottom bar takes.
+    var bottomReserve: CGFloat = 64
+    var onOpen: (Item) -> Void
+
+    static let col = TimeGridLayout.column
+    static let inset: CGFloat = 16
+    static let radius: CGFloat = 14
+    /// A column narrower than this on screen: paint small pictures instead of cards.
+    static let paintColumn: CGFloat = 36
+    /// More cards than this in view: paint.
+    static let cardCap = 250
+    static let taglines = ["Explore", "Stellate", "Connect the dots", "Think in constellations",
+                           "See the pattern, not the pile", "Collect to connect", "Saved, not forgotten"]
+
+    @Environment(\.appTheme) private var theme
+    @Environment(\.modelContext) private var context
+    @Environment(LibraryWindow.self) private var libraryWindow: LibraryWindow?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var year = TimeGridDates.homeWeek().year
+    @State private var layout = TimeGridLayout()
+    @State private var layoutKey = ""
+    @State private var layoutSize: CGSize = .zero
+    @State private var colors: [Int: Color] = [:]
+    @State private var cam = TimeGridCamera()
+    @State private var motion: TimeGridMotion?
+    @State private var filled = true
+    @State private var placed = false
+    @State private var size: CGSize = .zero
+    @State private var panStart: TimeGridCamera?
+    @State private var pinchStart: TimeGridCamera?
+    @State private var live = false
+    @State private var liveToken = 0
+    @State private var settleToken = 0
+    @State private var labelMain = ""
+    @State private var labelWeek = ""
+    @State private var lastLabelAt = Date.distantPast
+    @State private var pillWidth: CGFloat = 120
+    @State private var months: [TimeGridMonth] = []
+    @State private var tagIndex = 0
+    @State private var thumbs = TimeGridThumbs()
+    @State private var matchVersion = 0
+    @State private var glowSlug: String?
+    @State private var pendingSlug: String?
+    @FocusState private var focused: Bool
+
+    private var homeYear: Int { TimeGridDates.homeWeek().year }
+
+    // MARK: - Frame
+
+    private func frameRect(_ s: CGSize) -> CGRect {
+        let t = max(Self.inset, topInset + 8)
+        return CGRect(x: Self.inset, y: t, width: max(0, s.width - 2 * Self.inset),
+                      height: max(0, s.height - bottomReserve - t))
+    }
+
+    private var pillX: CGFloat { max(Self.inset + Self.radius + 10, leadingInset) }
+
+    private func minK(_ s: CGSize) -> CGFloat {
+        let b = layout.bounds.width
+        guard b > 0 else { return 0.05 }
+        return max(5 / Self.col, min((s.width < 600 ? 56 : 80) / Self.col, s.width * 0.94 / b))
+    }
+
+    private func maxK(_ s: CGSize) -> CGFloat { s.width / Self.col * 1.05 }
+
+    private func outK(_ r: CGRect, _ s: CGSize) -> CGFloat {
+        s.width < 600 ? 0.3 * s.width / r.width : 0.3 * s.height / r.height
+    }
+
+    private func clamped(_ c: TimeGridCamera) -> TimeGridCamera {
+        let b = layout.bounds
+        guard b.width > 0, size.width > 0 else { return c }
+        var c = c
+        let ctr = c.centre(size)
+        let cx = min(max(ctr.x, b.minX), b.maxX), cy = min(max(ctr.y, b.minY), b.maxY)
+        c.x = size.width / 2 - cx * c.k
+        c.y = size.height / 2 - cy * c.k
+        return c
+    }
+
+    private func fillCamera() -> TimeGridCamera {
+        let f = frameRect(size), h = layout.headerRect
+        let s = f.width / h.width
+        return TimeGridCamera(x: f.minX - h.minX * s, y: f.minY - h.minY * s, k: s)
+    }
+
+    // MARK: - Body
+
+    var body: some View {
+        GeometryReader { geo in
+            TimelineView(.animation(minimumInterval: nil, paused: motion == nil)) { tl in
+                stage(cam: currentCam(at: tl.date), size: geo.size)
+            }
+            .onAppear { size = geo.size; relayout() }
+            .onChange(of: geo.size) { _, s in size = s; relayout() }
+        }
+        .onChange(of: items.count) { _, _ in relayout() }
+        .onChange(of: items.first?.id) { _, _ in relayout() }
+        .onChange(of: matches) { _, _ in matchVersion &+= 1; updateLabel(force: true) }
+        .task(id: items.count) { await refreshMonths() }
+        .task { await rotateTaglines() }
+    }
+
+    @ViewBuilder
+    private func stage(cam c: TimeGridCamera, size s: CGSize) -> some View {
+        let f = frameRect(s)
+        let view = c.toWorld(CGRect(origin: .zero, size: s).insetBy(dx: -200, dy: -200))
+        let inView = layout.cards(in: view)
+        let painting = c.k * Self.col < Self.paintColumn || inView.count > Self.cardCap
+        let _ = thumbs.version
+        let _ = painting ? requestThumbs(inView) : ()
+        ZStack(alignment: .topLeading) {
+            Canvas { ctx, _ in drawWorld(ctx, c, s, painting: painting, inView: inView) }
+                .allowsHitTesting(false)
+            if !painting { cardsLayer(inView, c) }
+            Canvas { ctx, _ in drawOverlay(ctx, c, s, f) }
+                .allowsHitTesting(false)
+            if !filled {
+                edgeDots(c, s, f)
+                topPill(f)
+            }
+        }
+        .frame(width: s.width, height: s.height, alignment: .topLeading)
+        .clipShape(TimeGridClip(rect: filled ? f : CGRect(origin: .zero, size: s), radius: filled ? Self.radius : 0))
+        .contentShape(Rectangle())
+        .gesture(panGesture)
+        .simultaneousGesture(pinchGesture)
+        .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { doubleTap(at: $0.location) })
+        #if os(macOS)
+        .background { CanvasScrollMonitor { e, p in scroll(e, at: p) } }
+        #endif
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        .onKeyPress(phases: .down) { key($0) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Your saves as a calendar: one column per day, weeks in rows")
+    }
+
+    // MARK: - Cards
+
+    private func zoomBucket(_ k: CGFloat) -> CGFloat {
+        [0.5, 1, 2, 4, 8].first { $0 >= k } ?? 8
+    }
+
+    private func cardsLayer(_ vis: [Int], _ c: TimeGridCamera) -> some View {
+        let bucket = zoomBucket(c.k)
+        let overlays = c.k * Self.col >= 120
+        let placed: [TimeGridPlaced] = vis.compactMap { i in
+            let card = layout.cards[i]
+            guard card.index < items.count else { return nil }
+            let item = items[card.index]
+            return TimeGridPlaced(item: item, rect: card.rect,
+                                  miss: matches.map { !$0.contains(item.slug) } ?? false,
+                                  glow: glowSlug == item.slug)
+        }
+        return TimeGridCards(
+            placed: placed,
+            token: TimeGridCards.Token(ids: vis, bucket: bucket, overlays: overlays, matchVersion: matchVersion,
+                                       glow: glowSlug, year: year, count: items.count),
+            columnWidth: Self.col * bucket,
+            overlays: overlays,
+            onOpen: onOpen
+        )
+        .equatable()
+        .scaleEffect(c.k, anchor: .topLeading)
+        .offset(x: c.x, y: c.y)
+    }
+
+    private func requestThumbs(_ inView: [Int]) {
+        var want: [Item] = []
+        for i in inView {
+            let idx = layout.cards[i].index
+            guard idx < items.count else { continue }
+            let item = items[idx]
+            if thumbs.needs(item.id) { want.append(item); if want.count >= 24 { break } }
+        }
+        guard !want.isEmpty else { return }
+        Task { @MainActor in thumbs.load(want) }
+    }
+
+    // MARK: - Drawing
+
+    private func drawWorld(_ ctx: GraphicsContext, _ c: TimeGridCamera, _ s: CGSize, painting: Bool, inView: [Int]) {
+        if layout.hasStello {
+            let r = c.toScreen(layout.headerRect)
+            ctx.fill(Path(roundedRect: r, cornerRadius: filled ? 0 : 6 * c.k), with: .color(theme.accentColor))
+        }
+        if !painting {
+            let view = c.toWorld(CGRect(origin: .zero, size: s))
+            for i in layout.empties(in: view) {
+                let e = layout.empties[i]
+                ctx.fill(Path(roundedRect: c.toScreen(e.rect), cornerRadius: 2 * c.k),
+                         with: .color(theme.textPrimary.opacity(e.future ? 0.05 : 0.09)))
+            }
+            return
+        }
+        for i in inView {
+            let card = layout.cards[i]
+            let r = c.toScreen(card.rect)
+            guard r.maxX > 0, r.minX < s.width, r.maxY > 0, r.minY < s.height, card.index < items.count else { continue }
+            let item = items[card.index]
+            var g = ctx
+            if let m = matches, !m.contains(item.slug) { g.opacity = 0.12 }
+            if r.width >= 6, let img = thumbs.image(item.id) {
+                g.draw(Image(decorative: img, scale: 1), in: r)
+            } else {
+                g.fill(Path(r), with: .color(colors[card.index] ?? theme.surfaceRaised))
+            }
+        }
+    }
+
+    private enum LabelMode { case day, week, month }
+
+    private func labelMode(_ c: TimeGridCamera, _ s: CGSize) -> LabelMode {
+        let weeks = s.width / ((7 * Self.col + 7 * TimeGridLayout.gap) * c.k)
+        return weeks <= 1.15 ? .day : weeks <= 4.6 ? .week : .month
+    }
+
+    private func drawOverlay(_ ctx: GraphicsContext, _ c: TimeGridCamera, _ s: CGSize, _ f: CGRect) {
+        if !filled { drawBrackets(ctx, c, s, f) }
+        drawStelloTitle(ctx, c, s)
+        if !filled { drawFrame(ctx, f) }
+    }
+
+    private func drawBrackets(_ ctx: GraphicsContext, _ c: TimeGridCamera, _ s: CGSize, _ f: CGRect) {
+        let mode = labelMode(c, s)
+        let line = theme.textPrimary.opacity(0.45 * 0.5)
+        for g in layout.groups {
+            let on: Bool
+            switch g.kind {
+            case .day: on = mode == .day
+            case .week: on = mode == .week || mode == .day
+            case .month: on = mode == .month
+            }
+            guard on else { continue }
+            let p = c.toScreen(CGPoint(x: g.x, y: g.top))
+            let w = g.width * c.k
+            var y0 = p.y, y1 = c.toScreen(CGPoint(x: g.x, y: g.bottom)).y
+            if g.kind == .day { y0 -= 4; y1 = y0 } else { y0 -= mode == .day ? 26 : 6; y1 += 6 }
+            guard p.x < s.width, p.x + w > 0, y0 - 20 < s.height, y1 > 0 else { continue }
+            ctx.fill(Path(CGRect(x: p.x, y: y0, width: w, height: 1)), with: .color(line))
+            if g.kind != .day { ctx.fill(Path(CGRect(x: p.x, y: y1, width: w, height: 1)), with: .color(line)) }
+            guard w >= 44 else { continue }
+            let size: CGFloat = g.kind == .day ? 11 : g.kind == .week ? 12 : 13
+            let color = g.kind == .day ? theme.textDim.opacity(0.5) : theme.textPrimary.opacity(0.5)
+            let text = ctx.resolve(Text(g.text).font(.karst(size: size)).foregroundStyle(color))
+            let topIn = y0 - 18 >= f.minY && y0 <= f.maxY
+            let botIn = y1 >= f.minY && y1 + 18 <= f.maxY
+            let at: CGPoint?
+            let anchor: UnitPoint
+            if g.kind == .day || topIn { at = CGPoint(x: p.x, y: y0 - 5); anchor = .bottomLeading }
+            else if botIn { at = CGPoint(x: p.x, y: y1 + 5); anchor = .topLeading }
+            else { at = nil; anchor = .topLeading }
+            guard let at else { continue }
+            var g2 = ctx
+            g2.clip(to: Path(CGRect(x: p.x, y: at.y - 24, width: w - 6, height: 48)))
+            g2.draw(text, at: at, anchor: anchor)
+        }
+    }
+
+    private func drawStelloTitle(_ ctx: GraphicsContext, _ c: TimeGridCamera, _ s: CGSize) {
+        guard layout.hasStello else { return }
+        let r = c.toScreen(layout.headerRect), k = c.k
+        guard r.maxX > 0, r.minX < s.width, r.maxY > 0, r.minY < s.height else { return }
+        let ink = theme.accentContrast
+        let title = ctx.resolve(Text("Stello").font(.karst(size: 22 * k)).tracking(-0.03 * 22 * k).foregroundStyle(ink))
+        let ts = title.measure(in: CGSize(width: CGFloat.infinity, height: .infinity))
+        let base = CGPoint(x: r.minX + 8 * k, y: r.maxY - 8 * k + ts.height * 0.12)
+        ctx.draw(title, at: base, anchor: .bottomLeading)
+        let count = ctx.resolve(Text("\(libraryCount)").font(.karst(size: 6 * k)).foregroundStyle(ink.opacity(0.55)))
+        ctx.draw(count, at: CGPoint(x: base.x + ts.width + 1.5 * k, y: base.y - ts.height * 0.82), anchor: .topLeading)
+        if 3 * k >= 9 {
+            let tag = ctx.resolve(Text(Self.taglines[tagIndex % Self.taglines.count])
+                .font(.karst(size: 3 * k)).foregroundStyle(ink.opacity(0.55)))
+            ctx.draw(tag, at: CGPoint(x: r.maxX - 8 * k, y: r.maxY - 8 * k), anchor: .bottomTrailing)
+        }
+    }
+
+    private func drawFrame(_ ctx: GraphicsContext, _ f: CGRect) {
+        let l = f.minX + 0.5, t = f.minY + 0.5, r = f.maxX - 0.5, b = f.maxY - 0.5, rad = Self.radius
+        let g0 = pillX - 6, g1 = pillX - 6 + pillWidth + 12
+        var p = Path()
+        p.move(to: CGPoint(x: g1, y: t))
+        p.addArc(tangent1End: CGPoint(x: r, y: t), tangent2End: CGPoint(x: r, y: b), radius: rad)
+        p.addArc(tangent1End: CGPoint(x: r, y: b), tangent2End: CGPoint(x: l, y: b), radius: rad)
+        p.addArc(tangent1End: CGPoint(x: l, y: b), tangent2End: CGPoint(x: l, y: t), radius: rad)
+        p.addArc(tangent1End: CGPoint(x: l, y: t), tangent2End: CGPoint(x: r, y: t), radius: rad)
+        p.addLine(to: CGPoint(x: g0, y: t))
+        ctx.stroke(p, with: .color(live ? theme.accentColor : theme.textPrimary.opacity(0.16)), lineWidth: live ? 2 : 1)
+    }
+
+    // MARK: - Top pill + jump menu
+
+    private func topPill(_ f: CGRect) -> some View {
+        Menu {
+            if let r = TimeGridResume.load() {
+                Button { goResume(r) } label: { Text("Resume"); Text(r.title) }
+            }
+            Button { goRecent(fill: false) } label: { Text("Recent"); Text("\(libraryCount) saves") }
+            ForEach(menuYears) { y in
+                Section(y.year == TimeGridDates.year(.now) ? "This year" : String(y.year)) {
+                    ForEach(y.months) { m in
+                        Button { jump(to: m) } label: { Text(TimeGridDates.months[m.month]); Text("\(m.count)") }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(labelMain.isEmpty ? "Stello" : labelMain)
+                if !labelWeek.isEmpty { Text("· \(labelWeek)").opacity(0.6) }
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(0.7)
+            }
+            .font(.karst(size: 13))
+            .lineLimit(1)
+            .foregroundStyle(live ? theme.accentContrast : .white)
+            .padding(.horizontal, 14)
+            .frame(height: 32)
+            .background(Capsule().fill(live ? theme.accentColor : .black))
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
+        .help("Go to a time")
+        .offset(x: pillX, y: f.minY - 16)
+    }
+
+    private struct MenuYear: Identifiable {
+        let year: Int
+        var months: [TimeGridMonth]
+        var id: Int { year }
+    }
+
+    private var menuYears: [MenuYear] {
+        var out: [MenuYear] = []
+        for m in months {
+            if out.last?.year == m.year { out[out.count - 1].months.append(m) } else { out.append(MenuYear(year: m.year, months: [m])) }
+        }
+        return out
+    }
+
+    // MARK: - Edge dots
+
+    private struct EdgeDot: Identifiable {
+        let id: String
+        let point: CGPoint
+        let text: String
+        let target: CGPoint?
+        let now: Bool
+    }
+
+    private func edgeDotList(_ c: TimeGridCamera, _ s: CGSize, _ f: CGRect) -> [EdgeDot] {
+        let mode = labelMode(c, s)
+        let kind: TimeGridLayout.Kind = mode == .month ? .month : .week
+        let list = layout.groups.filter { $0.kind == kind }
+        var dots: [EdgeDot] = []
+        let probes: [(String, CGPoint)] = [("l", CGPoint(x: f.minX - 8, y: f.midY)), ("r", CGPoint(x: f.maxX + 8, y: f.midY)),
+                                           ("t", CGPoint(x: f.midX, y: f.minY - 8)), ("b", CGPoint(x: f.midX, y: f.maxY + 8))]
+        for (side, probe) in probes {
+            let w = c.toWorld(probe)
+            var best: (g: TimeGridLayout.Group, x0: CGFloat, x1: CGFloat, y0: CGFloat, y1: CGFloat)?
+            var bs = CGFloat.infinity
+            for g in list {
+                let x0 = g.x * c.k + c.x, x1 = x0 + g.width * c.k
+                let y0 = g.top * c.k + c.y, y1 = g.bottom * c.k + c.y
+                if (side == "l" && x0 >= f.minX) || (side == "r" && x1 <= f.maxX)
+                    || (side == "t" && y0 >= f.minY) || (side == "b" && y1 <= f.maxY) { continue }
+                let dx = max(0, g.x - w.x, w.x - (g.x + g.width)), dy = max(0, g.top - w.y, w.y - g.bottom)
+                let sc = side == "l" || side == "r" ? dx + dy * 3 : dy + dx * 3
+                if sc < bs { bs = sc; best = (g, x0, x1, y0, y1) }
+            }
+            guard let b = best else { continue }
+            let cy = max(f.minY + 40, min(f.maxY - 40, (max(b.y0, f.minY) + min(b.y1, f.maxY)) / 2))
+            let cx = max(f.minX + 80, min(f.maxX - 80, (max(b.x0, f.minX) + min(b.x1, f.maxX)) / 2))
+            let pt: CGPoint
+            let arrow: String
+            switch side {
+            case "l": pt = CGPoint(x: f.minX, y: cy); arrow = "← \(b.g.short)"
+            case "r": pt = CGPoint(x: f.maxX, y: cy); arrow = "\(b.g.short) →"
+            case "t": pt = CGPoint(x: cx, y: f.minY); arrow = "↑ \(b.g.short)"
+            default: pt = CGPoint(x: cx, y: f.maxY); arrow = "↓ \(b.g.short)"
+            }
+            if side == "t", pt.x < pillX + pillWidth + 24 { continue }
+            dots.append(EdgeDot(id: side, point: pt, text: arrow,
+                                target: CGPoint(x: b.g.x + b.g.width / 2, y: (b.g.top + b.g.bottom) / 2), now: false))
+        }
+        // Recent: the Stello card, when it's off screen (or another year is showing).
+        var sx = s.width / 2, sy: CGFloat = -1e6, visible = false
+        if year == homeYear && layout.hasStello {
+            let r = c.toScreen(layout.headerRect)
+            sx = r.midX; sy = r.midY
+            visible = r.maxX > 0 && r.minX < s.width && r.maxY > 0 && r.minY < s.height
+        }
+        if !visible {
+            let cx = f.midX, cy = f.midY, dx = sx - cx, dy = sy - cy
+            let kx = (f.width / 2) / max(abs(dx), 1e-6), ky = (f.height / 2) / max(abs(dy), 1e-6), kk = min(kx, ky)
+            var x = cx + dx * kk, y = cy + dy * kk
+            if kx < ky { y = max(f.minY + 24, min(f.maxY - 24, y)) } else { x = max(f.minX + 24, min(f.maxX - 24, x)) }
+            if ky <= kx, dy < 0 { x = max(x, pillX + pillWidth + 24) }
+            dots.append(EdgeDot(id: "now", point: CGPoint(x: x, y: y), text: "Recent · back to Stello", target: nil, now: true))
+        }
+        return dots
+    }
+
+    private func edgeDots(_ c: TimeGridCamera, _ s: CGSize, _ f: CGRect) -> some View {
+        let dotColor = live ? theme.accentColor : theme.textDim
+        return ZStack(alignment: .topLeading) {
+            ForEach(edgeDotList(c, s, f)) { d in
+                Button {
+                    if let t = d.target { fly(to: clamped(.centred(on: t, k: cam.k, size: size)), duration: 0.7) } else { goRecent(fill: false) }
+                } label: {
+                    ZStack {
+                        Circle().fill(dotColor).frame(width: 8, height: 8)
+                        if d.now { Circle().stroke(dotColor.opacity(0.5), lineWidth: 1.5).frame(width: 16, height: 16) }
+                    }
+                    .frame(width: 24, height: 24)
+                    .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .help(d.text)
+                .accessibilityLabel(d.text)
+                .offset(x: d.point.x - 12, y: d.point.y - 12)
+            }
+        }
+    }
+
+    // MARK: - Camera motion
+
+    private func currentCam(at date: Date) -> TimeGridCamera {
+        guard let m = motion else { return cam }
+        let t = max(0, date.timeIntervalSince(m.start))
+        switch m.kind {
+        case let .fly(a, b):
+            let u = min(1, t / max(m.duration, 0.001))
+            let e = u < 0.5 ? 4 * u * u * u : 1 - pow(-2 * u + 2, 3) / 2
+            let k = exp(log(a.k) + (log(b.k) - log(a.k)) * e)
+            return TimeGridCamera(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e, k: k)
+        case let .glide(a, v):
+            let tt = min(t, m.duration)
+            let f = (1 - exp(-TimeGridMotion.friction * tt)) / TimeGridMotion.friction
+            return clamped(TimeGridCamera(x: a.x + v.dx * f, y: a.y + v.dy * f, k: a.k))
+        }
+    }
+
+    private func start(_ m: TimeGridMotion) {
+        motion = m
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(m.duration))
+            guard motion?.id == m.id else { return }
+            cam = currentCam(at: m.start.addingTimeInterval(m.duration))
+            motion = nil
+            settled()
+        }
+    }
+
+    private func interrupt() {
+        guard motion != nil else { return }
+        cam = currentCam(at: .now)
+        motion = nil
+    }
+
+    private func fly(to target: TimeGridCamera, duration: Double = 0.52, then done: (() -> Void)? = nil) {
+        interrupt()
+        let d = reduceMotion ? 0.01 : duration
+        start(TimeGridMotion(kind: .fly(from: cam, to: target), start: .now, duration: d))
+        if let done {
+            Task { @MainActor in try? await Task.sleep(for: .seconds(d)); done() }
+        }
+    }
+
+    private func glide(_ v: CGVector) {
+        let speed = hypot(v.dx, v.dy)
+        guard speed > 60, !reduceMotion else { settled(); return }
+        let d = log(speed / 12) / TimeGridMotion.friction
+        start(TimeGridMotion(kind: .glide(from: cam, velocity: v), start: .now, duration: d))
+    }
+
+    private func pulse() {
+        live = true
+        liveToken &+= 1
+        let token = liveToken
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            if liveToken == token { live = false }
+        }
+        if Date.now.timeIntervalSince(lastLabelAt) > 0.25 { updateLabel() }
+    }
+
+    private func settled() {
+        updateLabel(force: true)
+        growWindowIfNeeded()
+        settleToken &+= 1
+        let token = settleToken
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            if settleToken == token { noteResume() }
+        }
+    }
+
+    // MARK: - Stello fill
+
+    private func fill(animated: Bool) {
+        guard layout.hasStello else { return }
+        filled = true
+        let target = fillCamera()
+        if animated { fly(to: target, duration: 0.64) } else { interrupt(); cam = target }
+    }
+
+    private func zoomOutStello() {
+        filled = false
+        fly(to: .centred(on: .zero, k: outK(layout.headerRect, size), size: size), duration: 0.64)
+    }
+
+    private func snapFill(after delay: Double = 0) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !filled, motion == nil, panStart == nil, pinchStart == nil, layout.hasStello, size.width > 0 else { return }
+            let ctr = cam.centre(size)
+            if layout.header.width * cam.k / size.width >= 0.85, hypot(ctr.x, ctr.y) < layout.header.width {
+                fill(animated: true)
+            }
+        }
+    }
+
+    private func goRecent(fill wantsFill: Bool) {
+        if year != homeYear { setYear(homeYear) }
+        guard layout.hasStello else { return }
+        filled = false
+        if wantsFill { fill(animated: true); return }
+        let k = outK(layout.headerRect, size)
+        fly(to: .centred(on: .zero, k: min(cam.k, k), size: size), duration: 0.7)
+    }
+
+    // MARK: - Gestures
+
+    private var panGesture: some Gesture {
+        DragGesture(minimumDistance: 4)
+            .onChanged { v in
+                if pinchStart != nil { return }
+                if panStart == nil { interrupt(); panStart = cam; filled = false; focused = true }
+                guard let s = panStart else { return }
+                var c = s
+                c.x += v.translation.width
+                c.y += v.translation.height
+                cam = clamped(c)
+                pulse()
+            }
+            .onEnded { v in
+                guard panStart != nil else { return }
+                panStart = nil
+                var vel = CGVector(dx: v.velocity.width, dy: v.velocity.height)
+                let sp = hypot(vel.dx, vel.dy)
+                if sp > 3200 { vel.dx *= 3200 / sp; vel.dy *= 3200 / sp }
+                glide(vel)
+            }
+    }
+
+    private var pinchGesture: some Gesture {
+        MagnifyGesture()
+            .onChanged { v in
+                if pinchStart == nil { interrupt(); pinchStart = cam; panStart = nil; filled = false }
+                guard let s = pinchStart else { return }
+                var c = s
+                c.zoom(to: min(maxK(size), max(minK(size), s.k * v.magnification)), anchor: v.startLocation)
+                cam = clamped(c)
+                pulse()
+            }
+            .onEnded { _ in
+                pinchStart = nil
+                settled()
+                snapFill(after: 0.06)
+            }
+    }
+
+    private func doubleTap(at p: CGPoint) {
+        interrupt()
+        if filled { zoomOutStello(); return }
+        let w = cam.toWorld(p)
+        if layout.hasStello, layout.headerRect.contains(w) { fill(animated: true); return }
+        if let i = layout.card(at: w), layout.cards[i].index < items.count {
+            onOpen(items[layout.cards[i].index])
+        }
+    }
+
+    #if os(macOS)
+    /// Trackpad two-finger scroll and the mouse wheel pan; ⌘ or ⌃ + scroll zooms at the pointer.
+    private func scroll(_ e: NSEvent, at p: CGPoint) {
+        interrupt()
+        var c = cam
+        if e.modifierFlags.contains(.command) || e.modifierFlags.contains(.control) {
+            let dy = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 8
+            c.zoom(to: min(maxK(size), max(minK(size), c.k * exp(dy * 0.01))), anchor: p)
+        } else {
+            filled = false
+            let m: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 10
+            var dx = e.scrollingDeltaX * m, dy = e.scrollingDeltaY * m
+            if e.modifierFlags.contains(.shift) && dx == 0 { dx = dy; dy = 0 }
+            c.x += dx
+            c.y += dy
+        }
+        cam = clamped(c)
+        pulse()
+        settleToken &+= 1
+        let token = settleToken
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(180))
+            if settleToken == token { settled(); snapFill() }
+        }
+    }
+    #endif
+
+    private func key(_ press: KeyPress) -> KeyPress.Result {
+        let step: CGFloat = 240
+        let centre = CGPoint(x: size.width / 2, y: size.height / 2)
+        func move(_ dx: CGFloat, _ dy: CGFloat) {
+            filled = false
+            var c = currentCam(at: .now)
+            c.x += dx; c.y += dy
+            fly(to: clamped(c), duration: 0.24)
+        }
+        switch press.key {
+        case .escape:
+            if filled { zoomOutStello(); return .handled }
+            return .ignored
+        case .upArrow: move(0, step)
+        case .downArrow: move(0, -step)
+        case .leftArrow: move(step, 0)
+        case .rightArrow: move(-step, 0)
+        case .home: goRecent(fill: true)
+        default:
+            switch press.characters {
+            case "h", "H": goRecent(fill: true)
+            case "+", "=":
+                interrupt(); filled = false
+                var c = cam; c.zoom(to: min(maxK(size), c.k * 1.25), anchor: centre); cam = clamped(c)
+                settled(); snapFill(after: 0.2)
+            case "-", "_":
+                interrupt(); filled = false
+                var c = cam; c.zoom(to: max(minK(size), c.k / 1.25), anchor: centre); cam = clamped(c)
+                settled()
+            default: return .ignored
+            }
+        }
+        return .handled
+    }
+
+    // MARK: - Layout
+
+    private func relayout() {
+        guard size.width > 0, size.height > 0 else { return }
+        let key = "\(year):\(items.count):\(items.first?.id.uuidString ?? ""):\(Int(size.width))x\(Int(size.height)):\(Int(topInset)):\(Int(bottomReserve))"
+        guard key != layoutKey else { return }
+        let sizeChanged = layoutSize != size
+        layoutSize = size
+        layoutKey = key
+        var entries: [TimeGridLayout.Entry] = []
+        var tints: [Int: Color] = [:]
+        for (i, item) in items.enumerated() where TimeGridDates.isoWeek(item.addedAt).year == year {
+            let aspect = item.coverAspect
+            let h = aspect > 0 ? (Self.col / CGFloat(aspect)).rounded() : VirtualMasonryModel.fallbackCardHeight
+            entries.append(.init(index: i, date: item.addedAt, height: h))
+            if let tag = item.tags.filter({ $0.category == "color" }).max(by: { $0.weight < $1.weight }),
+               let color = ItemCardView.namedColor(tag.name) { tints[i] = color }
+        }
+        let f = frameRect(size)
+        layout = TimeGridLayout(entries: entries, year: year, now: .now, frameSize: f.size)
+        colors = tints
+        if !placed {
+            placed = true
+            if layout.hasStello { fill(animated: false) } else { filled = false; cam = .centred(on: .zero, k: minK(size), size: size) }
+            updateLabel(force: true)
+        } else if filled {
+            fill(animated: false)
+        } else if sizeChanged {
+            cam = clamped(cam)
+        }
+        if let slug = pendingSlug, let idx = items.firstIndex(where: { $0.slug == slug }) {
+            pendingSlug = nil
+            if TimeGridDates.isoWeek(items[idx].addedAt).year != year { setYear(TimeGridDates.isoWeek(items[idx].addedAt).year) }
+            flyToItem(at: idx)
+        } else {
+            updateLabel(force: true)
+        }
+    }
+
+    private func setYear(_ y: Int) {
+        guard y != year else { return }
+        if y != homeYear { libraryWindow?.loadAll() }
+        year = y
+        layoutKey = ""
+        relayout()
+        if y != homeYear {
+            filled = false
+            interrupt()
+            cam = clamped(.centred(on: .zero, k: max(minK(size), cam.k), size: size))
+        }
+        labelMain = ""
+        updateLabel(force: true)
+    }
+
+    private func flyToItem(at idx: Int) {
+        guard let ci = layout.cardOfItem[idx] else { return }
+        let card = layout.cards[ci]
+        let slug = items[idx].slug
+        filled = false
+        fly(to: clamped(.centred(on: CGPoint(x: card.rect.midX, y: card.rect.midY), k: outK(card.rect, size), size: size)),
+            duration: 0.8) {
+            glowSlug = slug
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(900))
+                if glowSlug == slug { glowSlug = nil }
+            }
+        }
+    }
+
+    private func jump(to m: TimeGridMonth) {
+        let y = TimeGridDates.isoWeek(m.newest).year
+        if y != year { setYear(y) }
+        if let idx = items.firstIndex(where: { $0.slug == m.slug }) {
+            flyToItem(at: idx)
+        } else {
+            pendingSlug = m.slug
+            libraryWindow?.loadAll()
+        }
+    }
+
+    private func goResume(_ r: TimeGridResume) {
+        if r.year != year { setYear(r.year) }
+        filled = false
+        fly(to: clamped(.centred(on: CGPoint(x: r.x, y: r.y), k: r.k, size: size)), duration: 0.8)
+    }
+
+    private func noteResume() {
+        guard !filled, motion == nil, size.width > 0 else { return }
+        let ctr = cam.centre(size)
+        if layout.hasStello, hypot(ctr.x, ctr.y) < layout.header.width { return }
+        var best: TimeGridLayout.Group?
+        var bd = CGFloat.infinity
+        for g in layout.groups where g.kind == .week {
+            let d = max(0, g.x - ctr.x, ctr.x - g.x - g.width) + max(0, g.top - ctr.y, ctr.y - g.bottom)
+            if d < bd { bd = d; best = g }
+        }
+        guard let best, bd <= 2000 else { return }
+        TimeGridResume(year: year, x: ctr.x, y: ctr.y, k: cam.k,
+                       title: best.short + (year != homeYear ? " \(year)" : "")).save()
+    }
+
+    /// The launch loads only the newest weeks (LibraryWindow): load more once the
+    /// screen reaches weeks older than what's loaded, 1,500 saves at a time.
+    private func growWindowIfNeeded() {
+        guard let libraryWindow, libraryWindow.limit != nil, let oldest = items.last?.addedAt, size.width > 0 else { return }
+        let view = cam.toWorld(CGRect(origin: .zero, size: size).insetBy(dx: -size.width, dy: -size.height))
+        let reached = layout.groups.contains { g in
+            g.kind == .week && g.start < oldest
+                && g.x < view.maxX && g.x + g.width > view.minX && g.top < view.maxY && g.bottom > view.minY
+        }
+        if reached || year != homeYear { libraryWindow.gridReached(index: items.count, loaded: items.count) }
+    }
+
+    // MARK: - Label
+
+    private func updateLabel(force: Bool = false) {
+        guard !filled, size.width > 0, !layout.cards.isEmpty || layout.hasStello else {
+            if filled { lastLabelAt = .now }
+            return
+        }
+        lastLabelAt = .now
+        let c = currentCam(at: .now)
+        let view = c.toWorld(CGRect(origin: .zero, size: size))
+        var n = 0
+        for i in layout.cards(in: view) {
+            let idx = layout.cards[i].index
+            if let m = matches, idx < items.count, !m.contains(items[idx].slug) { continue }
+            n += 1
+        }
+        let mid = c.toWorld(CGRect(x: size.width * 0.2, y: size.height * 0.2, width: size.width * 0.6, height: size.height * 0.6))
+        var fast = false
+        if let m = motion, case let .glide(_, v) = m.kind {
+            let t = Date.now.timeIntervalSince(m.start)
+            fast = hypot(v.dx, v.dy) * exp(-TimeGridMotion.friction * t) > 1400
+        }
+        let words = layout.phrase(screen: size, world: mid, toScreen: { c.toScreen($0) }, coarse: fast, now: .now)
+        let narrowed = matches != nil
+        var main: String, week: String
+        if n > 0 {
+            main = narrowed ? "\(n) match\(n == 1 ? "" : "es")" : "\(n) save\(n == 1 ? "" : "s")"
+            week = words?.main ?? ""
+        } else {
+            main = narrowed ? "No matches here" : "Nothing saved here"
+            week = ""
+        }
+        if year != homeYear, !week.isEmpty, week.range(of: #"\d{4}"#, options: .regularExpression) == nil { week += " \(year)" }
+        if main != labelMain || week != labelWeek {
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                labelMain = main
+                labelWeek = week
+            }
+        }
+    }
+
+    // MARK: - Months + taglines
+
+    private func refreshMonths() async {
+        let container = context.container
+        let list = await Task.detached(priority: .utility) { Self.monthIndex(container: container) }.value
+        months = list
+    }
+
+    /// Every save's date, read on a background context so the jump menu covers the
+    /// whole library while the launch window holds only the newest weeks.
+    nonisolated private static func monthIndex(container: ModelContainer) -> [TimeGridMonth] {
+        let ctx = ModelContext(container)
+        var d = FetchDescriptor<Item>()
+        d.propertiesToFetch = [\.slug, \.addedAt]
+        let all = (try? ctx.fetch(d)) ?? []
+        return TimeGridMonth.index(all.map { ($0.slug, $0.addedAt) })
+    }
+
+    private func rotateTaglines() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(4))
+            guard layout.hasStello, size.width > 0 else { continue }
+            let r = cam.toScreen(layout.headerRect)
+            // Only when the tagline shows, so an idle app doesn't redraw for nothing.
+            if 3 * cam.k >= 9, r.maxX > 0, r.minX < size.width, r.maxY > 0, r.minY < size.height {
+                tagIndex = (tagIndex + 1) % Self.taglines.count
+            }
+        }
+    }
+}
+
+// MARK: - Cards layer
+
+struct TimeGridPlaced {
+    let item: Item
+    let rect: CGRect
+    let miss: Bool
+    let glow: Bool
+}
+
+/// The cards near the screen, at world size; the camera scales and moves the layer.
+/// Equatable on a token so a pan that shows the same cards skips this body.
+struct TimeGridCards: View, Equatable {
+    struct Token: Equatable {
+        let ids: [Int]
+        let bucket: CGFloat
+        let overlays: Bool
+        let matchVersion: Int
+        let glow: String?
+        let year: Int
+        let count: Int
+    }
+
+    let placed: [TimeGridPlaced]
+    let token: Token
+    let columnWidth: CGFloat
+    let overlays: Bool
+    let onOpen: (Item) -> Void
+
+    @Environment(\.appTheme) private var theme
+
+    nonisolated static func == (a: TimeGridCards, b: TimeGridCards) -> Bool { a.token == b.token }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(placed, id: \.item.id) { p in
+                ItemCardView(item: p.item, resolvedColumns: overlays ? 3 : 12, columnWidth: columnWidth,
+                             onOpen: { onOpen(p.item) })
+                    .frame(width: p.rect.width, height: p.rect.height, alignment: .top)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .overlay {
+                        if p.glow {
+                            RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(theme.accentColor, lineWidth: 2)
+                        }
+                    }
+                    .opacity(p.miss ? 0.12 : 1)
+                    .offset(x: p.rect.minX, y: p.rect.minY)
+            }
+        }
+    }
+}
+
+/// The stage's clip: the frame's inside while the Stello card fills it.
+struct TimeGridClip: Shape {
+    var rect: CGRect
+    var radius: CGFloat
+    func path(in _: CGRect) -> Path { Path(roundedRect: rect, cornerRadius: radius) }
+}
+
+// MARK: - Far-zoom pictures
+
+/// Small cover bitmaps for the painted far zoom (web `keepBitmap`): 96 px, at most
+/// 1,500 kept, 8 decoding at once, off the main thread.
+@MainActor @Observable
+final class TimeGridThumbs {
+    private(set) var version = 0
+    @ObservationIgnored private var images: [UUID: CGImage] = [:]
+    @ObservationIgnored private var order: [UUID] = []
+    @ObservationIgnored private var loading: Set<UUID> = []
+    @ObservationIgnored private var failed: Set<UUID> = []
+    @ObservationIgnored private var bumpPending = false
+    static let cap = 1_500
+    static let pixels = 96
+
+    func image(_ id: UUID) -> CGImage? { images[id] }
+    func needs(_ id: UUID) -> Bool { images[id] == nil && !loading.contains(id) && !failed.contains(id) }
+
+    func load(_ items: [Item]) {
+        for item in items {
+            guard loading.count < 8 else { break }
+            let id = item.id
+            guard needs(id) else { continue }
+            guard item.hasRenderableCover, let data = item.coverImage?.data else { failed.insert(id); continue }
+            loading.insert(id)
+            Task { @MainActor in
+                let cg = await Self.decode(data)
+                loading.remove(id)
+                if let cg { keep(id, cg) } else { failed.insert(id) }
+                bump()
+            }
+        }
+    }
+
+    private func keep(_ id: UUID, _ img: CGImage) {
+        images[id] = img
+        order.append(id)
+        if order.count > Self.cap {
+            let drop = order.prefix(order.count - Self.cap)
+            for d in drop { images[d] = nil }
+            order.removeFirst(drop.count)
+        }
+    }
+
+    /// One redraw per batch of arrivals, not one per picture.
+    private func bump() {
+        guard !bumpPending else { return }
+        bumpPending = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            bumpPending = false
+            version &+= 1
+        }
+    }
+
+    nonisolated static func decode(_ data: Data) async -> CGImage? {
+        await Task.detached(priority: .utility) { () -> CGImage? in
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceShouldCacheImmediately: true,
+                kCGImageSourceThumbnailMaxPixelSize: pixels,
+            ]
+            guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            return CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary)
+        }.value
+    }
+}
+
+// MARK: - Resume
+
+/// Where you last looked (web `stello.calendar.resume`), in world space.
+struct TimeGridResume: Codable {
+    let year: Int
+    let x: CGFloat
+    let y: CGFloat
+    let k: CGFloat
+    let title: String
+
+    static let key = "stello.calendar.resume"
+
+    static func load() -> TimeGridResume? {
+        guard let d = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(TimeGridResume.self, from: d)
+    }
+
+    func save() {
+        if let d = try? JSONEncoder().encode(self) { UserDefaults.standard.set(d, forKey: Self.key) }
+    }
+}
