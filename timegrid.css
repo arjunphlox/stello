@@ -151,8 +151,11 @@ html.view-calendar .bottom-bar #filter-panel-btn { display: none; }
 /* account and add open as popovers above their buttons (they were side panels) */
 html.view-calendar .panels-container:has(> .panel-tool) { position: fixed; z-index: 1000; padding: 0; height: auto; left: var(--gap-left); bottom: calc(var(--gap-bottom) + 56px); }
 html.view-calendar .panels-container:has(> .panel-tool[data-tool="import"]) { left: auto; right: var(--gap-right); }
-html.view-calendar .panel.panel-tool { height: auto; max-height: calc(100dvh - var(--gap-bottom) - 56px - 30px); width: min(400px, calc(100vw - 2 * var(--gap-left))); min-width: 0; border-radius: 16px; box-shadow: 0 16px 40px rgba(0,0,0,.35); }
+html.view-calendar .panel.panel-tool { height: auto; max-height: calc(100dvh - var(--gap-bottom) - 56px - 64px); width: min(400px, calc(100vw - 2 * var(--gap-left))); min-width: 0; border-radius: 16px; box-shadow: 0 16px 40px rgba(0,0,0,.35); }
 html.view-calendar .panel.panel-tool .panel-body { overflow-y: auto; }
 /* the details panel lines up with the frame's top line */
 html.view-calendar .panels-container { padding-top: 30px; }
 @media (max-width: 768px) { html.view-calendar .panels-container { padding-top: var(--gutter); } }
+html.view-calendar .main-layout:has(.panel-tool) .content-inner { padding-right: var(--gap-right); }
+/* the calendar zooms freely: no grid columns setting */
+html.view-calendar .panel-tool[data-tool="settings"] fieldset:has(#grid-columns) { display: none; }

@@ -174,6 +174,18 @@ async function main() {
   full.backOut = await page.evaluate(() => !document.getElementById('tg').classList.contains('fc') && !document.querySelector('.panels-container .panel'));
   const s = await page.$('#search-input'); if (s) { await s.type('sample item 4', { delay: 30 }); await page.waitForTimeout(1200); }
   await shot('8-search');
+  // search: tag pills above the bar; account and add popovers
+  if (s) { await s.fill(''); await page.waitForTimeout(400); }
+  await shot('9-tag-pills');
+  const sugg = await page.evaluate(() => { const el = document.getElementById('tg-sugg'); return el ? { open: el.classList.contains('open'), groups: el.querySelectorAll('.sg').length } : null; });
+  const tagBtn = await page.$('#tg-sugg button[data-tag]'); if (tagBtn) { await tagBtn.click(); await page.waitForTimeout(800); }
+  await shot('9b-tag-picked');
+  const chips = await page.evaluate(() => document.querySelectorAll('#tg-top .active-filter-pill').length);
+  await page.click('#settings-btn').catch(() => {}); await page.waitForTimeout(700); await shot('10-account');
+  await page.mouse.click(vw / 2, vh / 3); await page.waitForTimeout(500);
+  await page.click('#import-btn').catch(() => {}); await page.waitForTimeout(700); await shot('11-add');
+  const pop = await page.evaluate(() => { const p = document.querySelector('.panel-tool'); return p && { tool: p.dataset.tool, r: p.getBoundingClientRect().toJSON() }; });
+  full.search = { sugg, chips, pop };
   console.log(JSON.stringify({ N, full, panelOpened: panel, launch, pan, zoom, errors: errors.slice(0, 5) }, null, 2));
   await browser.close();
 }
