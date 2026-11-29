@@ -56,6 +56,8 @@ struct CanvasView: View {
     @State private var reasonSlug: String?
     @State private var reasonText = ""
     @State private var pointer: CGPoint?
+    /// Library size for the Stello card's count (refreshed with the index, not per frame).
+    @State private var libraryCount = 0
     @State private var exportDoc: CanvasPackageDocument?
     @State private var exporting = false
     @FocusState private var focused: Bool
@@ -82,7 +84,10 @@ struct CanvasView: View {
                 annotations(size: geo.size, over: true)
 
                 if store.doc.cards.isEmpty {
-                    emptyState.frame(width: geo.size.width, height: geo.size.height)
+                    // Under the Stello card, which sits at the centre (placeCamera).
+                    emptyState
+                        .padding(.bottom, 110)
+                        .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -264,7 +269,11 @@ struct CanvasView: View {
                            width: CanvasMetrics.cardWidth * cam.k, height: height(item) * cam.k)
             return r.intersects(view)
         }
+        let stello = CanvasStore.stelloRect(in: store.doc, height: { height(slug: $0) })
         return ZStack(alignment: .topLeading) {
+            CanvasStelloCard(count: libraryCount, size: stello.size)
+                .offset(x: stello.minX, y: stello.minY)
+                .allowsHitTesting(false)
             ForEach(visible, id: \.slug) { c in
                 if let item = index[c.slug] {
                     let moving = dragSlug == c.slug
@@ -1061,6 +1070,7 @@ struct CanvasView: View {
     }
 
     private func refreshIndex() {
+        libraryCount = (try? context.fetchCount(FetchDescriptor<Item>())) ?? libraryCount
         let slugs = store.doc.cards.map(\.slug)
         let missing = slugs.filter { index[$0] == nil }
         var next = index.filter { store.slugs.contains($0.key) }
@@ -1199,7 +1209,11 @@ struct CanvasView: View {
         guard !store.cameraPlaced, size.width > 0 else { return }
         store.cameraPlaced = true
         if store.doc.cards.isEmpty {
-            store.camera = CanvasCamera(x: size.width / 2, y: size.height / 2, k: 0.5)
+            // The Stello card in the upper part, the "This canvas is empty" note under it.
+            let s = CanvasMetrics.stelloSize, top: CGFloat = isPanel ? 24 : topInset + 72
+            let bottom = min(340, size.height * 0.45)
+            let k = max(0.05, min(1, (size.width - 96) / s.width, (size.height - top - bottom) / s.height))
+            store.camera = CanvasCamera(x: size.width / 2, y: top + (size.height - top - bottom) / 2, k: k)
         } else {
             fitAll(size: size, animated: false)
         }
@@ -1224,6 +1238,36 @@ struct CanvasView: View {
         withAnimation(.smooth(duration: 0.3)) {
             store.camera = CanvasCamera.fit(box.insetBy(dx: -400, dy: -300), in: size, pad: 48, maxK: 1)
         }
+    }
+}
+
+/// The Stello card at Constellation's centre (web `.lc-stello`), in world units like
+/// the calendar's: title 5.5% of the width, count and tagline 1.5%, inset 2%.
+struct CanvasStelloCard: View {
+    let count: Int
+    let size: CGSize
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        let w = size.width, ink = theme.accentContrast
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(theme.accentColor)
+            .frame(width: size.width, height: size.height)
+            .overlay(alignment: .bottomLeading) {
+                HStack(alignment: .top, spacing: w * 0.004) {
+                    Text("Stello").font(.karst(size: w * 0.055)).tracking(-0.03 * w * 0.055)
+                    Text(count.formatted()).font(.karst(size: w * 0.015)).foregroundStyle(ink.opacity(0.55))
+                }
+                .foregroundStyle(ink)
+                .padding(w * 0.02)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                Text("Think in constellations")
+                    .font(.karst(size: w * 0.015))
+                    .foregroundStyle(ink.opacity(0.55))
+                    .padding(w * 0.02)
+            }
+            .accessibilityHidden(true)
     }
 }
 

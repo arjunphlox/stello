@@ -180,6 +180,27 @@ export function parseItemFile(text) {
   return { header, body };
 }
 
+// Titles and descriptions saved by older imports can still hold HTML entities
+// (&amp;, &#39;, twice-escaped &amp;#x27;): the reader hands back plain text.
+const NAMED_ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", mdash: '—', ndash: '–', hellip: '…', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“' };
+export function decodeEntities(s) {
+  if (typeof s !== 'string' || !s.includes('&')) return s;
+  let out = s;
+  for (let pass = 0; pass < 3 && out.includes('&'); pass++) {
+    const next = out.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, ref) => {
+      if (ref[0] === '#') {
+        const code = ref[1] === 'x' || ref[1] === 'X' ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
+        try { return code > 0 ? String.fromCodePoint(code) : m; } catch { return m; }
+      }
+      const v = NAMED_ENTITIES[ref.toLowerCase()];
+      return v == null ? m : v;
+    });
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
 /** Markdown file text → item (sync API shape), the inverse of itemToMarkdown. */
 export function markdownToItem(text, { slug } = {}) {
   const { header: h, body } = parseItemFile(text);
@@ -188,6 +209,8 @@ export function markdownToItem(text, { slug } = {}) {
     const v = h[RENAMES[f] || f];
     item[f] = v === undefined ? null : v;
   }
+  item.title = decodeEntities(item.title);
+  item.summary = decodeEntities(item.summary);
   item.needs_review = h.review === true;
   item.open_count = typeof h.open_count === 'number' ? h.open_count : 0;
   item.snippets = Array.isArray(h.snippets) ? h.snippets : [];

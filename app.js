@@ -494,6 +494,7 @@
     if (status && status !== 'vision_done' && status !== 'candidates_done') return true;
     const text = (item.title || '') + ' ' + (item.summary || '');
     if (/&#\d|&#x|&amp;|&quot;|&lt;|&gt;/i.test(text)) return true;
+    if (item._entities) return true;
     // Vision-done items with no image → nothing to do
     return false;
   }
@@ -688,6 +689,27 @@
     return String(s).replace(/([^a-zA-Z0-9_-])/g, '\\$1');
   }
 
+  // HTML entities left in titles and descriptions by older imports (&amp;,
+  // &#39;, and twice-escaped ones like &amp;#x27;) show as text on display.
+  const NAMED_ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", mdash: '—', ndash: '–', hellip: '…', middot: '·', copy: '©', reg: '®', trade: '™', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“' };
+  function decodeEntities(s) {
+    if (typeof s !== 'string' || !s.includes('&')) return s;
+    let out = s;
+    for (let pass = 0; pass < 3 && out.includes('&'); pass++) {
+      const next = out.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, ref) => {
+        if (ref[0] === '#') {
+          const code = ref[1] === 'x' || ref[1] === 'X' ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
+          try { return code > 0 ? String.fromCodePoint(code) : m; } catch { return m; }
+        }
+        const v = NAMED_ENTITIES[ref.toLowerCase()];
+        return v == null ? m : v;
+      });
+      if (next === out) break;
+      out = next;
+    }
+    return out;
+  }
+
   /** Normalize an item row from /api/items to match the frontend shape */
   function normalizeItem(row) {
     const tags = parseJsonField(row.tags, []);
@@ -702,8 +724,13 @@
     // pixels arrive, preventing column-count reflow on load.
     const image_width = primary?.width || null;
     const image_height = primary?.height || null;
+    const title = decodeEntities(row.title), summary = decodeEntities(row.summary);
     return {
       ...row,
+      title,
+      summary,
+      // still escaped on the server: the re-enrichment drip fixes the stored copy
+      _entities: title !== row.title || summary !== row.summary,
       tags,
       images,
       snippets,
@@ -2458,6 +2485,8 @@
 
     function init() {
       document.addEventListener('contextmenu', (e) => {
+        // The calendar opened this menu for its own card or full view already.
+        if (e.defaultPrevented) return;
         const card = e.target.closest && e.target.closest('.card[data-slug]');
         if (!card) { close(); return; }
         e.preventDefault();

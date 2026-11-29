@@ -137,7 +137,8 @@ struct ContentView: View {
             // card selected so its Layer 1 lines show (and -screenshotDetails opens ≡).
             let layer1 = args.contains("-screenshotLayer1")
             let count = layer1 ? 12 : 6
-            if canvasStore.doc.cards.isEmpty, sortedItems.count >= count {
+            // -screenshotCanvasEmpty: the empty canvas (Stello card and "Add this week's saves").
+            if canvasStore.doc.cards.isEmpty, sortedItems.count >= count, !args.contains("-screenshotCanvasEmpty") {
                 for (i, item) in sortedItems.prefix(count).enumerated() {
                     let img = item.coverImage
                     let h = CanvasMetrics.cardHeight(imageWidth: img?.width, imageHeight: img?.height,

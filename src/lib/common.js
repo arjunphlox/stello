@@ -81,8 +81,18 @@ const NAMED_ENTITIES = {
   ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’',
   middot: '·',
 };
+// Decodes twice over for text that was escaped twice (&amp;#x27; → ').
 function decodeHtmlEntities(str) {
   if (typeof str !== 'string' || !str.includes('&')) return str;
+  let out = str;
+  for (let pass = 0; pass < 3 && out.includes('&'); pass++) {
+    const next = decodeOnce(out);
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+function decodeOnce(str) {
   return str.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, ref) => {
     if (ref[0] === '#') {
       const code = ref[1] === 'x' || ref[1] === 'X'

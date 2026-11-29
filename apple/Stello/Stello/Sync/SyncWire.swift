@@ -126,11 +126,11 @@ enum SyncWire {
             if !skip.contains(k), item[keyPath: kp] != value { item[keyPath: kp] = value }
         }
         if let s = str("slug"), let s, !s.isEmpty { set("slug", \.slug, s) }
-        if let s = str("title") { set("title", \.title, s ?? "") }
+        if let s = str("title") { set("title", \.title, CaptureService.decodeBasicEntities(s ?? "")) }
         if let s = str("source_url") { set("source_url", \.sourceURL, s) }
         if let s = str("domain") { set("domain", \.domain, s) }
         if let s = str("author") { set("author", \.author, s) }
-        if let s = str("summary") { set("summary", \.summary, s) }
+        if let s = str("summary") { set("summary", \.summary, s.map(CaptureService.decodeBasicEntities)) }
         if let s = str("body_markdown") { set("body_markdown", \.bodyMarkdown, s) }
         if let s = str("status"), let s { set("status", \.status, s == "broken" ? "gone" : s) }
         if let b = v["needs_review"] as? Bool { set("needs_review", \.needsReview, b) }

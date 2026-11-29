@@ -574,7 +574,8 @@
     };
     anim = requestAnimationFrame(step);
   }
-  function clipTo(B) { stage.style.clipPath = B ? `inset(${B.t}px ${VW - B.r}px ${VH - B.b}px ${B.l}px round ${R}px)` : ''; }
+  let clipBox = null;   // the visible part of the full view (a short image sits mid-frame)
+  function clipTo(B) { clipBox = B; stage.style.clipPath = B ? `inset(${B.t}px ${VW - B.r}px ${VH - B.b}px ${B.l}px round ${R}px)` : ''; }
   // The Stello card fills the inside of the frame
   function fillStello(instant) {
     if (!L.stello) return;
@@ -589,12 +590,13 @@
 
   // ---------- full view: a save fills the inside of the frame ----------
   // Its width fills the frame (an open details panel narrows the frame); a long image
-  // scrolls, a short one ends the view at its bottom edge.
+  // scrolls, a short one sits in the middle of the frame.
   const trueH = c => { const w = c.it.image_width, h = c.it.image_height; return c.it.has_image && w && h ? Math.round(c.w * h / w) : c.h; };
   function fillTarget(i) {
     const c = L.cards[i], B = frameBox(), cw = B.r - B.l, h = trueH(c), s = cw / c.w;
-    const vb = { ...B, b: Math.min(B.b, Math.round(B.t + h * s)) };
-    return { x: c.x + (VW / 2 - B.l) / s, y: c.y + (VH / 2 - B.t) / s, s, yMax: c.y + h - (vb.b - VH / 2) / s, B: vb };
+    const pad = Math.max(0, Math.round((B.b - B.t - h * s) / 2));
+    const vb = { ...B, t: B.t + pad, b: Math.min(B.b, Math.round(B.t + pad + h * s)) };
+    return { x: c.x + (VW / 2 - B.l) / s, y: c.y + (VH / 2 - vb.t) / s, s, yMax: c.y + h - (vb.b - VH / 2) / s, B: vb };
   }
   function setZoomEl(i, on) {
     const r = rendered.get(i); if (!r) return; const c = L.cards[i];
@@ -614,7 +616,7 @@
   }
   function refit(ms = 0) {   // the frame changed size (window, details panel): keep the same part of the image at the top
     if (!zoomed || zoomed.i < 0) return;
-    const t = fillTarget(zoomed.i), B = frameBox(), topWorld = cam.y - (VH / 2 - B.t) / cam.s;
+    const t = fillTarget(zoomed.i), B = clipBox || frameBox(), topWorld = cam.y - (VH / 2 - B.t) / cam.s;
     zoomed.cx = t.x; zoomed.yTop = t.y; zoomed.yMax = Math.max(t.y, t.yMax); clipTo(t.B);
     const y = Math.min(zoomed.yMax, Math.max(t.y, topWorld + (VH / 2 - t.B.t) / t.s));
     if (ms) flyTo(t.x, y, t.s, ms); else { cam.x = t.x; cam.y = y; cam.s = t.s; apply(); }
