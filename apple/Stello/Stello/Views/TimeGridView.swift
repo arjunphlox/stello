@@ -448,12 +448,12 @@ struct TimeGridView: View {
         p.move(to: CGPoint(x: g1, y: t))
         p.addArc(tangent1End: CGPoint(x: r, y: t), tangent2End: CGPoint(x: r, y: b), radius: rad)
         p.addArc(tangent1End: CGPoint(x: r, y: b), tangent2End: CGPoint(x: l, y: b), radius: rad)
+        p.addArc(tangent1End: CGPoint(x: l, y: b), tangent2End: CGPoint(x: l, y: t), radius: rad)
         if openCorner {
             // The left side stops below the window buttons (their radius + 6).
             p.addLine(to: CGPoint(x: l, y: t + 13))
             return p
         }
-        p.addArc(tangent1End: CGPoint(x: l, y: b), tangent2End: CGPoint(x: l, y: t), radius: rad)
         p.addArc(tangent1End: CGPoint(x: l, y: t), tangent2End: CGPoint(x: r, y: t), radius: rad)
         p.addLine(to: CGPoint(x: g0, y: t))
         return p
@@ -1358,7 +1358,13 @@ final class TimeGridCovers {
             ctx.autosaveEnabled = false
             var done: Set<UUID> = []
             for r in list {
-                guard let image = ctx.model(for: r.image) as? ItemImage,
+                // Fetch rather than model(for:): that hands back a stub for a row this
+                // context can't load (in-memory store, an image not saved yet), and
+                // reading it trips a SwiftData assertion.
+                let id = r.image
+                var fd = FetchDescriptor<ItemImage>(predicate: #Predicate { $0.persistentModelID == id })
+                fd.fetchLimit = 1
+                guard let image = (try? ctx.fetch(fd))?.first,
                       let data = image.data, !data.isEmpty else { continue }
                 if await CoverImageCache.decode(data, key: "\(r.key)-\(r.px)", maxPixels: r.px, cover: r.key) != nil {
                     done.insert(r.id)
