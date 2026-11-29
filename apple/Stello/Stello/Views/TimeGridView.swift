@@ -197,14 +197,20 @@ struct TimeGridView: View {
 
     private func fullCamera(_ i: Int) -> TimeGridCamera {
         let f = frameRect(size), r = layout.cards[i].rect, s = f.width / max(1, r.width)
-        return TimeGridCamera(x: f.minX - r.minX * s, y: f.minY - r.minY * s, k: s)
+        return TimeGridCamera(x: f.minX - r.minX * s, y: f.minY + fullPad(f, r) - r.minY * s, k: s)
+    }
+
+    /// A picture shorter than the frame sits in the middle of it, not at the top.
+    private func fullPad(_ f: CGRect, _ r: CGRect) -> CGFloat {
+        let h = r.height * f.width / max(1, r.width)
+        return max(0, ((f.height - h) / 2).rounded())
     }
 
     /// What shows of the full view: the frame, or less when the image is shorter.
     private func fullClip(_ f: CGRect) -> CGRect {
         guard let i = full, i < layout.cards.count else { return f }
         let r = layout.cards[i].rect, h = r.height * f.width / max(1, r.width)
-        return CGRect(x: f.minX, y: f.minY, width: f.width, height: min(f.height, h.rounded()))
+        return CGRect(x: f.minX, y: f.minY + fullPad(f, r), width: f.width, height: min(f.height, h.rounded()))
     }
 
     /// A long image scrolls: the camera moves only up and down, between its top and bottom.
@@ -436,6 +442,16 @@ struct TimeGridView: View {
                                  radius: filled || full != nil ? radius : 0))
         // the full view's pill sits on the frame line, half outside the clip
         .overlay(alignment: .topLeading) { if full != nil { fullPill(f) } }
+        // Mac full view: a black pill behind the window buttons, like the pills beside
+        // them, so they read over a white picture.
+        .overlay(alignment: .topLeading) {
+            if full != nil, openCorner {
+                Capsule().fill(.black)
+                    .frame(width: windowButtons + 16, height: 32)
+                    .offset(x: gapStart - 8, y: f.minY + 0.5 - 16)
+                    .allowsHitTesting(false)
+            }
+        }
         .contentShape(Rectangle())
         .gesture(panGesture)
         .simultaneousGesture(pinchGesture)

@@ -2485,6 +2485,8 @@
 
     function init() {
       document.addEventListener('contextmenu', (e) => {
+        // The calendar opened this menu for its own card or full view already.
+        if (e.defaultPrevented) return;
         const card = e.target.closest && e.target.closest('.card[data-slug]');
         if (!card) { close(); return; }
         e.preventDefault();
