@@ -170,6 +170,9 @@ struct TimeGridView: View {
         .onChange(of: items.first?.id) { _, _ in relayout() }
         .onChange(of: matches) { _, _ in matchVersion &+= 1; updateLabel(force: true) }
         .task(id: items.count) { await refreshMonths() }
+        #if DEBUG
+        .onAppear { installScaleCheck() }
+        #endif
         .task { await rotateTaglines() }
     }
 
@@ -738,6 +741,14 @@ struct TimeGridView: View {
                let color = ItemCardView.namedColor(tag.name) { tints[i] = color }
         }
         let f = frameRect(size)
+        #if DEBUG
+        let started = Date()
+        defer {
+            if ScaleCheck.isEnabled, items.count >= ScaleCheck.itemCount {
+                ScaleCheck.gridRefreshSeconds = max(ScaleCheck.gridRefreshSeconds ?? 0, Date().timeIntervalSince(started))
+            }
+        }
+        #endif
         layout = TimeGridLayout(entries: entries, year: year, now: .now, frameSize: f.size)
         colors = tints
         if !placed {
@@ -872,6 +883,24 @@ struct TimeGridView: View {
             }
         }
     }
+
+    #if DEBUG
+    /// `-scaleCheck -screenshotCleanStore -screenshotCalendar`: ScaleCheck visits every
+    /// week, alternating card zoom and the painted far zoom.
+    private func installScaleCheck() {
+        guard ScaleCheck.isEnabled else { return }
+        ScaleCheck.weekKeys = { layout.groups.filter { $0.kind == .week }.map(\.text) }
+        ScaleCheck.scrollToWeek = { key in
+            guard let g = layout.groups.first(where: { $0.kind == .week && $0.text == key }) else { return }
+            interrupt()
+            filled = false
+            let far = (layout.groups.firstIndex { $0.text == key } ?? 0) % 2 == 1
+            cam = clamped(.centred(on: CGPoint(x: g.x + g.width / 2, y: (g.top + g.bottom) / 2),
+                                   k: far ? max(minK(size), 0.08) : 0.6, size: size))
+            settled()
+        }
+    }
+    #endif
 
     // MARK: - Months + taglines
 
