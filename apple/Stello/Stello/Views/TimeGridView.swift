@@ -385,6 +385,7 @@ struct TimeGridView: View {
         }
         .onChange(of: items.count) { _, _ in relayout() }
         .onChange(of: items.first?.id) { _, _ in relayout() }
+        .onChange(of: datesKey) { _, _ in relayout() }
         .onChange(of: matches) { _, _ in matchVersion &+= 1; updateLabel(force: true) }
         .onChange(of: fullStep) { _, st in
             guard let st else { return }
@@ -1077,9 +1078,15 @@ struct TimeGridView: View {
 
     // MARK: - Layout
 
+    /// Every saved date folded into one number, so a card moves when its date
+    /// changes (count and newest id alone miss an edit).
+    private var datesKey: Int {
+        items.reduce(0) { $0 &* 31 &+ Int($1.addedAt.timeIntervalSince1970) }
+    }
+
     private func relayout() {
         guard size.width > 0, size.height > 0 else { return }
-        let key = "\(year):\(items.count):\(items.first?.id.uuidString ?? ""):\(Int(size.width))x\(Int(size.height)):\(Int(topInset)):\(Int(bottomReserve))"
+        let key = "\(year):\(items.count):\(items.first?.id.uuidString ?? ""):\(datesKey):\(Int(size.width))x\(Int(size.height)):\(Int(topInset)):\(Int(bottomReserve))"
         guard key != layoutKey else { return }
         let sizeChanged = layoutSize != size
         let keepFull = full.flatMap { $0 < layout.cards.count ? layout.cards[$0].index : nil }
