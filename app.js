@@ -378,6 +378,13 @@
       toast: (msg) => showToast(msg),
       kindLine: (item) => window.StelloPanel.kindLineFor(item),
       dominantColor,
+      // The grid card's pill, review badge and post badges, for the calendar's screen layer.
+      cardChromeHTML: (item) => { const c = cardChrome(item); return (item.has_image && item.image_path ? postBadgesHTML(item) : '') + c.reviewBadge + c.urlPill; },
+      glyphTileHTML: (item) => {
+        const g = glyphTileFor(item);
+        const isNote = (!item.kind || item.kind === 'link') && !item.source_url;
+        return glyphTileHTML(g ? g.icon : (isNote ? 'file-text' : (KIND_GLYPH[item.kind] || 'link')), 'none');
+      },
       icon,
       esc: escHtml,
     };
@@ -1623,21 +1630,8 @@
       thumbHtml = glyphTileHTML(glyphName, vtName);
     }
 
-    // URL pill — bottom-right. Default: 20% color bg + white text.
-    // Hover: fully opaque bg + color-tinted text (or dark if no color tag).
-    const pillColor = dominantColor(item);
-    const hasColorTag = pillColor !== '#ffffff';
-    const pillBg = hasColorTag ? hexToRgba(pillColor, 0.2) : 'rgba(255, 255, 255, 0.2)';
-    const pillBgHover = '#ffffff';
-    const pillColorHover = hasColorTag ? pillColor : '#1a1a17';
-    const linkLabel = window.StelloPanel.displayLink(item);
-    const urlPill = linkLabel
-      ? `<a class="card-url-pill"${item.source_url ? ` href="${escHtml(item.source_url).replace(/"/g, '&quot;')}" target="_blank" rel="noopener"` : ''} style="--pill-bg:${pillBg};--pill-bg-hover:${pillBgHover};--pill-color-hover:${pillColorHover}" onclick="event.stopPropagation()">${escHtml(linkLabel)}</a>`
-      : '';
+    const { urlPill, reviewBadge } = cardChrome(item);
     const kindLine = window.StelloPanel.kindLineFor(item);
-    const reviewBadge = isAwaitingReview(item)
-      ? `<span class="card-review-badge" style="--pill-bg:${pillBg}" title="Awaiting review" aria-label="Awaiting review">${icon('eye')}<span class="card-review-label">Review</span></span>`
-      : '';
 
     const cardClass = (hasImage ? ' card-visual' : ' card-glyph-card') + (GridSelect.has(item.slug) ? ' is-selected' : '');
 
@@ -1653,6 +1647,26 @@
         ${urlPill}
       </div>
     </div>`;
+  }
+
+  // A card's URL pill and review badge (the grid card, and the calendar's
+  // screen-size layer in timegrid.js).
+  function cardChrome(item) {
+    // URL pill — bottom-right. Default: 20% color bg + white text.
+    // Hover: fully opaque bg + color-tinted text (or dark if no color tag).
+    const pillColor = dominantColor(item);
+    const hasColorTag = pillColor !== '#ffffff';
+    const pillBg = hasColorTag ? hexToRgba(pillColor, 0.2) : 'rgba(255, 255, 255, 0.2)';
+    const pillBgHover = '#ffffff';
+    const pillColorHover = hasColorTag ? pillColor : '#1a1a17';
+    const linkLabel = window.StelloPanel.displayLink(item);
+    const urlPill = linkLabel
+      ? `<a class="card-url-pill"${item.source_url ? ` href="${escHtml(item.source_url).replace(/"/g, '&quot;')}" target="_blank" rel="noopener"` : ''} style="--pill-bg:${pillBg};--pill-bg-hover:${pillBgHover};--pill-color-hover:${pillColorHover}" onclick="event.stopPropagation()">${escHtml(linkLabel)}</a>`
+      : '';
+    const reviewBadge = isAwaitingReview(item)
+      ? `<span class="card-review-badge" style="--pill-bg:${pillBg}" title="Awaiting review" aria-label="Awaiting review">${icon('eye')}<span class="card-review-label">Review</span></span>`
+      : '';
+    return { urlPill, reviewBadge };
   }
 
   // Format date as "16 Jun 2026"
