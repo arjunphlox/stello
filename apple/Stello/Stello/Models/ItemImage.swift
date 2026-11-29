@@ -59,6 +59,7 @@ extension ItemImage {
     var renderableByteCount: Int? {
         let id = persistentModelID
         if let known = Self.renderableBytes[id] { return known }
+        if Self.notRenderable.contains(id) { return nil }
         guard let data, !data.isEmpty else { return nil }
         // Import thumbnails were decoded when written.
         guard sourceURL != nil || CoverImageDecoder.canDecode(data) else { return nil }
@@ -67,9 +68,25 @@ extension ItemImage {
     }
 
     /// Forget the remembered answer after this image's bytes change in place.
-    func forgetRenderableBytes() { Self.renderableBytes[persistentModelID] = nil }
+    func forgetRenderableBytes() {
+        Self.renderableBytes[persistentModelID] = nil
+        Self.notRenderable.remove(persistentModelID)
+    }
 
     private static var renderableBytes: [PersistentIdentifier: Int] = [:]
+    /// Images a background reader found with bytes that can't be drawn, so the main
+    /// thread never loads those files just to learn the same.
+    private static var notRenderable: Set<PersistentIdentifier> = []
+
+    static func noteNotRenderable(_ id: PersistentIdentifier) {
+        if renderableBytes[id] == nil { notRenderable.insert(id) }
+    }
+
+    /// A background reader that already loaded the bytes (the calendar's cover
+    /// prefetch) records the answer, so the card never reads the file on the main thread.
+    static func noteRenderableBytes(_ count: Int, for id: PersistentIdentifier) {
+        renderableBytes[id] = count
+    }
 }
 
 extension Item {
@@ -99,7 +116,7 @@ extension Item {
 }
 
 /// Shared cover decode check for persistence tests and card rendering.
-enum CoverImageDecoder {
+nonisolated enum CoverImageDecoder {
     static func canDecode(_ data: Data) -> Bool {
         guard !data.isEmpty else { return false }
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
@@ -175,6 +192,11 @@ enum CoverImageCache {
         largest.object(forKey: base as NSString)?.image
     }
 
+    /// Long side the largest bitmap in memory for this cover was decoded for, if any.
+    nonisolated static func largestPixels(forCover base: String) -> Int? {
+        largest.object(forKey: base as NSString)?.maxPixels
+    }
+
     /// Long side in pixels for a cover shown `columnWidth` points wide: enough to fill
     /// the card at this scale, rounded up to steps of 200, at most 1200.
     nonisolated static func decodePixels(columnWidth: CGFloat, scale: CGFloat, aspect: CGFloat) -> Int {
@@ -182,6 +204,15 @@ enum CoverImageCache {
         let long = columnWidth * scale * max(1, 1 / aspect)
         let stepped = Int((long / 200).rounded(.up)) * 200
         return min(max(stepped, 200), 1200)
+    }
+
+    /// Long side in pixels for a cover drawn exactly `width` points wide (the calendar,
+    /// which zooms freely): no 200 px steps, so a small card never holds a big bitmap.
+    nonisolated static func exactPixels(width: CGFloat, scale: CGFloat, aspect: CGFloat, cap: Int = 1200) -> Int {
+        guard width > 0, scale > 0, aspect > 0 else { return cap }
+        let long = width * scale * max(1, 1 / aspect)
+        let stepped = Int((long / 20).rounded(.up)) * 20
+        return min(max(stepped, 40), cap)
     }
 
     nonisolated static func decodedImage(forKey key: String) -> CGImage? {
@@ -210,6 +241,20 @@ enum CoverImageCache {
         return big.image
     }
 
+    /// A copy that owns its pixels. An ImageIO thumbnail can keep its source (the whole
+    /// cover file's bytes) alive for as long as the bitmap is cached; the 10k calendar
+    /// check found ~180 MB of cover files held that way.
+    nonisolated static func ownPixels(_ image: CGImage) -> CGImage? {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0, let ctx = CGContext(
+            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return image }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage() ?? image
+    }
+
     nonisolated static func decode(_ data: Data, key: String, maxPixels: Int = 1200, cover base: String? = nil) async -> CGImage? {
         if let reused = reusable(key: key, maxPixels: maxPixels, cover: base) { return reused }
         let image = await Task.detached(priority: .userInitiated) { () -> CGImage? in
@@ -219,8 +264,9 @@ enum CoverImageCache {
                 kCGImageSourceShouldCacheImmediately: true,
                 kCGImageSourceThumbnailMaxPixelSize: maxPixels,
             ]
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+            return ownPixels(thumb)
         }.value
         if let image {
             let cost = image.bytesPerRow * image.height

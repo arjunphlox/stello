@@ -32,6 +32,8 @@ const FILES = [
   'version.json',
   'offline.js',
   'canvas.js',
+  'timegrid.js',
+  'timegrid.css',
   'canvas-export.js',
   'sw.js',
   'manifest.webmanifest',

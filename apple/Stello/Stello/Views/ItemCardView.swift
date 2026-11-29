@@ -27,6 +27,12 @@ struct ItemCardView: View {
     /// Width of the card on screen, in points. Covers are decoded at this size, not the
     /// stored size; 0 means unknown (falls back to 1200 px on the long side).
     var columnWidth: CGFloat = 0
+    /// Width in points the cover is really drawn at, when the card is scaled after
+    /// layout (the calendar). nil = `columnWidth`, decoded in 200 px steps.
+    var coverDrawWidth: CGFloat? = nil
+    /// The calendar's full view: the card fills the frame, so no hover title or dimming,
+    /// and the cover decodes sharp at its full size.
+    var fullView: Bool = false
     var onOpen: (() -> Void)? = nil
 
     @Environment(\.appTheme) private var theme
@@ -73,7 +79,10 @@ struct ItemCardView: View {
     /// Long side, in pixels, that fills the card at this screen's scale. Rounded up to
     /// steps of 200 so a small window resize reuses the bitmap already decoded.
     private var coverDecodePixels: Int {
-        CoverImageCache.decodePixels(columnWidth: columnWidth, scale: displayScale, aspect: aspect)
+        if let coverDrawWidth {
+            return CoverImageCache.exactPixels(width: coverDrawWidth, scale: displayScale, aspect: aspect, cap: fullView ? 4096 : 1200)
+        }
+        return CoverImageCache.decodePixels(columnWidth: columnWidth, scale: displayScale, aspect: aspect)
     }
 
     private func decodeCover() async {
@@ -186,7 +195,7 @@ struct ItemCardView: View {
             }
             .onPreferenceChange(DomainPillHeightKey.self) { domainPillHeight = $0 }
             #if os(macOS)
-            .onHover { isHovered = $0 }
+            .onHover { isHovered = fullView ? false : $0 }
             #endif
             #if os(iOS)
             .contextMenu(menuItems: { cardContextMenu }, preview: { cardPreview })
@@ -612,10 +621,24 @@ struct ItemCardView: View {
 
     // MARK: - Context menu
 
+    /// A selected card's menu acts on the whole grid selection (`GridSelection`).
     @ViewBuilder private var cardContextMenu: some View {
+        if onOpen != nil, GridSelection.shared.contains(item) {
+            BulkMenuItems(selection: GridSelection.shared)
+        } else {
+            singleItemMenu
+        }
+    }
+
+    @ViewBuilder private var singleItemMenu: some View {
         if let onOpen {
             Button(action: onOpen) {
                 Label("Open", systemImage: "arrow.up.right")
+            }
+            Button {
+                withAnimation(.smooth(duration: 0.2)) { GridSelection.shared.toggle(item) }
+            } label: {
+                Label("Select", systemImage: "checkmark.circle")
             }
         }
 
@@ -665,9 +688,11 @@ struct ItemCardView: View {
             } label: {
                 Label("Copy Details (Markdown)", systemImage: "doc.text")
             }
-            if let data = coverImageData {
+            // `hasImage` uses the remembered byte count: building the menu must not load
+            // the cover file (the menu is built with the card, for every card on screen).
+            if hasImage {
                 Button {
-                    copyImage(data)
+                    if let data = coverImageData { copyImage(data) }
                 } label: {
                     Label("Copy Image", systemImage: "photo")
                 }
@@ -683,8 +708,9 @@ struct ItemCardView: View {
             } label: {
                 Label("Download Markdown", systemImage: "doc.text")
             }
-            if let data = coverImageData {
+            if hasImage {
                 Button {
+                    guard let data = coverImageData else { return }
                     exportImageData = data
                     showImageExporter = true
                 } label: {
@@ -727,7 +753,10 @@ struct ItemCardView: View {
         }
     }
 
-    private func markdownExport() -> String {
+    private func markdownExport() -> String { Self.markdown(for: item) }
+
+    /// Title, summary, URL / domain / saved / tags, notes (also the grid selection's Copy Details).
+    static func markdown(for item: Item) -> String {
         var lines: [String] = []
 
         if !item.title.isEmpty {

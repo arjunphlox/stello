@@ -1,0 +1,167 @@
+/* Stello calendar (timegrid.js). Design: "Time grid – option 2" v23. */
+html.view-calendar .content-inner > .header,
+html.view-calendar .grid-container { display: none !important; }
+html.view-calendar .main-content { overflow: hidden; }
+html:not(.view-calendar) #tg { display: none; }
+
+#tg {
+  --tg-card: var(--card-bg, var(--bg-secondary));
+  --tg-empty: color-mix(in srgb, var(--text) 9%, transparent);
+  --tg-line: color-mix(in srgb, var(--text) 16%, transparent);
+  --tg-pill: rgba(17, 17, 16, .55);
+  position: fixed; top: 0; left: 0; z-index: 0; overflow: hidden;
+  color: var(--text); background: var(--bg);
+}
+#tg-stage { position: absolute; inset: 0; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; outline: none; transition: clip-path .3s cubic-bezier(.2,.8,.2,1); }
+#tg-stage.dragging { cursor: grabbing; }
+#tg-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#tg-world.moving { will-change: transform; }
+.tg-hdr { position: absolute; background: var(--accent); border-radius: 6px; cursor: pointer; transition: border-radius .35s; }
+#tg.filled .tg-hdr { border-radius: 0; cursor: default; }
+.tg-card { position: absolute; border-radius: 4px; overflow: hidden; background: var(--tg-card); cursor: pointer; transition: opacity .25s; contain: strict; }
+.tg-card img { display: block; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; pointer-events: none; transition: filter .18s; }
+@media (hover: hover) { .tg-card:hover img { filter: brightness(.175); } }
+.tg-card .nm { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; text-align: center; font-size: 16px; color: var(--text-secondary); overflow: hidden; }
+.tg-card.miss { opacity: .12; }
+.tg-card.glow { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow .6s; }
+.tg-ef { position: absolute; background: var(--tg-empty); border-radius: 2px; }
+.tg-ef.fut { --tg-empty: color-mix(in srgb, var(--text) 5%, transparent); }
+#tg.painting #tg-world .tg-card, #tg.painting .tg-ef { display: none; }
+#tg-ink { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+
+/* screen-space layer: crisp text at any zoom */
+#tg-ov { position: absolute; inset: 0; pointer-events: none; z-index: 2; overflow: hidden; }
+.tg-oh { position: absolute; left: 0; top: 0; color: var(--accent-contrast); font-weight: 400; letter-spacing: -.03em; line-height: .8; white-space: nowrap; transform-origin: 0 100%; }
+.tg-oh sup { letter-spacing: 0; color: color-mix(in srgb, var(--accent-contrast) 55%, transparent); vertical-align: top; position: relative; }
+.tg-otg { position: absolute; left: 0; top: 0; color: color-mix(in srgb, var(--accent-contrast) 55%, transparent); letter-spacing: -.01em; line-height: 1; white-space: nowrap; transition: opacity .4s; }
+.tg-otg.out { opacity: 0; }
+/* hover title: the grid card's .card-title-badge, at screen size */
+.tg-ot { position: absolute; left: 0; top: 0; font-size: .95rem; font-weight: 500; line-height: 1.3; color: var(--text); overflow: hidden; opacity: 0; margin-top: -4px; transition: opacity .18s ease-out, margin-top .18s ease-out; }
+.tg-ot.on { opacity: 1; margin-top: 0; }
+/* a card's screen-size box: the grid card's URL pill, review badge and post badges (style.css) */
+.tg-op { position: absolute; left: 0; top: 0; }
+.tg-op .card-url-pill, .tg-op .card-review-badge { pointer-events: auto; }
+.tg-op.hov .card-badges { opacity: 0; }
+.tg-op.hov .card-review-badge { gap: 4px; padding: 0 7px 0 5px; }
+.tg-op.hov .card-review-label { max-width: 60px; }
+.tg-op:has(.card-review-badge) .card-url-pill { max-width: calc(100% - 44px); }
+.tg-card .card-glyph-tile { height: 100%; min-height: 0; }
+.tg-card .card-glyph { transform: scale(var(--tg-inv, 1)); }
+@media (hover: hover) { .tg-card:hover .card-glyph-tile { filter: brightness(.175); } }
+#tg.painting .tg-op { display: none; }
+.tg-og { position: absolute; left: 0; top: 0; box-sizing: border-box; font-size: 11px; line-height: 14px; color: var(--text-dim); white-space: nowrap; opacity: .5; }
+.tg-og span { position: absolute; left: 0; bottom: calc(100% + 1px); max-width: 100%; padding-bottom: 4px; overflow: hidden; text-overflow: ellipsis; }
+.tg-og.wk, .tg-og.mo { border-top: 1px solid color-mix(in srgb, var(--text) 45%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--text) 45%, transparent); }
+.tg-og span.lb { bottom: auto; top: calc(100% + 1px); padding-bottom: 0; padding-top: 4px; }
+.tg-og.wk span, .tg-og.mo span { font-size: 12px; line-height: 16px; color: var(--text); background: var(--bg); padding-right: 6px; border-radius: 0 3px 3px 0; }
+.tg-og.mo span { font-size: 13px; }
+.tg-og.day { border-top: 1px solid color-mix(in srgb, var(--text) 45%, transparent); }
+
+/* frame + the time pill that breaks it */
+#tg-frame { position: absolute; inset: 0; pointer-events: none; z-index: 3; transition: opacity .25s; }
+#tg-frame path { fill: none; stroke: var(--tg-line); stroke-width: 1; transition: stroke .6s, stroke-width .6s; }
+#tg.live #tg-frame path { stroke: var(--accent); stroke-width: 2; transition: stroke .15s, stroke-width .15s; }
+#tg.filled #tg-frame { opacity: 0; }
+#tg-top { position: absolute; z-index: 5; display: flex; gap: 6px; align-items: center; height: 32px; }
+#tg-label { flex: none; height: 32px; padding: 0 14px; border-radius: 16px; border: 0; background: #000; color: #fff; font: inherit; font-size: 13px; line-height: 32px; max-width: min(52vw, 420px); overflow: hidden; white-space: nowrap; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background .6s, color .6s, opacity .25s; }
+#tg.live #tg-label { background: var(--accent); color: var(--accent-contrast); transition: background .15s, color .15s; }
+#tg-label .w { opacity: .6; }
+#tg-label .ph { display: inline-block; overflow: hidden; text-overflow: ellipsis; transition: opacity .16s, transform .16s; }
+#tg-label .ph.out { opacity: 0; transform: translateY(-5px); }
+#tg-label .ph.in { opacity: 0; transform: translateY(5px); transition: none; }
+#tg-label svg { width: 10px; height: 10px; opacity: .7; flex: none; }
+#tg.filled:not(.fc) #tg-label { opacity: 0; pointer-events: none; }
+
+/* edge dots */
+.tg-em { position: absolute; left: 0; top: 0; z-index: 4; width: 0; height: 0; display: none; }
+.tg-em.on { display: block; }
+#tg.filled .tg-em { display: none !important; }
+.tg-em b { position: absolute; left: -12px; top: -12px; width: 24px; height: 24px; border-radius: 12px; cursor: pointer; }
+.tg-em i { position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--text) 40%, var(--bg)); pointer-events: none; transition: background .6s, transform .15s; }
+.tg-em.now i::after { content: ''; position: absolute; left: -5px; top: -5px; width: 16px; height: 16px; border-radius: 9px; box-sizing: border-box; border: 1.5px solid color-mix(in srgb, var(--text) 40%, var(--bg)); opacity: .5; transition: border-color .6s; }
+#tg.live .tg-em i { background: var(--accent); transition: background .15s, transform .15s; }
+#tg.live .tg-em.now i::after { border-color: var(--accent); transition: border-color .15s; }
+.tg-em:hover i { transform: scale(1.35); }
+.tg-em span { position: absolute; white-space: nowrap; font-size: 11px; line-height: 20px; padding: 0 8px; border-radius: 10px; background: #000; color: #fff; pointer-events: none; opacity: 0; transition: opacity .12s; }
+.tg-em:hover span { opacity: 1; }
+.tg-em.l span { left: 12px; top: -10px; }
+.tg-em.r span { right: 12px; top: -10px; }
+.tg-em.t span { top: 10px; left: 0; transform: translateX(-50%); }
+.tg-em.b span { bottom: 10px; left: 0; transform: translateX(-50%); }
+
+/* jump menu */
+#tg-menu { position: absolute; z-index: 6; min-width: 220px; max-height: min(60vh, 440px); overflow: auto; padding: 6px; border-radius: 12px; background: var(--bg-secondary); border: 1px solid var(--tg-line); box-shadow: 0 12px 32px rgba(0,0,0,.35); opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity .16s, transform .16s; }
+#tg-menu.open { opacity: 1; transform: none; pointer-events: auto; }
+#tg-menu .yr { padding: 10px 10px 4px; font-size: 12px; color: var(--text-dim); }
+#tg-menu button { display: flex; justify-content: space-between; align-items: center; gap: 16px; line-height: 20px; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+#tg-menu button span { color: var(--text-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+#tg-menu button:hover, #tg-menu button:focus-visible { background: color-mix(in srgb, var(--text) 8%, transparent); outline: none; }
+@media (prefers-reduced-motion: reduce) { #tg * { transition-duration: .01s !important; } }
+#tg-top .active-filters { display: flex; flex-wrap: nowrap; gap: 6px; margin: 0; padding: 0; overflow-x: auto; scrollbar-width: none; max-width: calc(100vw - 460px); }
+#tg-top .active-filters:empty { display: none; }
+@media (max-width: 600px) { #tg-top .active-filters { max-width: calc(100vw - 220px); } }
+#tg.filled #tg-top .active-filters { display: none; }
+/* keyboard focus: a 2px accent ring at screen size (the page's outline scaled with the world) */
+#tg-world .tg-hdr:focus-visible, #tg-world .tg-card:focus-visible { outline: none; box-shadow: 0 0 0 calc(2px * var(--tg-inv, 1)) var(--accent); }
+#tg-world .tg-hdr:focus:not(:focus-visible) { outline: none; }
+
+/* full view of a save (chunk 2): it fills the inside of the frame */
+#tg-world .tg-card.zoomed { z-index: 5; border-radius: 0; cursor: default; contain: layout paint; }
+@media (hover: hover) { #tg-world .tg-card.zoomed:hover img, #tg-world .tg-card.zoomed:hover .card-glyph-tile { filter: none; } }
+.tg-op.filled .card-url-pill { right: 16px; bottom: 16px; }
+.tg-tb { display: none; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: #000; color: #fff; place-items: center; cursor: pointer; }
+.tg-tb svg { width: 16px; height: 16px; }
+.tg-tb:hover { background: #222; }
+#tg.fc .tg-tb { display: grid; }
+#tg.fc #tg-label { max-width: min(46vw, 420px); }
+#tg-menu [aria-current] { background: color-mix(in srgb, var(--text) 6%, transparent); }
+/* the bottom bar: the search bar's place holds the save's actions */
+#tg-acts { display: none; flex: 1 1 0; min-width: 0; align-items: center; justify-content: center; gap: 8px; }
+html.view-calendar.tg-fc #tg-acts { display: flex; }
+html.view-calendar.tg-fc .bottom-bar .bar-search,
+html.view-calendar.tg-fc .bottom-bar #filter-panel-btn,
+html.view-calendar.tg-fc .bottom-bar .view-switch { display: none; }
+#tg-acts a, #tg-acts button { flex: 0 1 auto; min-width: 0; height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 22px; background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--text); font: inherit; font-size: 14px; display: flex; gap: 8px; align-items: center; cursor: pointer; text-decoration: none; white-space: nowrap; }
+#tg-acts svg { width: 17px; height: 17px; flex: none; }
+#tg-acts a:hover, #tg-acts button:hover { background: color-mix(in srgb, var(--bg-secondary) 85%, var(--text) 8%); }
+#tg-acts [aria-pressed="true"], #tg-acts [aria-pressed="true"]:hover { background: var(--accent); color: var(--accent-contrast); border-color: transparent; }
+#tg-acts #tg-amore { width: 44px; padding: 0; justify-content: center; }
+/* phones: one shared container, like Photos on iOS */
+@media (max-width: 700px) {
+  #tg-acts { gap: 0; justify-content: space-around; height: 44px; border: 1px solid var(--border); border-radius: 22px; background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); }
+  #tg-acts a, #tg-acts button { height: 36px; padding: 0 12px; border: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  #tg-acts span { display: none; }
+}
+
+/* search: grouped tag pills just above the bar (chunk 3; replaces the filter panel) */
+#tg-sugg { position: fixed; z-index: 95; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity .16s, transform .16s; }
+html:not(.view-calendar) #tg-sugg { display: none; }
+#tg-sugg.open { opacity: 1; transform: none; pointer-events: auto; }
+#tg-sugg .sg { flex: none; display: flex; gap: 4px; align-items: center; padding: 3px 3px 3px 12px; border-radius: 19px; border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-secondary) 72%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3); }
+#tg-sugg .sg:has(> button:first-child) { padding-left: 3px; }
+#tg-sugg .gt { font-size: 11px; color: var(--text-secondary); margin-right: 4px; }
+#tg-sugg button { flex: none; height: 30px; padding: 0 12px; border-radius: 15px; border: 0; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); font: inherit; font-size: 13px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+#tg-sugg button span { font-size: 11px; color: var(--text-dim); }
+#tg-sugg button:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+#tg-sugg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); }
+#tg-sugg .none { font-size: 12px; color: var(--text-dim); padding: 6px 10px; background: color-mix(in srgb, var(--bg) 80%, transparent); border-radius: 8px; }
+/* the filter button goes: search and its tag pills do its job */
+html.view-calendar .bottom-bar #filter-panel-btn { display: none; }
+
+/* account and add open as popovers above their buttons (they were side panels) */
+html.view-calendar .panels-container:has(> .panel-tool) { position: fixed; z-index: 1000; padding: 0; height: auto; left: var(--gap-left); bottom: calc(var(--gap-bottom) + 56px); }
+html.view-calendar .panels-container:has(> .panel-tool[data-tool="import"]) { left: auto; right: var(--gap-right); }
+html.view-calendar .panel.panel-tool { height: auto; max-height: calc(100dvh - var(--gap-bottom) - 56px - 64px); width: min(400px, calc(100vw - 2 * var(--gap-left))); min-width: 0; border-radius: 16px; box-shadow: 0 16px 40px rgba(0,0,0,.35); }
+html.view-calendar .panel.panel-tool .panel-body { overflow-y: auto; }
+/* the details panel lines up with the frame's top line */
+html.view-calendar .panels-container { padding-top: 30px; }
+@media (max-width: 768px) { html.view-calendar .panels-container { padding-top: var(--gutter); } }
+html.view-calendar .main-layout:has(.panel-tool) .content-inner { padding-right: var(--gap-right); }
+/* the calendar zooms freely: no grid columns setting */
+html.view-calendar .panel-tool[data-tool="settings"] fieldset:has(#grid-columns) { display: none; }
+
+/* Saves in view, for screen readers and keyboard Tab: hidden until a button in it has focus */
+#tg-list:focus-within { clip: auto; width: auto; height: auto; margin: 0; overflow: auto; white-space: normal; z-index: 30; left: calc(var(--tg-inset, 24px) + 12px); top: 76px; max-height: 50vh; max-width: 320px; padding: 6px; border-radius: 12px; background: var(--bg-raised, #1d1d1d); border: 1px solid var(--border, rgba(255,255,255,.12)); }
+#tg-list ul { list-style: none; margin: 0; padding: 0; }
+#tg-list button { display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; color: var(--text-primary, #eee); background: none; border: 0; border-radius: 8px; padding: 6px 8px; cursor: pointer; }
+#tg-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
