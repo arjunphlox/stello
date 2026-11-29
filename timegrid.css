@@ -101,3 +101,6 @@ html:not(.view-calendar) #tg { display: none; }
 #tg-top .active-filters:empty { display: none; }
 @media (max-width: 600px) { #tg-top .active-filters { max-width: calc(100vw - 220px); } }
 #tg.filled #tg-top .active-filters { display: none; }
+/* keyboard focus: a 2px accent ring at screen size (the page's outline scaled with the world) */
+#tg-world .tg-hdr:focus-visible, #tg-world .tg-card:focus-visible { outline: none; box-shadow: 0 0 0 calc(2px * var(--tg-inv, 1)) var(--accent); }
+#tg-world .tg-hdr:focus:not(:focus-visible) { outline: none; }
