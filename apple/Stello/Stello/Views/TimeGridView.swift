@@ -190,11 +190,19 @@ struct TimeGridView: View {
         let _ = covers.version
         let _ = painting ? (c.k * Self.col >= 10 ? requestThumbs(inView) : ()) : requestCovers(inView, k: c.k)
         ZStack(alignment: .topLeading) {
-            Canvas { ctx, _ in drawWorld(ctx, c, s, painting: painting, inView: inView) }
-                .allowsHitTesting(false)
+            // One full-screen canvas (each one costs a screen-size surface): world,
+            // brackets and the Stello title; the frame is a plain shape over the cards.
+            Canvas { ctx, _ in
+                drawWorld(ctx, c, s, painting: painting, inView: inView)
+                drawOverlay(ctx, c, s, f)
+            }
+            .allowsHitTesting(false)
             if !painting { cardsLayer(inView, c) }
-            Canvas { ctx, _ in drawOverlay(ctx, c, s, f) }
-                .allowsHitTesting(false)
+            if !filled {
+                framePath(f)
+                    .stroke(live ? theme.accentColor : theme.textPrimary.opacity(0.16), lineWidth: live ? 2 : 1)
+                    .allowsHitTesting(false)
+            }
             if !filled {
                 edgeDots(c, s, f)
                 topPill(f)
@@ -336,7 +344,6 @@ struct TimeGridView: View {
     private func drawOverlay(_ ctx: GraphicsContext, _ c: TimeGridCamera, _ s: CGSize, _ f: CGRect) {
         if !filled { drawBrackets(ctx, c, s, f) }
         drawStelloTitle(ctx, c, s)
-        if !filled { drawFrame(ctx, f) }
     }
 
     private func drawBrackets(_ ctx: GraphicsContext, _ c: TimeGridCamera, _ s: CGSize, _ f: CGRect) {
@@ -393,7 +400,7 @@ struct TimeGridView: View {
         }
     }
 
-    private func drawFrame(_ ctx: GraphicsContext, _ f: CGRect) {
+    private func framePath(_ f: CGRect) -> Path {
         let l = f.minX + 0.5, t = f.minY + 0.5, r = f.maxX - 0.5, b = f.maxY - 0.5, rad = Self.radius
         let g0 = pillX - 6, g1 = pillX - 6 + pillWidth + 12
         var p = Path()
@@ -403,7 +410,7 @@ struct TimeGridView: View {
         p.addArc(tangent1End: CGPoint(x: l, y: b), tangent2End: CGPoint(x: l, y: t), radius: rad)
         p.addArc(tangent1End: CGPoint(x: l, y: t), tangent2End: CGPoint(x: r, y: t), radius: rad)
         p.addLine(to: CGPoint(x: g0, y: t))
-        ctx.stroke(p, with: .color(live ? theme.accentColor : theme.textPrimary.opacity(0.16)), lineWidth: live ? 2 : 1)
+        return p
     }
 
     // MARK: - Top pill + jump menu
@@ -1122,7 +1129,7 @@ final class TimeGridThumbs {
                 let made: CGImage? = autoreleasepool {
                     guard let data = image.data, !data.isEmpty,
                           let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-                    return CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary)
+                    return CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary).flatMap(CoverImageCache.ownPixels)
                 }
                 if let made { out.append((item.id, made)); break }
             }

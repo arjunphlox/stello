@@ -216,6 +216,20 @@ enum CoverImageCache {
         return big.image
     }
 
+    /// A copy that owns its pixels. An ImageIO thumbnail can keep its source (the whole
+    /// cover file's bytes) alive for as long as the bitmap is cached; the 10k calendar
+    /// check found ~180 MB of cover files held that way.
+    nonisolated static func ownPixels(_ image: CGImage) -> CGImage? {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0, let ctx = CGContext(
+            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return image }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage() ?? image
+    }
+
     nonisolated static func decode(_ data: Data, key: String, maxPixels: Int = 1200, cover base: String? = nil) async -> CGImage? {
         if let reused = reusable(key: key, maxPixels: maxPixels, cover: base) { return reused }
         let image = await Task.detached(priority: .userInitiated) { () -> CGImage? in
@@ -225,8 +239,9 @@ enum CoverImageCache {
                 kCGImageSourceShouldCacheImmediately: true,
                 kCGImageSourceThumbnailMaxPixelSize: maxPixels,
             ]
-            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                  let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+            return ownPixels(thumb)
         }.value
         if let image {
             let cost = image.bytesPerRow * image.height
