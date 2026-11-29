@@ -816,6 +816,11 @@ struct TimeGridView: View {
         if !placed {
             placed = true
             if layout.hasStello { fill(animated: false) } else { filled = false; cam = .centred(on: .zero, k: minK(size), size: size) }
+            #if DEBUG
+            // Screenshot runs: `-screenshotCalendarZoom 0.6` starts zoomed out around Stello.
+            let shotZoom = UserDefaults.standard.double(forKey: "screenshotCalendarZoom")
+            if shotZoom > 0 { filled = false; cam = .centred(on: .zero, k: CGFloat(shotZoom), size: size) }
+            #endif
             updateLabel(force: true)
         } else if filled {
             fill(animated: false)
