@@ -990,9 +990,16 @@
     matchSet = f && f.length !== all.length ? new Set(f.map(i => i.slug)) : null;
   }
   let relayT = null, lastSig = '', afHome = null;
+  // What the layout depends on: the count, the newest save, and every saved date
+  // (a hash, under 1 ms for 10k saves), so a card moves when its date changes.
+  function itemsSig() {
+    const all = App.items(); let h = 2166136261;
+    for (let i = 0; i < all.length; i++) { const d = all[i].added_at || ''; for (let j = 0; j < d.length; j++) { h ^= d.charCodeAt(j); h = Math.imul(h, 16777619); } }
+    return all.length + ':' + (all[0] && all[0].slug) + ':' + (h >>> 0);
+  }
   function relayout(keepCam) {
     if (!active) return;
-    const sig = App.items().length + ':' + (App.items()[0] && App.items()[0].slug);
+    const sig = itemsSig();
     updateMatch();
     if (pendingURL && !(zoomed && zoomed.i >= 0)) { lastSig = ''; }
     if (sig === lastSig && keepCam) { rendered.forEach((r, i) => r.el.classList.toggle('miss', !!matchSet && !matchSet.has(L.cards[i].it.slug))); render(); shown = ''; scheduleLabel(); return; }
@@ -1018,7 +1025,7 @@
     measure(); placeFrame();
     if (YEAR == null) {
       YEAR = homeWeek()[0];
-      layout(); renderGroups(); lastSig = App.items().length + ':' + (App.items()[0] && App.items()[0].slug);
+      layout(); renderGroups(); lastSig = itemsSig();
       updateMatch();
       if (L.stello) fillStello(true); else { cam.s = minS(); apply(); }
       const restored = App.openSlug && App.openSlug();
