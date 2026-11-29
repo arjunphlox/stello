@@ -79,16 +79,18 @@ struct TimeGridView: View {
     static let col = TimeGridLayout.column
     static let inset: CGFloat = 16
     static let radius: CGFloat = 14
-    /// Mac: the frame sits 24 in on every side (top line through the window buttons'
+    /// Mac: the frame sits 24 in on the sides and bottom, 40 at the top (top line through the window buttons'
     /// centre, where macOS puts them in a short title bar) with a 12 smooth corner,
     /// and its top-left corner opens around the buttons and the pill. Elsewhere the
     /// prototype's 16 / 14 with the corner drawn.
     #if os(macOS)
     private let inset = StelloLayout.calendarFrameInset
+    private let frameTop = StelloLayout.calendarFrameTop
     private let radius = StelloLayout.calendarFrameRadius
     private var openCorner: Bool { windowButtons > 0 }
     #else
     private let inset = Self.inset
+    private let frameTop = Self.inset
     private let radius = Self.radius
     private let openCorner = false
     #endif
@@ -140,7 +142,7 @@ struct TimeGridView: View {
     // MARK: - Frame
 
     private func frameRect(_ s: CGSize) -> CGRect {
-        let t = max(inset, topInset + 8)
+        let t = max(frameTop, topInset + 8)
         return CGRect(x: inset, y: t, width: max(0, s.width - 2 * inset),
                       height: max(0, s.height - bottomReserve - t))
     }
