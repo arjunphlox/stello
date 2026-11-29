@@ -74,7 +74,14 @@ struct TimeGridView: View {
     var gridColumns: Int = 6
     /// Room the bottom bar takes.
     var bottomReserve: CGFloat = 64
+    /// Details for a save (the side panel on Mac/iPad, the detail screen on iPhone).
     var onOpen: (Item) -> Void
+    /// The full view opened (a save) or closed (nil): the bottom bar swaps search for its actions.
+    var onFullView: (Item?) -> Void = { _ in }
+    /// Set by the bottom bar's buttons: step to an older (-1) or newer (+1) save, or 0 to go back.
+    var fullStep: TimeGridStep? = nil
+    /// The save the details panel shows, if it's open: it follows the full view's steps.
+    var detailsSlug: String? = nil
 
     static let col = TimeGridLayout.column
     static let inset: CGFloat = 16
@@ -135,6 +142,8 @@ struct TimeGridView: View {
     @State private var matchVersion = 0
     @State private var glowSlug: String?
     @State private var pendingSlug: String?
+    /// The full view: the card (index into layout.cards) that fills the frame.
+    @State private var full: Int?
     @FocusState private var focused: Bool
 
     private var homeYear: Int { TimeGridDates.homeWeek().year }
@@ -180,6 +189,181 @@ struct TimeGridView: View {
         return c
     }
 
+    // MARK: - Full view (a save fills the inside of the frame; web fillItem)
+
+    private func fullCamera(_ i: Int) -> TimeGridCamera {
+        let f = frameRect(size), r = layout.cards[i].rect, s = f.width / max(1, r.width)
+        return TimeGridCamera(x: f.minX - r.minX * s, y: f.minY - r.minY * s, k: s)
+    }
+
+    /// What shows of the full view: the frame, or less when the image is shorter.
+    private func fullClip(_ f: CGRect) -> CGRect {
+        guard let i = full, i < layout.cards.count else { return f }
+        let r = layout.cards[i].rect, h = r.height * f.width / max(1, r.width)
+        return CGRect(x: f.minX, y: f.minY, width: f.width, height: min(f.height, h.rounded()))
+    }
+
+    /// A long image scrolls: the camera moves only up and down, between its top and bottom.
+    private func clampedFull(_ c: TimeGridCamera) -> TimeGridCamera {
+        guard let i = full, i < layout.cards.count else { return c }
+        let t = fullCamera(i), r = layout.cards[i].rect, clip = fullClip(frameRect(size))
+        let yBottom = clip.maxY - r.maxY * t.k
+        return TimeGridCamera(x: t.x, y: min(t.y, max(min(yBottom, t.y), c.y)), k: t.k)
+    }
+
+    private var fullScrolls: Bool {
+        guard let i = full, i < layout.cards.count else { return false }
+        let f = frameRect(size), r = layout.cards[i].rect
+        return r.height * f.width / max(1, r.width) > f.height + 1
+    }
+
+    private var fullItem: Item? {
+        guard let i = full, i < layout.cards.count, layout.cards[i].index < items.count else { return nil }
+        return items[layout.cards[i].index]
+    }
+
+    private func openFull(_ i: Int, animated: Bool = true) {
+        guard i < layout.cards.count, layout.cards[i].index < items.count else { return }
+        filled = false
+        let first = full == nil
+        full = i
+        onFullView(items[layout.cards[i].index])
+        let target = fullCamera(i)
+        // the open details panel follows the save
+        if !first, let d = detailsSlug, d != items[layout.cards[i].index].slug { onOpen(items[layout.cards[i].index]) }
+        if animated && first { fly(to: target, duration: 0.64) } else { interrupt(); cam = target }
+        labelMain = ""; labelWeek = ""
+    }
+
+    /// Back to the calendar, the camera where it is.
+    private func leaveFull() {
+        guard full != nil else { return }
+        if let item = fullItem, detailsSlug == item.slug { onOpen(item) }   // closes its details panel
+        full = nil
+        onFullView(nil)
+        updateLabel(force: true)
+    }
+
+    private func closeFull() {
+        guard let i = full, i < layout.cards.count else { leaveFull(); return }
+        let r = layout.cards[i].rect
+        let slug = layout.cards[i].index < items.count ? items[layout.cards[i].index].slug : nil
+        leaveFull()
+        fly(to: clamped(.centred(on: CGPoint(x: r.midX, y: r.midY), k: outK(r, size), size: size)), duration: 0.64) {
+            glowSlug = slug
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(700))
+                if glowSlug == slug { glowSlug = nil }
+            }
+        }
+    }
+
+    /// Newest first, only saves that pass search + filters.
+    private var fullOrder: [Int] {
+        layout.cards.indices
+            .filter { i in
+                let idx = layout.cards[i].index
+                return idx < items.count && (matches.map { $0.contains(items[idx].slug) } ?? true)
+            }
+            .sorted { layout.cards[$0].date > layout.cards[$1].date }
+    }
+
+    private func stepFull(_ d: Int) {
+        guard let i = full else { return }
+        let ord = fullOrder
+        guard let k = ord.firstIndex(of: i) else { return }
+        let j = k - d
+        guard j >= 0, j < ord.count else { return }
+        openFull(ord[j], animated: false)
+    }
+
+    private var sameDay: [Int] {
+        guard let i = full, i < layout.cards.count else { return [] }
+        let cal = Calendar.current, day = layout.cards[i].date
+        return fullOrder.filter { cal.isDate(layout.cards[$0].date, inSameDayAs: day) }
+    }
+
+    private static func shortTitle(_ t: String) -> String {
+        var t = t
+        for sep in [" | ", " • ", " · ", " – ", " — "] { if let r = t.range(of: sep) { t = String(t[..<r.lowerBound]) } }
+        t = t.trimmingCharacters(in: .whitespaces)
+        return t.count > 44 ? String(t.prefix(42)).replacingOccurrences(of: "\\s+\\S*$", with: "", options: .regularExpression) + "…" : t
+    }
+
+    private static func fullDate(_ d: Date) -> String {
+        let cal = Calendar.current
+        let m = TimeGridDates.months[cal.component(.month, from: d) - 1]
+        let y = cal.component(.year, from: d)
+        return "\(cal.component(.day, from: d)) \(m)" + (y != cal.component(.year, from: .now) ? " \(y)" : "")
+    }
+
+    private static func clock(_ d: Date) -> String {
+        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+        return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
+    }
+
+    /// The filled save, drawn as the grid card (its pill, badges and right-click menu),
+    /// at its screen size over the calendar.
+    @ViewBuilder
+    private func fullLayer(_ c: TimeGridCamera) -> some View {
+        if let i = full, i < layout.cards.count, let item = fullItem {
+            let r = c.toScreen(layout.cards[i].rect)
+            ItemCardView(item: item, resolvedColumns: gridColumns, columnWidth: r.width, coverDrawWidth: r.width,
+                         fullView: true, onOpen: nil)
+                .frame(width: r.width, height: r.height, alignment: .top)
+                .offset(x: r.minX, y: r.minY)
+        }
+    }
+
+    private func fullPill(_ f: CGRect) -> some View {
+        let item = fullItem
+        let title = Self.shortTitle(item.map { $0.title.isEmpty ? $0.displayLink : $0.title } ?? "")
+        let date = full.flatMap { $0 < layout.cards.count ? Self.fullDate(layout.cards[$0].date) : nil } ?? ""
+        let round: (String, String, @escaping () -> Void) -> AnyView = { icon, help, act in
+            AnyView(Button(action: act) {
+                Image(systemName: icon).font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white).frame(width: 32, height: 32)
+                    .background(Circle().fill(.black)).contentShape(Circle())
+            }
+            .buttonStyle(.plain).help(help))
+        }
+        return HStack(spacing: 6) {
+            round("chevron.left", "Back (Esc)") { closeFull() }
+            Menu {
+                Section("Saved the same day") {
+                    ForEach(sameDay, id: \.self) { j in
+                        let idx = layout.cards[j].index
+                        Button { if j != full { openFull(j, animated: false) } } label: {
+                            Text(Self.shortTitle(items[idx].title.isEmpty ? items[idx].displayLink : items[idx].title))
+                            Text(j == full ? "open" : Self.clock(layout.cards[j].date))
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text(title)
+                    if !date.isEmpty { Text("· \(date)").opacity(0.6) }
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(0.7)
+                }
+                .font(.karst(size: 13))
+                .lineLimit(1)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .frame(height: 32)
+                .background(Capsule().fill(.black))
+                .contentShape(Capsule())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            round("chevron.left", "Older (←)") { stepFull(-1) }
+            round("chevron.right", "Newer (→)") { stepFull(1) }
+        }
+        .frame(maxWidth: max(0, size.width - pillX - inset), alignment: .leading)
+        .offset(x: pillX, y: f.minY + 0.5 - 16)
+    }
+
     private func fillCamera() -> TimeGridCamera {
         let f = frameRect(size), h = layout.headerRect
         let s = f.width / h.width
@@ -199,6 +383,10 @@ struct TimeGridView: View {
         .onChange(of: items.count) { _, _ in relayout() }
         .onChange(of: items.first?.id) { _, _ in relayout() }
         .onChange(of: matches) { _, _ in matchVersion &+= 1; updateLabel(force: true) }
+        .onChange(of: fullStep) { _, st in
+            guard let st else { return }
+            if st.delta == 0 { closeFull() } else { stepFull(st.delta) }
+        }
         .task(id: items.count) { await refreshMonths() }
         #if DEBUG
         .onAppear { installScaleCheck() }
@@ -211,7 +399,7 @@ struct TimeGridView: View {
         let f = frameRect(s)
         let view = c.toWorld(CGRect(origin: .zero, size: s).insetBy(dx: -200, dy: -200))
         let inView = layout.cards(in: view)
-        let painting = c.k * Self.col < Self.paintColumn || inView.count > Self.cardCap
+        let painting = full == nil && (c.k * Self.col < Self.paintColumn || inView.count > Self.cardCap)
         let _ = thumbs.version
         let _ = covers.version
         let _ = painting ? (c.k * Self.col >= 10 ? requestThumbs(inView) : ()) : requestCovers(inView, k: c.k)
@@ -224,18 +412,21 @@ struct TimeGridView: View {
             }
             .allowsHitTesting(false)
             if !painting { cardsLayer(inView, c) }
-            if !filled {
+            if full != nil { fullLayer(c) }
+            if !filled && full == nil {
                 framePath(f)
                     .stroke(live ? theme.accentColor : theme.textPrimary.opacity(0.16), lineWidth: live ? 2 : 1)
                     .allowsHitTesting(false)
             }
-            if !filled {
+            if !filled && full == nil {
                 edgeDots(c, s, f)
                 topPill(f)
             }
+            if full != nil { fullPill(f) }
         }
         .frame(width: s.width, height: s.height, alignment: .topLeading)
-        .clipShape(TimeGridClip(rect: filled ? f : CGRect(origin: .zero, size: s), radius: filled ? radius : 0))
+        .clipShape(TimeGridClip(rect: full != nil ? fullClip(f) : filled ? f : CGRect(origin: .zero, size: s),
+                                 radius: filled || full != nil ? radius : 0))
         .contentShape(Rectangle())
         .gesture(panGesture)
         .simultaneousGesture(pinchGesture)
@@ -706,10 +897,16 @@ struct TimeGridView: View {
     private func snapFill(after delay: Double = 0) {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(delay))
-            guard !filled, motion == nil, panStart == nil, pinchStart == nil, layout.hasStello, size.width > 0 else { return }
+            guard !filled, full == nil, motion == nil, panStart == nil, pinchStart == nil, size.width > 0 else { return }
             let ctr = cam.centre(size)
-            if layout.header.width * cam.k / size.width >= 0.85, hypot(ctr.x, ctr.y) < layout.header.width {
-                fill(animated: true)
+            if layout.hasStello, layout.header.width * cam.k / size.width >= 0.85, hypot(ctr.x, ctr.y) < layout.header.width {
+                fill(animated: true); return
+            }
+            guard Self.col * cam.k / size.width >= 0.85 else { return }
+            let view = cam.toWorld(CGRect(origin: .zero, size: size))
+            if let i = layout.cards(in: view).min(by: { hypot(layout.cards[$0].rect.midX - ctr.x, layout.cards[$0].rect.midY - ctr.y)
+                                                      < hypot(layout.cards[$1].rect.midX - ctr.x, layout.cards[$1].rect.midY - ctr.y) }) {
+                openFull(i)
             }
         }
     }
@@ -729,17 +926,23 @@ struct TimeGridView: View {
         DragGesture(minimumDistance: 4)
             .onChanged { v in
                 if pinchStart != nil { return }
-                if panStart == nil { interrupt(); panStart = cam; filled = false; focused = true }
+                if panStart == nil {
+                    interrupt(); panStart = cam; filled = false; focused = true
+                    // a long save scrolls up and down; a sideways drag goes back to the calendar
+                    if full != nil && !(fullScrolls && abs(v.translation.height) > abs(v.translation.width)) { leaveFull() }
+                }
                 guard let s = panStart else { return }
                 var c = s
-                c.x += v.translation.width
                 c.y += v.translation.height
+                if full != nil { cam = clampedFull(c); return }
+                c.x += v.translation.width
                 cam = clamped(c)
                 pulse()
             }
             .onEnded { v in
                 guard panStart != nil else { return }
                 panStart = nil
+                if full != nil { return }
                 var vel = CGVector(dx: v.velocity.width, dy: v.velocity.height)
                 let sp = hypot(vel.dx, vel.dy)
                 if sp > 3200 { vel.dx *= 3200 / sp; vel.dy *= 3200 / sp }
@@ -750,7 +953,7 @@ struct TimeGridView: View {
     private var pinchGesture: some Gesture {
         MagnifyGesture()
             .onChanged { v in
-                if pinchStart == nil { interrupt(); pinchStart = cam; panStart = nil; filled = false }
+                if pinchStart == nil { interrupt(); pinchStart = cam; panStart = nil; filled = false; leaveFull() }
                 guard let s = pinchStart else { return }
                 var c = s
                 c.zoom(to: min(maxK(size), max(minK(size), s.k * v.magnification)), anchor: v.startLocation)
@@ -767,11 +970,10 @@ struct TimeGridView: View {
     private func doubleTap(at p: CGPoint) {
         interrupt()
         if filled { zoomOutStello(); return }
+        if full != nil { closeFull(); return }
         let w = cam.toWorld(p)
         if layout.hasStello, layout.headerRect.contains(w) { fill(animated: true); return }
-        if let i = layout.card(at: w), layout.cards[i].index < items.count {
-            onOpen(items[layout.cards[i].index])
-        }
+        if let i = layout.card(at: w), layout.cards[i].index < items.count { openFull(i) }
     }
 
     #if os(macOS)
@@ -779,7 +981,14 @@ struct TimeGridView: View {
     private func scroll(_ e: NSEvent, at p: CGPoint) {
         interrupt()
         var c = cam
+        if full != nil, !(e.modifierFlags.contains(.command) || e.modifierFlags.contains(.control)) {
+            let m: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 10
+            if fullScrolls, abs(e.scrollingDeltaY) >= abs(e.scrollingDeltaX) { c.y += e.scrollingDeltaY * m; cam = clampedFull(c); return }
+            if abs(e.scrollingDeltaX) < 2 { return }
+            leaveFull()
+        }
         if e.modifierFlags.contains(.command) || e.modifierFlags.contains(.control) {
+            leaveFull()
             let dy = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 8
             c.zoom(to: min(maxK(size), max(minK(size), c.k * exp(dy * 0.01))), anchor: p)
         } else {
@@ -805,6 +1014,10 @@ struct TimeGridView: View {
         let step: CGFloat = 240
         let centre = CGPoint(x: size.width / 2, y: size.height / 2)
         func move(_ dx: CGFloat, _ dy: CGFloat) {
+            if full != nil {
+                if fullScrolls, dx == 0 { cam = clampedFull(TimeGridCamera(x: cam.x, y: cam.y + dy, k: cam.k)) }
+                return
+            }
             filled = false
             var c = currentCam(at: .now)
             c.x += dx; c.y += dy
@@ -812,8 +1025,12 @@ struct TimeGridView: View {
         }
         switch press.key {
         case .escape:
+            if full != nil { closeFull(); return .handled }
             if filled { zoomOutStello(); return .handled }
             return .ignored
+        case .leftArrow where full != nil: stepFull(-1)
+        case .rightArrow where full != nil: stepFull(1)
+        case .return where full != nil, .space where full != nil: if let item = fullItem { onOpen(item) }
         case .upArrow: move(0, step)
         case .downArrow: move(0, -step)
         case .leftArrow: move(step, 0)
@@ -823,11 +1040,11 @@ struct TimeGridView: View {
             switch press.characters {
             case "h", "H": goRecent(fill: true)
             case "+", "=":
-                interrupt(); filled = false
+                interrupt(); filled = false; leaveFull()
                 var c = cam; c.zoom(to: min(maxK(size), c.k * 1.25), anchor: centre); cam = clamped(c)
                 settled(); snapFill(after: 0.2)
             case "-", "_":
-                interrupt(); filled = false
+                interrupt(); filled = false; leaveFull()
                 var c = cam; c.zoom(to: max(minK(size), c.k / 1.25), anchor: centre); cam = clamped(c)
                 settled()
             default: return .ignored
@@ -843,6 +1060,8 @@ struct TimeGridView: View {
         let key = "\(year):\(items.count):\(items.first?.id.uuidString ?? ""):\(Int(size.width))x\(Int(size.height)):\(Int(topInset)):\(Int(bottomReserve))"
         guard key != layoutKey else { return }
         let sizeChanged = layoutSize != size
+        let keepFull = full.flatMap { $0 < layout.cards.count ? layout.cards[$0].index : nil }
+            .flatMap { $0 < ids.count ? ids[$0] : nil }
         layoutSize = size
         layoutKey = key
         var entries: [TimeGridLayout.Entry] = []
@@ -873,8 +1092,15 @@ struct TimeGridView: View {
             // Screenshot runs: `-screenshotCalendarZoom 0.6` starts zoomed out around Stello.
             let shotZoom = UserDefaults.standard.double(forKey: "screenshotCalendarZoom")
             if shotZoom > 0 { filled = false; cam = .centred(on: .zero, k: CGFloat(shotZoom), size: size) }
+            // `-screenshotCalendarFull 1`: opens the newest save's full view.
+            if UserDefaults.standard.integer(forKey: "screenshotCalendarFull") > 0, let i = fullOrder.first { openFull(i, animated: false) }
             #endif
             updateLabel(force: true)
+        } else if let keepFull {
+            // the same save stays open after a resize (or a new save landing elsewhere)
+            if let ci = layout.cards.indices.first(where: { layout.cards[$0].index < ids.count && ids[layout.cards[$0].index] == keepFull }) {
+                full = ci; cam = fullCamera(ci)
+            } else { leaveFull() }
         } else if filled {
             fill(animated: false)
         } else if sizeChanged {
@@ -891,6 +1117,7 @@ struct TimeGridView: View {
 
     private func setYear(_ y: Int) {
         guard y != year else { return }
+        leaveFull()
         if y != homeYear { libraryWindow?.loadAll() }
         year = y
         layoutKey = ""
@@ -937,7 +1164,7 @@ struct TimeGridView: View {
     }
 
     private func noteResume() {
-        guard !filled, motion == nil, size.width > 0 else { return }
+        guard !filled, full == nil, motion == nil, size.width > 0 else { return }
         let ctr = cam.centre(size)
         if layout.hasStello, hypot(ctr.x, ctr.y) < layout.header.width { return }
         var best: TimeGridLayout.Group?
@@ -966,7 +1193,7 @@ struct TimeGridView: View {
     // MARK: - Label
 
     private func updateLabel(force: Bool = false) {
-        guard !filled, size.width > 0, !layout.cards.isEmpty || layout.hasStello else {
+        guard !filled, full == nil, size.width > 0, !layout.cards.isEmpty || layout.hasStello else {
             if filled { lastLabelAt = .now }
             return
         }
@@ -1107,6 +1334,13 @@ struct TimeGridCards: View, Equatable {
             }
         }
     }
+}
+
+/// A press of the full view's bar buttons, passed down to the calendar.
+struct TimeGridStep: Equatable {
+    let id: Int
+    /// -1 older, +1 newer, 0 back to the calendar.
+    let delta: Int
 }
 
 /// The stage's clip: the frame's inside while the Stello card fills it.
