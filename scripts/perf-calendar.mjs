@@ -105,7 +105,7 @@ async function main() {
     const mo = new MutationObserver(() => { if (!window.__perf.first && document.querySelector('#tg .tg-hdr')) { window.__perf.first = performance.now(); mo.disconnect(); } });
     document.addEventListener('DOMContentLoaded', () => mo.observe(document.body, { childList: true, subtree: true }));
   });
-  await page.goto('http://stello.test/index.html');
+  await page.goto('http://stello.test/index.html' + (args.query ? '?' + args.query : ''));
   await page.waitForFunction(() => window.__perf.first > 0, null, { timeout: 60000 });
   await page.waitForTimeout(6000);
   const shots = args.shots && String(args.shots);

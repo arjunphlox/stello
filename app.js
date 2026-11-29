@@ -377,7 +377,7 @@
       },
       displayLink: (item) => window.StelloPanel.displayLink(item),
       visibleTags: (item) => (item.tags || []).filter(t => t.category !== 'color' && t.category !== 'intent' && t.weight >= 0.5),
-      toast: (msg) => showToast(msg),
+      toast: (msg, action) => showToast(msg, action),
       kindLine: (item) => window.StelloPanel.kindLineFor(item),
       dominantColor,
       // The grid card's pill, review badge and post badges, for the calendar's screen layer.
@@ -3106,6 +3106,13 @@
 
   function enqueueForCuration(slug) {
     if (!slug) return;
+    // The calendar: a new save lands at the top of today; a toast offers to show it (no panel, no fly)
+    const cal = window.StelloCalendar;
+    if (cal && cal.active && cal.active()) {
+      showToast('Saved', { label: 'Show', run: () => { if (!cal.openItem(slug)) PanelManager.open(slug); } });
+      if (typeof pollForEnrichment === 'function') pollForEnrichment(slug);
+      return;
+    }
     captureQueue.push(slug);
     if (captureFlowSlugs.size === 0) advanceCaptureQueue();
   }
@@ -3662,7 +3669,8 @@
   const pollForReview = pollForEnrichment;
 
   // --- Toast notifications ---
-  function showToast(msg) {
+  // `action`: { label, run } adds a button (the calendar's "Saved · Show").
+  function showToast(msg, action) {
     let toast = document.getElementById('toast');
     if (!toast) {
       toast = document.createElement('div');
@@ -3671,9 +3679,16 @@
       document.body.appendChild(toast);
     }
     toast.textContent = msg;
+    toast.classList.toggle('has-action', !!action);
+    if (action) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'toast-action'; b.textContent = action.label;
+      b.addEventListener('click', () => { toast.classList.remove('toast-visible'); action.run(); });
+      toast.appendChild(b);
+    }
     toast.classList.add('toast-visible');
     clearTimeout(toast._timer);
-    toast._timer = setTimeout(() => toast.classList.remove('toast-visible'), 3000);
+    toast._timer = setTimeout(() => toast.classList.remove('toast-visible'), action ? 6000 : 3000);
   }
 
   // --- Import tool panel body (wired when the panel opens) ---

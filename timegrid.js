@@ -598,10 +598,10 @@
     const c = L && L.cards[i]; if (!c) return;
     if (zoomed && zoomed.i >= 0 && zoomed.i !== i) setZoomEl(zoomed.i, false);
     closeMenu(); hovered = null;
-    const t = fillTarget(i);
+    const t = fillTarget(i), wasFull = !!(zoomed && zoomed.i >= 0);
     zoomed = { i, slug: c.it.slug, cx: t.x, yTop: t.y, yMax: Math.max(t.y, t.yMax) };
     root.classList.add('filled', 'fc'); html.classList.add('tg-fc'); clipTo(t.B);
-    setZoomEl(i, true); itemTop();
+    setZoomEl(i, true); itemTop(); writeURL(c.it.slug, !wasFull);
     if (App.openSlug && App.openSlug() && App.openSlug() !== c.it.slug) App.openItem(c.it.slug);   // the details panel follows
     syncActs();
     if (instant) { stopGlide(); cam.x = t.x; cam.y = t.y; cam.s = t.s; apply(); } else flyTo(t.x, t.y, t.s, 640);
@@ -618,12 +618,32 @@
     setZoomEl(zoomed.i, false);
     zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); clipTo(null); shown = '';
     if (App.openSlug && App.openSlug()) App.closeItem();
+    writeURL(null);
     requestAnimationFrame(gapNow);
   }
   function zoomOutItem() {
     if (!zoomed || zoomed.i < 0) return;
     const c = L.cards[zoomed.i]; leaveItem();
     flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 640, () => glow(c));
+  }
+  // ?item=<slug> while a save is open, so a link or Back returns to it (old ?panel= links too)
+  let pendingURL = false;   // the linked save hasn't streamed in yet
+  function writeURL(slug, push) {
+    const p = new URLSearchParams(location.search), cur = p.get('item');
+    if ((cur || null) === (slug || null)) return;
+    if (slug) p.set('item', slug); else p.delete('item');
+    const q = p.toString(), url = location.pathname + (q ? '?' + q : '') + location.hash;
+    history[push ? 'pushState' : 'replaceState'](Object.assign({}, history.state, { item: slug || null }), '', url);
+  }
+  function openFromURL(instant) {
+    const p = new URLSearchParams(location.search), slug = p.get('item') || p.get('panel');
+    if (!slug) { if (zoomed && zoomed.i >= 0) leaveItem(); return false; }
+    const it = App.item(slug); if (!it || !it.added_at) { pendingURL = true; return false; }
+    pendingURL = false;
+    const y = isoWeekYear(new Date(it.added_at))[0]; if (y !== YEAR) setYear(y);
+    const i = L.bySlug.get(slug); if (i == null) return false;
+    if (!zoomed || zoomed.i !== i) fillItem(i, instant);
+    return true;
   }
   const shortTitle = t => { t = String(t || '').split(/\s[|•·–—]\s/)[0].trim(); return t.length > 44 ? t.slice(0, 42).replace(/\s+\S*$/, '') + '…' : t; };
   const fmtD = d => d.getDate() + ' ' + MONTHS[d.getMonth()] + (d.getFullYear() !== today().getFullYear() ? ' ' + d.getFullYear() : '');
@@ -884,11 +904,17 @@
     if (!active) return;
     const sig = App.items().length + ':' + (App.items()[0] && App.items()[0].slug);
     updateMatch();
+    if (pendingURL && !(zoomed && zoomed.i >= 0)) { lastSig = ''; }
     if (sig === lastSig && keepCam) { rendered.forEach((r, i) => r.el.classList.toggle('miss', !!matchSet && !matchSet.has(L.cards[i].it.slug))); render(); shown = ''; scheduleLabel(); return; }
     lastSig = sig;
-    if (zoomed && zoomed.i >= 0) leaveItem();
+    // a filled save stays filled when more saves stream in (or a new one lands)
+    const keep = zoomed && zoomed.i >= 0 ? zoomed.slug : null;
+    if (keep) { zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); clipTo(null); }
     clearCards(); emptyEls.forEach(el => el.remove()); emptyEls.clear();
-    layout(); renderGroups(); apply();
+    layout(); renderGroups();
+    if (pendingURL && !keep) { lastSig = sig; if (openFromURL(true)) return; }
+    const ki = keep != null ? L.bySlug.get(keep) : null;
+    if (ki != null) fillItem(ki, true); else { if (keep) leaveItem(); apply(); }
   }
   function setActive(on) {
     if (on === active) return;
@@ -905,6 +931,9 @@
       layout(); renderGroups(); lastSig = App.items().length + ':' + (App.items()[0] && App.items()[0].slug);
       updateMatch();
       if (L.stello) fillStello(true); else { cam.s = minS(); apply(); }
+      const restored = App.openSlug && App.openSlug();
+      if (!openFromURL(true) && restored) { const i = L.bySlug.get(restored); if (i != null) fillItem(i, true); }
+      addEventListener('popstate', () => { if (active) openFromURL(false); });
     } else relayout(false);
     requestAnimationFrame(gapNow);
   }
