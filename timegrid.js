@@ -335,13 +335,14 @@
       const onH = hx < VW && hx + L.HW * hs > 0 && hy < VH && hy + L.HH * hs > 0;
       oh.style.display = onH ? '' : 'none';
       if (onH) {
-        oh.style.fontSize = (22 * hs) + 'px';
-        const sup = oh.firstElementChild; sup.textContent = L.count; sup.style.fontSize = (6 * hs) + 'px'; sup.style.top = (-2 * hs) + 'px'; sup.style.paddingLeft = (1.5 * hs) + 'px';
-        oh.style.transform = `translate(${hx + 8 * hs}px,${hy + (L.HH - 8) * hs}px) translateY(-100%)`;
+        // Stello card text in world units (the card is 200 wide): title 11, count 3, padding 4
+        oh.style.fontSize = (11 * hs) + 'px';
+        const sup = oh.firstElementChild; sup.textContent = L.count; sup.style.fontSize = (3 * hs) + 'px'; sup.style.top = (-1 * hs) + 'px'; sup.style.paddingLeft = (0.75 * hs) + 'px';
+        oh.style.transform = `translate(${hx + 4 * hs}px,${hy + (L.HH - 4) * hs}px) translateY(-100%)`;
       }
       const tgOn = onH && 3 * hs >= 9;
       otg.style.display = tgOn ? '' : 'none';
-      if (tgOn) { otg.style.fontSize = (3 * hs) + 'px'; otg.style.transform = `translate(${hx + (L.HW - 8) * hs}px,${hy + (L.HH - 8) * hs}px) translate(-100%,-100%)`; }
+      if (tgOn) { otg.style.fontSize = (3 * hs) + 'px'; otg.style.transform = `translate(${hx + (L.HW - 4) * hs}px,${hy + (L.HH - 4) * hs}px) translate(-100%,-100%)`; }
     } else { oh.style.display = 'none'; otg.style.display = 'none'; }
     // domain pills on cards wide enough to hold one
     rendered.forEach((r, i) => {

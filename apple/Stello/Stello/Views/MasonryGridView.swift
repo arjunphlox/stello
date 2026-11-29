@@ -424,7 +424,7 @@ struct MasonryGridView: View {
                 matches: cachedMatchSlugs,
                 libraryCount: libraryWindow?.count(loaded: allItems.count) ?? allItems.count,
                 topInset: safeTop,
-                leadingInset: Self.calendarLeadingInset,
+                windowButtons: calendarWindowButtons,
                 bottomReserve: bar + bottom + 12,
                 onOpen: { item in
                     if let onCardTap { onCardTap(item) } else { screenshotDetailItem = item }
@@ -441,12 +441,13 @@ struct MasonryGridView: View {
         .onAppear { LaunchClock.gridAppeared(loaded: allItems.count) }
     }
 
-    /// The Mac window buttons sit over the calendar's top left.
-    private static var calendarLeadingInset: CGFloat {
+    /// Width of the window buttons on the calendar's frame line: the real ones on
+    /// the Mac, the 64pt zone the prototype keeps for iPad window controls; none on iPhone.
+    private var calendarWindowButtons: CGFloat {
         #if os(macOS)
-        StelloLayout.macTitleBarLeadingInset
+        WindowChromeController.shared.buttonsWidth
         #else
-        0
+        isCompactPhone ? 0 : StelloLayout.calendarButtonsWidth
         #endif
     }
 

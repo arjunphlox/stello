@@ -48,6 +48,14 @@ enum StelloLayout {
     static let headerCountBaselineOffset: CGFloat = 14
     /// macOS: leading gutter inside accent header so wordmark clears native traffic lights.
     static let macTitleBarLeadingInset: CGFloat = 78
+    /// Calendar (time grid): frame inset 16 + corner 14 + 10 — where the window
+    /// buttons start, inside the gap in the frame line (prototype option 2).
+    static let calendarButtonsX: CGFloat = 40
+    /// The calendar frame's top line, from the window top (inset 16 + half a 1pt line).
+    static let calendarFrameLineY: CGFloat = 16.5
+    /// Space the window buttons take (prototype: three 12pt dots, 8 apart). The Mac
+    /// replaces it with the real buttons' width.
+    static let calendarButtonsWidth: CGFloat = 52
     /// Scroll distance (pt) over which the header transitions opaque → glass.
     static let headerScrollFadeDistance: CGFloat = 48
     /// Floating Liquid Glass control bar — search field height, glass fill, and insets.

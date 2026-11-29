@@ -406,6 +406,10 @@ struct ContentView: View {
         .background(theme.background)
         #if os(macOS)
         .background(MacWindowConfigurator())
+        // The calendar's frame line carries the window buttons (Grid and Split show it).
+        .onChange(of: canvasStore.viewMode, initial: true) { _, mode in
+            WindowChromeController.shared.calendarChrome = TimeGridSwitch.isOn && mode != .canvas
+        }
         #endif
     }
 

@@ -67,8 +67,8 @@ struct TimeGridView: View {
     let libraryCount: Int
     /// Window safe area at the top (iPhone status bar).
     var topInset: CGFloat = 0
-    /// Space the Mac window buttons need at the top left.
-    var leadingInset: CGFloat = 0
+    /// Width of the window buttons that sit on the frame line, top left (0 = none).
+    var windowButtons: CGFloat = 0
     /// Room the bottom bar takes.
     var bottomReserve: CGFloat = 64
     var onOpen: (Item) -> Void
@@ -129,7 +129,10 @@ struct TimeGridView: View {
                       height: max(0, s.height - bottomReserve - t))
     }
 
-    private var pillX: CGFloat { max(Self.inset + Self.radius + 10, leadingInset) }
+    /// Prototype option 2: the frame line breaks 10pt past its rounded corner; the
+    /// window buttons (if any) sit in that gap, then the time pill 12pt after them.
+    private var gapStart: CGFloat { Self.inset + Self.radius + 10 }
+    private var pillX: CGFloat { gapStart + (windowButtons > 0 ? windowButtons + 12 : 0) }
 
     private func minK(_ s: CGSize) -> CGFloat {
         let b = layout.bounds.width
@@ -400,22 +403,23 @@ struct TimeGridView: View {
         let r = c.toScreen(layout.headerRect), k = c.k
         guard r.maxX > 0, r.minX < s.width, r.maxY > 0, r.minY < s.height else { return }
         let ink = theme.accentContrast
-        let title = ctx.resolve(Text("Stello").font(.karst(size: 22 * k)).tracking(-0.03 * 22 * k).foregroundStyle(ink))
+        // World units (the card is 200 wide), same as web: title 11, count 3, padding 4.
+        let title = ctx.resolve(Text("Stello").font(.karst(size: 11 * k)).tracking(-0.03 * 11 * k).foregroundStyle(ink))
         let ts = title.measure(in: CGSize(width: CGFloat.infinity, height: .infinity))
-        let base = CGPoint(x: r.minX + 8 * k, y: r.maxY - 8 * k + ts.height * 0.12)
+        let base = CGPoint(x: r.minX + 4 * k, y: r.maxY - 4 * k + ts.height * 0.12)
         ctx.draw(title, at: base, anchor: .bottomLeading)
-        let count = ctx.resolve(Text("\(libraryCount)").font(.karst(size: 6 * k)).foregroundStyle(ink.opacity(0.55)))
-        ctx.draw(count, at: CGPoint(x: base.x + ts.width + 1.5 * k, y: base.y - ts.height * 0.82), anchor: .topLeading)
+        let count = ctx.resolve(Text("\(libraryCount)").font(.karst(size: 3 * k)).foregroundStyle(ink.opacity(0.55)))
+        ctx.draw(count, at: CGPoint(x: base.x + ts.width + 0.75 * k, y: base.y - ts.height * 0.82), anchor: .topLeading)
         if 3 * k >= 9 {
             let tag = ctx.resolve(Text(Self.taglines[tagIndex % Self.taglines.count])
                 .font(.karst(size: 3 * k)).foregroundStyle(ink.opacity(0.55)))
-            ctx.draw(tag, at: CGPoint(x: r.maxX - 8 * k, y: r.maxY - 8 * k), anchor: .bottomTrailing)
+            ctx.draw(tag, at: CGPoint(x: r.maxX - 4 * k, y: r.maxY - 4 * k), anchor: .bottomTrailing)
         }
     }
 
     private func framePath(_ f: CGRect) -> Path {
         let l = f.minX + 0.5, t = f.minY + 0.5, r = f.maxX - 0.5, b = f.maxY - 0.5, rad = Self.radius
-        let g0 = pillX - 6, g1 = pillX - 6 + pillWidth + 12
+        let g0 = gapStart - 6, g1 = pillX - 6 + pillWidth + 12
         var p = Path()
         p.move(to: CGPoint(x: g1, y: t))
         p.addArc(tangent1End: CGPoint(x: r, y: t), tangent2End: CGPoint(x: r, y: b), radius: rad)
