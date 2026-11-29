@@ -2748,9 +2748,33 @@
       });
     }
 
+    function init() {
+      buildBar();
+      bindMarquee();
+      bindTouchHold();
+      bindClicks();
+      bindKeys();
+      document.addEventListener('stello:results', prune);
+      changed();
+    }
+
+    // The actions themselves live in BulkActions, which works on any list of items.
+    const entries = () => BulkActions.entries(items());
+    const run = (action) => BulkActions.run(action, items());
+
+    return { init, has, count, isOn, toggle, clear, selectAll, entries, run, forget, items, holdAt, touchHold: () => lastPointer === 'touch' };
+  })();
+
+  // ---- Bulk actions on a list of items: open links, canvas, tags, review,
+  // Copy to Figma, copy, share, delete. Knows nothing about how items were
+  // selected, so any selection UI (grid, calendar) can call it.
+  const BulkActions = (function () {
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
+    const cardEl = (slug) => $grid.querySelector(`.card[data-slug="${cssSelectorEscape(slug)}"]`);
+
+
     // ---- Menu entries (shared by right-click and the ⋯ button) ----
-    function entries() {
-      const list = items();
+    function entries(list) {
       const n = list.length;
       const links = list.filter(i => i.source_url);
       const out = [];
@@ -2781,8 +2805,8 @@
       if (el && item && el.dataset.renderSig !== cardRenderSig(item)) el.outerHTML = renderCard(item, 0);
     }
 
-    async function run(action) {
-      const list = items();
+    async function run(action, list) {
+      list = (list || []).filter(Boolean);
       if (!list.length) return;
       const n = list.length;
       switch (action) {
@@ -2790,7 +2814,7 @@
         case 'canvas':
           if (window.StelloCanvas && window.StelloCanvas.addMany) window.StelloCanvas.addMany(list.map(i => i.slug));
           return;
-        case 'tags': return TagEditor.open();
+        case 'tags': return TagEditor.open(() => list.map(i => itemsBySlug[i.slug]).filter(Boolean));
         case 'reviewed': {
           const due = list.filter(isAwaitingReview);
           const ok = await pool(due, 6, async (i) => !!(await postItemUpdate(i.slug, { mark_reviewed: true })));
@@ -2914,22 +2938,14 @@
       }
     }
 
-    function init() {
-      buildBar();
-      bindMarquee();
-      bindTouchHold();
-      bindClicks();
-      bindKeys();
-      document.addEventListener('stello:results', prune);
-      changed();
-    }
 
-    return { init, has, count, isOn, toggle, clear, selectAll, entries, run, forget, items, holdAt, touchHold: () => lastPointer === 'touch' };
+    return { entries, run, pool, openLinks, copyForFigma, figmaSVG };
   })();
 
   // ---- Edit Tags (for the grid selection): add a tag to all, or remove one from all ----
   const TagEditor = (function () {
     let $el = null, showAll = false;
+    let source = () => GridSelect.items();   // the items being edited, read fresh each time
     function close() { if ($el) { $el.remove(); $el = null; } }
     function union(list) {
       const map = new Map();
@@ -2954,7 +2970,7 @@
       return out.slice(0, 6);
     }
     function render() {
-      const list = GridSelect.items();
+      const list = source();
       if (!$el || !list.length) { close(); return; }
       const tags = union(list);
       const q = $el.querySelector('.tag-editor-input').value.trim();
@@ -2974,7 +2990,7 @@
         : '<p class="tag-editor-empty">No tags yet.</p>';
     }
     async function apply(tag, category, add) {
-      const list = GridSelect.items();
+      const list = source();
       const key = tag.toLowerCase();
       const todo = list.filter(it => {
         const hasIt = (it.tags || []).some(t => (add ? String(t.tag).toLowerCase() === key : (t.tag === tag && t.category === category)));
@@ -2996,8 +3012,9 @@
       render();
       if (activeTags.length) renderGrid({ minCount: renderedCount, stagger: false });
     }
-    function open() {
+    function open(getList) {
       close();
+      source = typeof getList === 'function' ? getList : () => GridSelect.items();
       showAll = false;
       $el = document.createElement('div');
       $el.className = 'tag-editor bulk-dialog';
