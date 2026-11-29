@@ -685,9 +685,11 @@ struct ItemCardView: View {
             } label: {
                 Label("Copy Details (Markdown)", systemImage: "doc.text")
             }
-            if let data = coverImageData {
+            // `hasImage` uses the remembered byte count: building the menu must not load
+            // the cover file (the menu is built with the card, for every card on screen).
+            if hasImage {
                 Button {
-                    copyImage(data)
+                    if let data = coverImageData { copyImage(data) }
                 } label: {
                     Label("Copy Image", systemImage: "photo")
                 }
@@ -703,8 +705,9 @@ struct ItemCardView: View {
             } label: {
                 Label("Download Markdown", systemImage: "doc.text")
             }
-            if let data = coverImageData {
+            if hasImage {
                 Button {
+                    guard let data = coverImageData else { return }
                     exportImageData = data
                     showImageExporter = true
                 } label: {
