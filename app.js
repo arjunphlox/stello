@@ -363,6 +363,8 @@
       colorHex: (name) => COLOR_MAP[name] || COLOR_MAP[String(name).replace(/[-_\s]/g, '_')] || '#888888',
       item: (slug) => itemsBySlug[slug] || null,
       openItem: (slug) => PanelManager.open(slug),
+      closeItem: () => PanelManager.close(),
+      openSlug: () => PanelManager.getOpenSlug(),
       // A touch hold on a grid card (canvas.js): while selecting, the selection's menu.
       openCardMenu: (slug, x, y, more) => (!more && GridSelect.isOn() ? GridSelect.holdAt(slug, x, y) : CardMenu.openAt(slug, x, y, more)),
       closeCardMenu: () => CardMenu.close(),

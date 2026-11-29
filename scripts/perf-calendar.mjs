@@ -160,11 +160,21 @@ async function main() {
   const box = await page.evaluate(() => { const c = [...document.querySelectorAll('#tg-world .tg-card')].map(e => e.getBoundingClientRect()).find(r => r.top > 60 && r.left > 30 && r.right < innerWidth - 30 && r.bottom < innerHeight - 120); return c && { x: c.left + c.width / 2, y: c.top + c.height / 2 }; });
   if (box) { await page.mouse.dblclick(box.x, box.y); await page.waitForTimeout(1200); }
   await shot('7-open-save');
+  // full view: the save fills the frame; Details opens the panel beside it; arrows step; Esc goes back
+  const full = await page.evaluate(() => ({ filled: document.getElementById('tg').classList.contains('fc'), acts: getComputedStyle(document.getElementById('tg-acts')).display, label: document.querySelector('#tg-label').textContent }));
+  await page.click('#tg-adet').catch(() => {}); await page.waitForTimeout(900);
   const panel = await page.evaluate(() => !!document.querySelector('.panels-container .panel'));
-  await page.keyboard.press('Escape'); await page.waitForTimeout(600);
+  await shot('7b-details');
+  await page.keyboard.press('ArrowRight'); await page.waitForTimeout(900);
+  await shot('7c-next');
+  await page.click('#tg-label').catch(() => {}); await page.waitForTimeout(400);
+  await shot('7d-same-day');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(900);
+  full.backOut = await page.evaluate(() => !document.getElementById('tg').classList.contains('fc') && !document.querySelector('.panels-container .panel'));
   const s = await page.$('#search-input'); if (s) { await s.type('sample item 4', { delay: 30 }); await page.waitForTimeout(1200); }
   await shot('8-search');
-  console.log(JSON.stringify({ N, panelOpened: panel, launch, pan, zoom, errors: errors.slice(0, 5) }, null, 2));
+  console.log(JSON.stringify({ N, full, panelOpened: panel, launch, pan, zoom, errors: errors.slice(0, 5) }, null, 2));
   await browser.close();
 }
 main().catch(e => { console.error(e); process.exit(1); });

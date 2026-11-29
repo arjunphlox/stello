@@ -70,7 +70,7 @@ html:not(.view-calendar) #tg { display: none; }
 #tg-label .ph.out { opacity: 0; transform: translateY(-5px); }
 #tg-label .ph.in { opacity: 0; transform: translateY(5px); transition: none; }
 #tg-label svg { width: 10px; height: 10px; opacity: .7; flex: none; }
-#tg.filled #tg-label { opacity: 0; pointer-events: none; }
+#tg.filled:not(.fc) #tg-label { opacity: 0; pointer-events: none; }
 
 /* edge dots */
 .tg-em { position: absolute; left: 0; top: 0; z-index: 4; width: 0; height: 0; display: none; }
@@ -104,3 +104,31 @@ html:not(.view-calendar) #tg { display: none; }
 /* keyboard focus: a 2px accent ring at screen size (the page's outline scaled with the world) */
 #tg-world .tg-hdr:focus-visible, #tg-world .tg-card:focus-visible { outline: none; box-shadow: 0 0 0 calc(2px * var(--tg-inv, 1)) var(--accent); }
 #tg-world .tg-hdr:focus:not(:focus-visible) { outline: none; }
+
+/* full view of a save (chunk 2): it fills the inside of the frame */
+#tg-world .tg-card.zoomed { z-index: 5; border-radius: 0; cursor: default; contain: layout paint; }
+@media (hover: hover) { #tg-world .tg-card.zoomed:hover img, #tg-world .tg-card.zoomed:hover .card-glyph-tile { filter: none; } }
+.tg-op.filled .card-url-pill { right: 16px; bottom: 16px; }
+.tg-tb { display: none; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: #000; color: #fff; place-items: center; cursor: pointer; }
+.tg-tb svg { width: 16px; height: 16px; }
+.tg-tb:hover { background: #222; }
+#tg.fc .tg-tb { display: grid; }
+#tg.fc #tg-label { max-width: min(46vw, 420px); }
+#tg-menu [aria-current] { background: color-mix(in srgb, var(--text) 6%, transparent); }
+/* the bottom bar: the search bar's place holds the save's actions */
+#tg-acts { display: none; flex: 1 1 0; min-width: 0; align-items: center; justify-content: center; gap: 8px; }
+html.view-calendar.tg-fc #tg-acts { display: flex; }
+html.view-calendar.tg-fc .bottom-bar .bar-search,
+html.view-calendar.tg-fc .bottom-bar #filter-panel-btn,
+html.view-calendar.tg-fc .bottom-bar .view-switch { display: none; }
+#tg-acts a, #tg-acts button { flex: 0 1 auto; min-width: 0; height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 22px; background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--text); font: inherit; font-size: 14px; display: flex; gap: 8px; align-items: center; cursor: pointer; text-decoration: none; white-space: nowrap; }
+#tg-acts svg { width: 17px; height: 17px; flex: none; }
+#tg-acts a:hover, #tg-acts button:hover { background: color-mix(in srgb, var(--bg-secondary) 85%, var(--text) 8%); }
+#tg-acts [aria-pressed="true"], #tg-acts [aria-pressed="true"]:hover { background: var(--accent); color: var(--accent-contrast); border-color: transparent; }
+#tg-acts #tg-amore { width: 44px; padding: 0; justify-content: center; }
+/* phones: one shared container, like Photos on iOS */
+@media (max-width: 700px) {
+  #tg-acts { gap: 0; justify-content: space-around; height: 44px; border: 1px solid var(--border); border-radius: 22px; background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); }
+  #tg-acts a, #tg-acts button { height: 36px; padding: 0 12px; border: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  #tg-acts span { display: none; }
+}
