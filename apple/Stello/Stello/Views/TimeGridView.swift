@@ -231,8 +231,16 @@ struct TimeGridView: View {
         [0.5, 1, 2, 4, 8].first { $0 >= k } ?? 8
     }
 
+    /// Zoom rounded up in steps of about 1.2x: covers decode for the size they are
+    /// drawn at on screen, and a small zoom change reuses the bitmap.
+    private func drawZoom(_ k: CGFloat) -> CGFloat {
+        guard k > 0 else { return 1 }
+        return pow(1.2, (log(k) / log(1.2) - 1e-6).rounded(.up))
+    }
+
     private func cardsLayer(_ vis: [Int], _ c: TimeGridCamera) -> some View {
         let bucket = zoomBucket(c.k)
+        let drawWidth = Self.col * drawZoom(c.k)
         let overlays = c.k * Self.col >= 120
         var shown: [Int] = []
         var placed: [TimeGridPlaced] = []
@@ -242,7 +250,7 @@ struct TimeGridView: View {
             let item = items[card.index]
             // A card shows once its cover is decoded off the main thread; until then
             // the world layer draws its colour block.
-            guard let id = itemID(card.index), covers.ready(id, width: Self.col * bucket) else { continue }
+            guard let id = itemID(card.index), covers.ready(id, width: drawWidth) else { continue }
             shown.append(i)
             placed.append(TimeGridPlaced(item: item, rect: card.rect,
                                          miss: matches.map { !$0.contains(item.slug) } ?? false,
@@ -250,9 +258,11 @@ struct TimeGridView: View {
         }
         return TimeGridCards(
             placed: placed,
-            token: TimeGridCards.Token(ids: shown, bucket: bucket, overlays: overlays, matchVersion: matchVersion,
+            token: TimeGridCards.Token(ids: shown, bucket: bucket, drawWidth: drawWidth, overlays: overlays,
+                                       matchVersion: matchVersion,
                                        glow: glowSlug, year: year, count: items.count),
             columnWidth: Self.col * bucket,
+            drawWidth: drawWidth,
             overlays: overlays,
             onOpen: onOpen
         )
@@ -262,7 +272,7 @@ struct TimeGridView: View {
     }
 
     private func requestCovers(_ inView: [Int], k: CGFloat) {
-        let width = Self.col * zoomBucket(k), scale = displayScale
+        let width = Self.col * drawZoom(k), scale = displayScale
         var want: [(UUID, Item)] = []
         for i in inView {
             let idx = layout.cards[i].index
@@ -309,7 +319,7 @@ struct TimeGridView: View {
             for i in inView {
                 let card = layout.cards[i]
                 guard card.index < items.count, let id = itemID(card.index),
-                      !covers.ready(id, width: Self.col * zoomBucket(c.k)) else { continue }
+                      !covers.ready(id, width: Self.col * drawZoom(c.k)) else { continue }
                 var g = ctx
                 if let m = matches, !m.contains(items[card.index].slug) { g.opacity = 0.12 }
                 let r = c.toScreen(card.rect)
@@ -1000,6 +1010,7 @@ struct TimeGridCards: View, Equatable {
     struct Token: Equatable {
         let ids: [Int]
         let bucket: CGFloat
+        let drawWidth: CGFloat
         let overlays: Bool
         let matchVersion: Int
         let glow: String?
@@ -1010,6 +1021,7 @@ struct TimeGridCards: View, Equatable {
     let placed: [TimeGridPlaced]
     let token: Token
     let columnWidth: CGFloat
+    let drawWidth: CGFloat
     let overlays: Bool
     let onOpen: (Item) -> Void
 
@@ -1021,7 +1033,7 @@ struct TimeGridCards: View, Equatable {
         ZStack(alignment: .topLeading) {
             ForEach(placed, id: \.item.id) { p in
                 ItemCardView(item: p.item, resolvedColumns: overlays ? 3 : 12, columnWidth: columnWidth,
-                             onOpen: { onOpen(p.item) })
+                             coverDrawWidth: drawWidth, onOpen: { onOpen(p.item) })
                     .frame(width: p.rect.width, height: p.rect.height, alignment: .top)
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                     .overlay {
@@ -1197,8 +1209,8 @@ final class TimeGridCovers {
                     continue
                 }
                 let key = "\(g.id.uuidString)-\(n)"
-                let px = CoverImageCache.decodePixels(columnWidth: columnWidth, scale: scale,
-                                                      aspect: Self.aspect(cover.width, cover.height))
+                let px = CoverImageCache.exactPixels(width: columnWidth, scale: scale,
+                                                     aspect: Self.aspect(cover.width, cover.height))
                 if key == g.base, px <= g.px {
                     base[g.id] = Entry(key: key, width: columnWidth, px: g.px)
                 } else {
@@ -1281,8 +1293,8 @@ final class TimeGridCovers {
                     continue
                 }
                 let key = "\(item.id.uuidString)-\(pick.data.count)"
-                let px = CoverImageCache.decodePixels(columnWidth: columnWidth, scale: scale,
-                                                      aspect: Self.aspect(pick.w, pick.h))
+                let px = CoverImageCache.exactPixels(width: columnWidth, scale: scale,
+                                                     aspect: Self.aspect(pick.w, pick.h))
                 _ = await CoverImageCache.decode(pick.data, key: "\(key)-\(px)", maxPixels: px, cover: key)
                 out.append(Prepared(id: item.id, base: key, px: px, bytes: bytes, unreadable: unreadable))
             }

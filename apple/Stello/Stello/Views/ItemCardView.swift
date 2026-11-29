@@ -27,6 +27,9 @@ struct ItemCardView: View {
     /// Width of the card on screen, in points. Covers are decoded at this size, not the
     /// stored size; 0 means unknown (falls back to 1200 px on the long side).
     var columnWidth: CGFloat = 0
+    /// Width in points the cover is really drawn at, when the card is scaled after
+    /// layout (the calendar). nil = `columnWidth`, decoded in 200 px steps.
+    var coverDrawWidth: CGFloat? = nil
     var onOpen: (() -> Void)? = nil
 
     @Environment(\.appTheme) private var theme
@@ -73,7 +76,10 @@ struct ItemCardView: View {
     /// Long side, in pixels, that fills the card at this screen's scale. Rounded up to
     /// steps of 200 so a small window resize reuses the bitmap already decoded.
     private var coverDecodePixels: Int {
-        CoverImageCache.decodePixels(columnWidth: columnWidth, scale: displayScale, aspect: aspect)
+        if let coverDrawWidth {
+            return CoverImageCache.exactPixels(width: coverDrawWidth, scale: displayScale, aspect: aspect)
+        }
+        return CoverImageCache.decodePixels(columnWidth: columnWidth, scale: displayScale, aspect: aspect)
     }
 
     private func decodeCover() async {

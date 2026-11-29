@@ -206,6 +206,15 @@ enum CoverImageCache {
         return min(max(stepped, 200), 1200)
     }
 
+    /// Long side in pixels for a cover drawn exactly `width` points wide (the calendar,
+    /// which zooms freely): no 200 px steps, so a small card never holds a big bitmap.
+    nonisolated static func exactPixels(width: CGFloat, scale: CGFloat, aspect: CGFloat) -> Int {
+        guard width > 0, scale > 0, aspect > 0 else { return 1200 }
+        let long = width * scale * max(1, 1 / aspect)
+        let stepped = Int((long / 20).rounded(.up)) * 20
+        return min(max(stepped, 40), 1200)
+    }
+
     nonisolated static func decodedImage(forKey key: String) -> CGImage? {
         decoded.object(forKey: key as NSString)?.image
     }
