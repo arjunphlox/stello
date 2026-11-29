@@ -70,7 +70,7 @@ html:not(.view-calendar) #tg { display: none; }
 #tg-label .ph.out { opacity: 0; transform: translateY(-5px); }
 #tg-label .ph.in { opacity: 0; transform: translateY(5px); transition: none; }
 #tg-label svg { width: 10px; height: 10px; opacity: .7; flex: none; }
-#tg.filled #tg-label { opacity: 0; pointer-events: none; }
+#tg.filled:not(.fc) #tg-label { opacity: 0; pointer-events: none; }
 
 /* edge dots */
 .tg-em { position: absolute; left: 0; top: 0; z-index: 4; width: 0; height: 0; display: none; }
@@ -104,3 +104,64 @@ html:not(.view-calendar) #tg { display: none; }
 /* keyboard focus: a 2px accent ring at screen size (the page's outline scaled with the world) */
 #tg-world .tg-hdr:focus-visible, #tg-world .tg-card:focus-visible { outline: none; box-shadow: 0 0 0 calc(2px * var(--tg-inv, 1)) var(--accent); }
 #tg-world .tg-hdr:focus:not(:focus-visible) { outline: none; }
+
+/* full view of a save (chunk 2): it fills the inside of the frame */
+#tg-world .tg-card.zoomed { z-index: 5; border-radius: 0; cursor: default; contain: layout paint; }
+@media (hover: hover) { #tg-world .tg-card.zoomed:hover img, #tg-world .tg-card.zoomed:hover .card-glyph-tile { filter: none; } }
+.tg-op.filled .card-url-pill { right: 16px; bottom: 16px; }
+.tg-tb { display: none; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: #000; color: #fff; place-items: center; cursor: pointer; }
+.tg-tb svg { width: 16px; height: 16px; }
+.tg-tb:hover { background: #222; }
+#tg.fc .tg-tb { display: grid; }
+#tg.fc #tg-label { max-width: min(46vw, 420px); }
+#tg-menu [aria-current] { background: color-mix(in srgb, var(--text) 6%, transparent); }
+/* the bottom bar: the search bar's place holds the save's actions */
+#tg-acts { display: none; flex: 1 1 0; min-width: 0; align-items: center; justify-content: center; gap: 8px; }
+html.view-calendar.tg-fc #tg-acts { display: flex; }
+html.view-calendar.tg-fc .bottom-bar .bar-search,
+html.view-calendar.tg-fc .bottom-bar #filter-panel-btn,
+html.view-calendar.tg-fc .bottom-bar .view-switch { display: none; }
+#tg-acts a, #tg-acts button { flex: 0 1 auto; min-width: 0; height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 22px; background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--text); font: inherit; font-size: 14px; display: flex; gap: 8px; align-items: center; cursor: pointer; text-decoration: none; white-space: nowrap; }
+#tg-acts svg { width: 17px; height: 17px; flex: none; }
+#tg-acts a:hover, #tg-acts button:hover { background: color-mix(in srgb, var(--bg-secondary) 85%, var(--text) 8%); }
+#tg-acts [aria-pressed="true"], #tg-acts [aria-pressed="true"]:hover { background: var(--accent); color: var(--accent-contrast); border-color: transparent; }
+#tg-acts #tg-amore { width: 44px; padding: 0; justify-content: center; }
+/* phones: one shared container, like Photos on iOS */
+@media (max-width: 700px) {
+  #tg-acts { gap: 0; justify-content: space-around; height: 44px; border: 1px solid var(--border); border-radius: 22px; background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); }
+  #tg-acts a, #tg-acts button { height: 36px; padding: 0 12px; border: 0; background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  #tg-acts span { display: none; }
+}
+
+/* search: grouped tag pills just above the bar (chunk 3; replaces the filter panel) */
+#tg-sugg { position: fixed; z-index: 95; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity .16s, transform .16s; }
+html:not(.view-calendar) #tg-sugg { display: none; }
+#tg-sugg.open { opacity: 1; transform: none; pointer-events: auto; }
+#tg-sugg .sg { flex: none; display: flex; gap: 4px; align-items: center; padding: 3px 3px 3px 12px; border-radius: 19px; border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-secondary) 72%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3); }
+#tg-sugg .sg:has(> button:first-child) { padding-left: 3px; }
+#tg-sugg .gt { font-size: 11px; color: var(--text-secondary); margin-right: 4px; }
+#tg-sugg button { flex: none; height: 30px; padding: 0 12px; border-radius: 15px; border: 0; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); font: inherit; font-size: 13px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+#tg-sugg button span { font-size: 11px; color: var(--text-dim); }
+#tg-sugg button:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
+#tg-sugg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); }
+#tg-sugg .none { font-size: 12px; color: var(--text-dim); padding: 6px 10px; background: color-mix(in srgb, var(--bg) 80%, transparent); border-radius: 8px; }
+/* the filter button goes: search and its tag pills do its job */
+html.view-calendar .bottom-bar #filter-panel-btn { display: none; }
+
+/* account and add open as popovers above their buttons (they were side panels) */
+html.view-calendar .panels-container:has(> .panel-tool) { position: fixed; z-index: 1000; padding: 0; height: auto; left: var(--gap-left); bottom: calc(var(--gap-bottom) + 56px); }
+html.view-calendar .panels-container:has(> .panel-tool[data-tool="import"]) { left: auto; right: var(--gap-right); }
+html.view-calendar .panel.panel-tool { height: auto; max-height: calc(100dvh - var(--gap-bottom) - 56px - 64px); width: min(400px, calc(100vw - 2 * var(--gap-left))); min-width: 0; border-radius: 16px; box-shadow: 0 16px 40px rgba(0,0,0,.35); }
+html.view-calendar .panel.panel-tool .panel-body { overflow-y: auto; }
+/* the details panel lines up with the frame's top line */
+html.view-calendar .panels-container { padding-top: 30px; }
+@media (max-width: 768px) { html.view-calendar .panels-container { padding-top: var(--gutter); } }
+html.view-calendar .main-layout:has(.panel-tool) .content-inner { padding-right: var(--gap-right); }
+/* the calendar zooms freely: no grid columns setting */
+html.view-calendar .panel-tool[data-tool="settings"] fieldset:has(#grid-columns) { display: none; }
+
+/* Saves in view, for screen readers and keyboard Tab: hidden until a button in it has focus */
+#tg-list:focus-within { clip: auto; width: auto; height: auto; margin: 0; overflow: auto; white-space: normal; z-index: 30; left: calc(var(--tg-inset, 24px) + 12px); top: 76px; max-height: 50vh; max-width: 320px; padding: 6px; border-radius: 12px; background: var(--bg-raised, #1d1d1d); border: 1px solid var(--border, rgba(255,255,255,.12)); }
+#tg-list ul { list-style: none; margin: 0; padding: 0; }
+#tg-list button { display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; color: var(--text-primary, #eee); background: none; border: 0; border-radius: 8px; padding: 6px 8px; cursor: pointer; }
+#tg-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

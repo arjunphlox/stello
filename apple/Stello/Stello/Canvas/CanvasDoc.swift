@@ -1,21 +1,24 @@
 import Foundation
 import CoreGraphics
 
-/// Grid, Split (grid left, canvas right) or Canvas. Web `stello.view`.
-/// Phones show Grid and Canvas only; Split falls back to Canvas there.
+/// Calendar (`grid`, the time grid) or Constellation (`canvas`). Web `stello.view`.
+/// Split was removed with the calendar (chunk 4); an old saved `split` opens
+/// Constellation, and nothing offers it any more.
 enum CanvasViewMode: String, CaseIterable, Identifiable, Sendable {
     case grid, split, canvas
     var id: String { rawValue }
+    /// The modes the switch offers.
+    static let offered: [CanvasViewMode] = [.grid, .canvas]
     var label: String {
         switch self {
-        case .grid: "Grid"
+        case .grid: "Calendar"
         case .split: "Split"
-        case .canvas: "Canvas"
+        case .canvas: "Constellation"
         }
     }
     var symbol: String {
         switch self {
-        case .grid: "square.grid.2x2"
+        case .grid: "calendar"
         case .split: "rectangle.split.2x1"
         case .canvas: "point.3.connected.trianglepath.dotted"
         }

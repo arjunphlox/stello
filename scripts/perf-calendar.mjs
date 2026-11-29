@@ -105,7 +105,7 @@ async function main() {
     const mo = new MutationObserver(() => { if (!window.__perf.first && document.querySelector('#tg .tg-hdr')) { window.__perf.first = performance.now(); mo.disconnect(); } });
     document.addEventListener('DOMContentLoaded', () => mo.observe(document.body, { childList: true, subtree: true }));
   });
-  await page.goto('http://stello.test/index.html');
+  await page.goto('http://stello.test/index.html' + (args.query ? '?' + args.query : ''));
   await page.waitForFunction(() => window.__perf.first > 0, null, { timeout: 60000 });
   await page.waitForTimeout(6000);
   const shots = args.shots && String(args.shots);
@@ -160,11 +160,44 @@ async function main() {
   const box = await page.evaluate(() => { const c = [...document.querySelectorAll('#tg-world .tg-card')].map(e => e.getBoundingClientRect()).find(r => r.top > 60 && r.left > 30 && r.right < innerWidth - 30 && r.bottom < innerHeight - 120); return c && { x: c.left + c.width / 2, y: c.top + c.height / 2 }; });
   if (box) { await page.mouse.dblclick(box.x, box.y); await page.waitForTimeout(1200); }
   await shot('7-open-save');
+  // full view: the save fills the frame; Details opens the panel beside it; arrows step; Esc goes back
+  const full = await page.evaluate(() => ({ filled: document.getElementById('tg').classList.contains('fc'), acts: getComputedStyle(document.getElementById('tg-acts')).display, label: document.querySelector('#tg-label').textContent }));
+  await page.click('#tg-adet').catch(() => {}); await page.waitForTimeout(900);
   const panel = await page.evaluate(() => !!document.querySelector('.panels-container .panel'));
-  await page.keyboard.press('Escape'); await page.waitForTimeout(600);
+  await shot('7b-details');
+  await page.keyboard.press('ArrowRight'); await page.waitForTimeout(900);
+  await shot('7c-next');
+  await page.click('#tg-label').catch(() => {}); await page.waitForTimeout(400);
+  await shot('7d-same-day');
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(900);
+  full.backOut = await page.evaluate(() => !document.getElementById('tg').classList.contains('fc') && !document.querySelector('.panels-container .panel'));
   const s = await page.$('#search-input'); if (s) { await s.type('sample item 4', { delay: 30 }); await page.waitForTimeout(1200); }
   await shot('8-search');
-  console.log(JSON.stringify({ N, panelOpened: panel, launch, pan, zoom, errors: errors.slice(0, 5) }, null, 2));
+  // search: tag pills above the bar; account and add popovers
+  if (s) { await s.fill(''); await page.waitForTimeout(400); }
+  await shot('9-tag-pills');
+  const sugg = await page.evaluate(() => { const el = document.getElementById('tg-sugg'); return el ? { open: el.classList.contains('open'), groups: el.querySelectorAll('.sg').length } : null; });
+  const tagBtn = await page.$('#tg-sugg button[data-tag]'); if (tagBtn) { await tagBtn.click(); await page.waitForTimeout(800); }
+  await shot('9b-tag-picked');
+  const chips = await page.evaluate(() => document.querySelectorAll('#tg-top .active-filter-pill').length);
+  await page.click('#settings-btn').catch(() => {}); await page.waitForTimeout(700); await shot('10-account');
+  await page.mouse.click(vw / 2, vh / 3); await page.waitForTimeout(500);
+  await page.click('#import-btn').catch(() => {}); await page.waitForTimeout(700); await shot('11-add');
+  const pop = await page.evaluate(() => { const p = document.querySelector('.panel-tool'); return p && { tool: p.dataset.tool, r: p.getBoundingClientRect().toJSON() }; });
+  full.search = { sugg, chips, pop };
+  // Constellation: the switch, an empty canvas's "this week" start, and back.
+  await page.mouse.click(vw / 2, vh / 3); await page.waitForTimeout(400);
+  full.a11yList = await page.evaluate(() => document.querySelectorAll('#tg-list li').length);
+  const sw = await page.evaluate(() => [...document.querySelectorAll('.view-switch [data-view]')].map(b => b.dataset.view + ':' + b.title));
+  await page.click('.view-switch [data-view="canvas"]').catch(() => {}); await page.waitForTimeout(900); await shot('12-constellation');
+  const week = await page.evaluate(() => { const b = document.querySelector('.lc-empty-state [data-split]'); if (!b || b.hidden || b.offsetParent === null) return 'no button'; b.click(); return 'clicked'; });
+  await page.waitForTimeout(1200); await shot('12b-this-week');
+  const onCanvas = await page.evaluate(() => document.querySelectorAll('.lc-cards > *').length);
+  await page.click('.view-switch [data-view="grid"]').catch(() => {}); await page.waitForTimeout(900); await shot('13-back-to-calendar');
+  const back = await page.evaluate(() => document.documentElement.classList.contains('view-calendar'));
+  full.constellation = { sw, week, onCanvas, back };
+  console.log(JSON.stringify({ N, full, panelOpened: panel, launch, pan, zoom, errors: errors.slice(0, 5) }, null, 2));
   await browser.close();
 }
 main().catch(e => { console.error(e); process.exit(1); });

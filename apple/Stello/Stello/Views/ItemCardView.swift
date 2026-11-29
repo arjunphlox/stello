@@ -30,6 +30,9 @@ struct ItemCardView: View {
     /// Width in points the cover is really drawn at, when the card is scaled after
     /// layout (the calendar). nil = `columnWidth`, decoded in 200 px steps.
     var coverDrawWidth: CGFloat? = nil
+    /// The calendar's full view: the card fills the frame, so no hover title or dimming,
+    /// and the cover decodes sharp at its full size.
+    var fullView: Bool = false
     var onOpen: (() -> Void)? = nil
 
     @Environment(\.appTheme) private var theme
@@ -77,7 +80,7 @@ struct ItemCardView: View {
     /// steps of 200 so a small window resize reuses the bitmap already decoded.
     private var coverDecodePixels: Int {
         if let coverDrawWidth {
-            return CoverImageCache.exactPixels(width: coverDrawWidth, scale: displayScale, aspect: aspect)
+            return CoverImageCache.exactPixels(width: coverDrawWidth, scale: displayScale, aspect: aspect, cap: fullView ? 4096 : 1200)
         }
         return CoverImageCache.decodePixels(columnWidth: columnWidth, scale: displayScale, aspect: aspect)
     }
@@ -192,7 +195,7 @@ struct ItemCardView: View {
             }
             .onPreferenceChange(DomainPillHeightKey.self) { domainPillHeight = $0 }
             #if os(macOS)
-            .onHover { isHovered = $0 }
+            .onHover { isHovered = fullView ? false : $0 }
             #endif
             #if os(iOS)
             .contextMenu(menuItems: { cardContextMenu }, preview: { cardPreview })

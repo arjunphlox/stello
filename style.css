@@ -1761,6 +1761,8 @@ html.arriving-from-login .header {
   transition: opacity 0.3s, transform 0.3s;
   z-index: 1000;
 }
+.toast.has-action { display: flex; align-items: center; gap: 14px; padding: 6px 6px 6px 16px; border-radius: 20px; pointer-events: auto; }
+.toast-action { height: 28px; padding: 0 12px; border: 0; border-radius: 14px; background: var(--accent); color: var(--accent-contrast); font: inherit; font-weight: 500; cursor: pointer; }
 .toast-visible {
   opacity: 1;
   transform: translateX(-50%) translateY(0);

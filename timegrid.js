@@ -47,11 +47,12 @@
   const part = d => d.getDate() <= 10 ? 'early' : d.getDate() <= 20 ? 'mid' : 'late';
 
   // ---------- state ----------
+  let sugg = null;
   let root, stage, world, ov, ink, ictx, frameSvg, fp, topEl, label, ph, menu, edgeEls, nowEl;
   let active = false, YEAR = null, VW = 0, VH = 0, VX = 0, VY = 0;
   let L = null;                 // the year's layout
   const cam = { x: 0, y: 0, s: 1 };
-  let zoomed = null;            // only the Stello card fills the view in chunk 1
+  let zoomed = null;            // what fills the frame: { i: -1 } = Stello, { i, slug, cx, yTop, yMax } = a save (full view)
   let matchSet = null;          // slugs that pass search + filters, null = everything
   let hovered = null, tagI = 0;
 
@@ -220,12 +221,32 @@
       <canvas id="tg-ink" aria-hidden="true"></canvas>
       <div id="tg-ov"><div class="tg-oh">Stello<sup></sup></div><div class="tg-otg">${TAGS[0]}</div><div class="tg-ot"></div><div class="tg-groups"></div><div class="tg-pills"></div></div>
       <svg id="tg-frame" aria-hidden="true"><path id="tg-fp"/></svg>
-      <div id="tg-top"><button id="tg-label" type="button" aria-haspopup="menu" aria-expanded="false" title="Go to a time"><span class="ph"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+      <div id="tg-top"><button id="tg-back" class="tg-tb" type="button" aria-label="Back to all saves" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="tg-label" type="button" aria-haspopup="menu" aria-expanded="false" title="Go to a time"><span class="ph"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="tg-prev" class="tg-tb" type="button" aria-label="Older save" title="Older (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><button id="tg-next" class="tg-tb" type="button" aria-label="Newer save" title="Newer (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div>
       <div id="tg-edges" aria-hidden="true">${['l', 'r', 't', 'b'].map(k => `<div class="tg-em ${k}" data-k="${k}"><b></b><i></i><span></span></div>`).join('')}<div class="tg-em now"><b></b><i></i><span>Recent · back to Stello</span></div></div>
       <div id="tg-menu" role="menu" aria-label="Go to a time"></div>
-      <div id="tg-a11y" class="sr-only" aria-live="polite"></div>`;
+      <div id="tg-a11y" class="sr-only" aria-live="polite"></div>
+      <nav id="tg-list" class="sr-only" aria-label="Saves in view, oldest first"><ul></ul></nav>`;
     const mc = document.querySelector('.main-content');
     mc.prepend(root);
+    // full view: the search bar's place in the bottom bar holds what you can do with the save
+    const bar = document.querySelector('.bottom-bar');
+    if (bar && !bar.querySelector('#tg-acts')) {
+      const ic = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+      const acts = document.createElement('div');
+      acts.id = 'tg-acts'; acts.setAttribute('role', 'group'); acts.setAttribute('aria-label', 'This save');
+      acts.innerHTML =
+        `<a id="tg-aopen" href="#" target="_blank" rel="noopener">${ic("<path d='M14 5h5v5M19 5l-8 8M17 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4'/>")}<span>Open link</span></a>` +
+        `<button id="tg-adet" type="button" aria-pressed="false">${ic("<circle cx='12' cy='12' r='8'/><path d='M12 11v5'/><circle cx='12' cy='8' r='.6' fill='currentColor'/>")}<span>Details</span></button>` +
+        `<button id="tg-acan" type="button" aria-pressed="false">${ic("<circle cx='6' cy='17' r='2'/><circle cx='12' cy='6' r='2'/><circle cx='18' cy='16' r='2'/><path d='M7 15.2l4-7.4M13 7.8l4 6.4M8 17h8' stroke-dasharray='2 2.2'/>")}<span>Add to canvas</span></button>` +
+        `<button id="tg-ashare" type="button">${ic("<path d='M12 4v11M8 8l4-4 4 4M6 13v5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-5'/>")}<span>Share</span></button>` +
+        `<button id="tg-amore" type="button" aria-label="More actions" aria-haspopup="menu">${ic("<circle cx='6' cy='12' r='1.2' fill='currentColor'/><circle cx='12' cy='12' r='1.2' fill='currentColor'/><circle cx='18' cy='12' r='1.2' fill='currentColor'/>")}</button>`;
+      const srch = bar.querySelector('.bar-search');
+      if (srch) srch.after(acts); else bar.appendChild(acts);
+    }
+    // tag pills just above the search bar while it is focused (replaces the filter panel)
+    sugg = document.createElement('div');
+    sugg.id = 'tg-sugg'; sugg.setAttribute('role', 'listbox'); sugg.setAttribute('aria-label', 'Filter by tag');
+    document.body.appendChild(sugg);
     stage = root.querySelector('#tg-stage'); world = root.querySelector('#tg-world'); ov = root.querySelector('#tg-ov');
     ink = root.querySelector('#tg-ink'); ictx = ink.getContext('2d');
     frameSvg = root.querySelector('#tg-frame'); fp = root.querySelector('#tg-fp');
@@ -249,6 +270,7 @@
     const el = document.createElement('div');
     el.className = 'tg-card'; el.dataset.i = i; el.tabIndex = -1;
     el.style.cssText = `left:${c.x}px;top:${c.y}px;width:${c.w}px;height:${c.h}px`;
+    if (zoomed && zoomed.i === i) { el.classList.add('zoomed'); el.style.height = trueH(c) + 'px'; }
     el.setAttribute('aria-label', c.it.title || c.it.domain || 'Save');
     if (c.it.has_image && c.it.image_path) {
       const img = document.createElement('img');
@@ -267,7 +289,7 @@
   function render() {
     if (!L) return;
     const vr = viewRect(200), want = query(vr);
-    painting = COL * cam.s < PAINT_COL || want.size > DOM_CAP;
+    painting = !(zoomed && zoomed.i >= 0) && (COL * cam.s < PAINT_COL || want.size > DOM_CAP);
     root.classList.toggle('painting', painting);
     // empty days are cheap DOM boxes (a year has at most 371)
     const ew = new Set(queryEmpty(vr));
@@ -358,16 +380,22 @@
       if (tgOn) { otg.style.fontSize = (3 * hs) + 'px'; otg.style.transform = `translate(${hx + (L.HW - 4) * hs}px,${hy + (L.HH - 4) * hs}px) translate(-100%,-100%)`; }
     } else { oh.style.display = 'none'; otg.style.display = 'none'; }
     // domain pills on cards wide enough to hold one
+    const zi = zoomed && zoomed.i >= 0 ? zoomed.i : null, FB = zi != null && frameBox();
     rendered.forEach((r, i) => {
-      const c = L.cards[i], [x0, y0] = toScreen(c.x, c.y), w = c.w * cam.s, h = c.h * cam.s;
-      const vis = !painting && w >= 120 && x0 < VW && x0 + w > 0 && y0 < VH && y0 + h > 0 && r.pill.firstChild;
+      const c = L.cards[i], isZ = i === zi;
+      let [x0, y0] = toScreen(c.x, c.y), w = c.w * cam.s, h = (isZ ? trueH(c) : c.h) * cam.s;
+      const vis = !painting && (zi == null || isZ) && w >= 120 && x0 < VW && x0 + w > 0 && y0 < VH && y0 + h > 0 && r.pill.firstChild;
       if (!vis) { if (r.pill.style.display !== 'none') r.pill.style.display = 'none'; return; }
+      if (isZ) {   // a filled save: its pill and badges sit in the visible part, inside the frame
+        const x1 = Math.min(x0 + w, FB.r), y1 = Math.min(y0 + h, FB.b); x0 = Math.max(x0, FB.l); y0 = Math.max(y0, FB.t); w = x1 - x0; h = y1 - y0;
+      }
       r.pill.style.display = '';
+      r.pill.classList.toggle('filled', isZ);
       r.pill.style.transform = `translate(${x0}px,${y0}px)`; r.pill.style.width = w + 'px'; r.pill.style.height = h + 'px';
       r.pill.classList.toggle('hov', i === hovered);
     });
     const ot = ov.querySelector('.tg-ot');
-    if (hovered != null && rendered.has(hovered) && !drag && !painting) {
+    if (hovered != null && rendered.has(hovered) && !drag && !painting && !zoomed) {
       const c = L.cards[hovered], [x0, y0] = toScreen(c.x, c.y), w = c.w * cam.s, h = c.h * cam.s;
       const kl = A().kindLine ? A().kindLine(c.it) : '';
       ot.innerHTML = esc(c.it.title || '') + (kl ? `<span class="card-kind-line">${esc(kl)}</span>` : ''); ot.style.width = Math.max(0, w - 24) + 'px'; ot.style.maxHeight = Math.max(0, h - 52) + 'px';
@@ -556,21 +584,147 @@
     const x = r.x + (VW / 2 - F.l) / s, y = r.y + (VH / 2 - F.t) / s;
     if (instant) { stopGlide(); cam.x = x; cam.y = y; cam.s = s; apply(); } else flyTo(x, y, s, 640);
   }
-  function unfill() { if (!zoomed) return; zoomed = null; root.classList.remove('filled'); clipTo(null); shown = ''; requestAnimationFrame(gapNow); }
+  function unfill() { if (!zoomed) return; if (zoomed.i >= 0) { leaveItem(); return; } zoomed = null; root.classList.remove('filled'); clipTo(null); shown = ''; requestAnimationFrame(gapNow); }
   function zoomOutStello() { const r = hdrRect(); unfill(); flyTo(r.x + r.w / 2, r.y + r.h / 2, outS(r), 640); }
+
+  // ---------- full view: a save fills the inside of the frame ----------
+  // Its width fills the frame (an open details panel narrows the frame); a long image
+  // scrolls, a short one ends the view at its bottom edge.
+  const trueH = c => { const w = c.it.image_width, h = c.it.image_height; return c.it.has_image && w && h ? Math.round(c.w * h / w) : c.h; };
+  function fillTarget(i) {
+    const c = L.cards[i], B = frameBox(), cw = B.r - B.l, h = trueH(c), s = cw / c.w;
+    const vb = { ...B, b: Math.min(B.b, Math.round(B.t + h * s)) };
+    return { x: c.x + (VW / 2 - B.l) / s, y: c.y + (VH / 2 - B.t) / s, s, yMax: c.y + h - (vb.b - VH / 2) / s, B: vb };
+  }
+  function setZoomEl(i, on) {
+    const r = rendered.get(i); if (!r) return; const c = L.cards[i];
+    r.el.classList.toggle('zoomed', on); r.el.style.height = (on ? trueH(c) : c.h) + 'px';
+  }
+  function fillItem(i, instant) {
+    const c = L && L.cards[i]; if (!c) return;
+    if (zoomed && zoomed.i >= 0 && zoomed.i !== i) setZoomEl(zoomed.i, false);
+    closeMenu(); hovered = null;
+    const t = fillTarget(i), wasFull = !!(zoomed && zoomed.i >= 0);
+    zoomed = { i, slug: c.it.slug, cx: t.x, yTop: t.y, yMax: Math.max(t.y, t.yMax) };
+    root.classList.add('filled', 'fc'); html.classList.add('tg-fc'); clipTo(t.B);
+    setZoomEl(i, true); itemTop(); writeURL(c.it.slug, !wasFull);
+    if (App.openSlug && App.openSlug() && App.openSlug() !== c.it.slug) App.openItem(c.it.slug);   // the details panel follows
+    syncActs();
+    if (instant) { stopGlide(); cam.x = t.x; cam.y = t.y; cam.s = t.s; apply(); } else flyTo(t.x, t.y, t.s, 640);
+  }
+  function refit(ms = 0) {   // the frame changed size (window, details panel): keep the same part of the image at the top
+    if (!zoomed || zoomed.i < 0) return;
+    const t = fillTarget(zoomed.i), B = frameBox(), topWorld = cam.y - (VH / 2 - B.t) / cam.s;
+    zoomed.cx = t.x; zoomed.yTop = t.y; zoomed.yMax = Math.max(t.y, t.yMax); clipTo(t.B);
+    const y = Math.min(zoomed.yMax, Math.max(t.y, topWorld + (VH / 2 - t.B.t) / t.s));
+    if (ms) flyTo(t.x, y, t.s, ms); else { cam.x = t.x; cam.y = y; cam.s = t.s; apply(); }
+  }
+  function leaveItem() {   // back to the calendar, the camera where it is
+    if (!zoomed || zoomed.i < 0) return;
+    setZoomEl(zoomed.i, false);
+    zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); clipTo(null); shown = '';
+    if (App.openSlug && App.openSlug()) App.closeItem();
+    writeURL(null);
+    requestAnimationFrame(gapNow);
+  }
+  function zoomOutItem() {
+    if (!zoomed || zoomed.i < 0) return;
+    const c = L.cards[zoomed.i]; leaveItem();
+    flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 640, () => glow(c));
+  }
+  // ?item=<slug> while a save is open, so a link or Back returns to it (old ?panel= links too)
+  let pendingURL = false;   // the linked save hasn't streamed in yet
+  function writeURL(slug, push) {
+    const p = new URLSearchParams(location.search), cur = p.get('item');
+    if ((cur || null) === (slug || null)) return;
+    if (slug) p.set('item', slug); else p.delete('item');
+    const q = p.toString(), url = location.pathname + (q ? '?' + q : '') + location.hash;
+    history[push ? 'pushState' : 'replaceState'](Object.assign({}, history.state, { item: slug || null }), '', url);
+  }
+  function openFromURL(instant) {
+    const p = new URLSearchParams(location.search), slug = p.get('item') || p.get('panel');
+    if (!slug) { if (zoomed && zoomed.i >= 0) leaveItem(); return false; }
+    const it = App.item(slug); if (!it || !it.added_at) { pendingURL = true; return false; }
+    pendingURL = false;
+    const y = isoWeekYear(new Date(it.added_at))[0]; if (y !== YEAR) setYear(y);
+    const i = L.bySlug.get(slug); if (i == null) return false;
+    if (!zoomed || zoomed.i !== i) fillItem(i, instant);
+    return true;
+  }
+  const shortTitle = t => { t = String(t || '').split(/\s[|•·–—]\s/)[0].trim(); return t.length > 44 ? t.slice(0, 42).replace(/\s+\S*$/, '') + '…' : t; };
+  const fmtD = d => d.getDate() + ' ' + MONTHS[d.getMonth()] + (d.getFullYear() !== today().getFullYear() ? ' ' + d.getFullYear() : '');
+  function itemTop() {
+    const c = L.cards[zoomed.i];
+    swapLabel(shortTitle(c.it.title || c.it.domain || 'Save'), fmtD(c.d), 'z' + zoomed.i);
+  }
+  function syncActs() {
+    if (!zoomed || zoomed.i < 0) return;
+    const it = L.cards[zoomed.i].it, a = document.getElementById('tg-aopen');
+    if (!a) return;
+    a.href = it.source_url || '#'; a.style.display = it.source_url ? '' : 'none';
+    const onC = !!(window.StelloCanvas && window.StelloCanvas.has && window.StelloCanvas.has(it.slug));
+    const ac = document.getElementById('tg-acan'); ac.querySelector('span').textContent = onC ? 'On canvas' : 'Add to canvas'; ac.setAttribute('aria-pressed', onC);
+    document.getElementById('tg-adet').setAttribute('aria-pressed', !!(App.openSlug && App.openSlug() === it.slug));
+    document.getElementById('tg-ashare').style.display = it.source_url ? '' : 'none';
+  }
+  // newest first, only saves that pass search + filters
+  const itemOrder = () => L.cards.map((c, i) => i).filter(i => !matchSet || matchSet.has(L.cards[i].it.slug)).sort((a, b) => L.cards[b].d - L.cards[a].d);
+  function stepItem(d) {   // +1 newer, -1 older
+    if (!zoomed || zoomed.i < 0) return;
+    const ord = itemOrder(), k = ord.indexOf(zoomed.i), j = ord[k - d];
+    if (j == null) { App.toast && App.toast(d > 0 ? 'This is the newest save' : 'This is the oldest save this year'); return; }
+    fillItem(j);
+  }
+  function openItemMenu() {   // same-day saves
+    const c = L.cards[zoomed.i], k = dayKey(c.d), tm = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    const list = itemOrder().filter(j => dayKey(L.cards[j].d) === k);
+    menu.innerHTML = '<div class="yr">Saved the same day</div>' + list.map(j => `<button type="button" role="menuitem" data-z="${j}"${j === zoomed.i ? ' aria-current="true"' : ''}>${esc(shortTitle(L.cards[j].it.title || L.cards[j].it.domain || 'Save'))}<span>${j === zoomed.i ? 'open' : tm(L.cards[j].d)}</span></button>`).join('');
+    menu.classList.add('open'); label.setAttribute('aria-expanded', 'true');
+    const b = menu.querySelector('[aria-current]') || menu.querySelector('button'); if (b) b.focus({ preventScroll: true });
+  }
+  function bindActs() {
+    root.querySelector('#tg-back').addEventListener('click', zoomOutItem);
+    root.querySelector('#tg-prev').addEventListener('click', () => stepItem(-1));
+    root.querySelector('#tg-next').addEventListener('click', () => stepItem(1));
+    const cur = () => zoomed && zoomed.i >= 0 ? L.cards[zoomed.i].it : null;
+    const on = (id, f) => { const el = document.getElementById(id); if (el) el.addEventListener('click', f); };
+    on('tg-adet', () => { const it = cur(); if (!it) return; if (App.openSlug() === it.slug) App.closeItem(); else App.openItem(it.slug); setTimeout(syncActs, 0); });
+    on('tg-acan', () => { const it = cur(); if (!it || !window.StelloCanvas) return; if (!window.StelloCanvas.has(it.slug)) { window.StelloCanvas.addAuto(it.slug); App.toast && App.toast('Added to the canvas'); } setTimeout(syncActs, 0); });
+    on('tg-ashare', async () => {
+      const it = cur(); if (!it || !it.source_url) return;
+      try { if (navigator.share) { await navigator.share({ title: it.title || '', url: it.source_url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+      try { await navigator.clipboard.writeText(it.source_url); App.toast && App.toast('Link copied'); } catch { App.toast && App.toast(it.source_url); }
+    });
+    on('tg-amore', e => { const it = cur(); if (!it) return; const r = e.currentTarget.getBoundingClientRect(); App.openCardMenu(it.slug, r.left + r.width / 2, r.top, true); });
+  }
   function zoomAt(sx, sy, ns) {
     unfill();
     ns = Math.max(minS(), Math.min(maxS(), ns));
     const wx = cam.x + (sx - VW / 2) / cam.s, wy = cam.y + (sy - VH / 2) / cam.s;
     cam.s = ns; cam.x = wx - (sx - VW / 2) / ns; cam.y = wy - (sy - VH / 2) / ns; clampCam(); apply();
   }
-  function clampCam() { const b = L.bounds; cam.x = Math.max(b.minX, Math.min(b.maxX, cam.x)); cam.y = Math.max(b.minY, Math.min(b.maxY, cam.y)); }
+  function clampCam() { if (zoomed && zoomed.i >= 0) { cam.x = zoomed.cx; cam.y = Math.max(zoomed.yTop, Math.min(zoomed.yMax, cam.y)); return; } const b = L.bounds; cam.x = Math.max(b.minX, Math.min(b.maxX, cam.x)); cam.y = Math.max(b.minY, Math.min(b.maxY, cam.y)); }
   let snapT;
   function snapFill(delay = 0) {   // the Stello card snaps to fill when it covers 85% of the width
     clearTimeout(snapT);
-    snapT = setTimeout(() => { if (zoomed || anim || glideId || ptrs.size || !L.stello) return; if (L.HW * cam.s / VW >= .85 && Math.hypot(cam.x, cam.y) < L.HW) fillStello(); }, delay);
+    snapT = setTimeout(() => {
+      if (zoomed || anim || glideId || ptrs.size) return;
+      if (L.stello && L.HW * cam.s / VW >= .85 && Math.hypot(cam.x, cam.y) < L.HW) { fillStello(); return; }
+      if (COL * cam.s / VW < .85) return;   // a save covering 85% of the width snaps to its full view
+      let bi = null, bd = Infinity; for (const i of query(viewRect(0))) { const c = L.cards[i], d = Math.hypot(c.x + c.w / 2 - cam.x, c.y + c.h / 2 - cam.y); if (d < bd) { bd = d; bi = i; } }
+      if (bi != null) fillItem(bi);
+    }, delay);
   }
-  function settle() { scheduleLabel(); clearTimeout(settle.t); settle.t = setTimeout(noteResume, 600); }
+  function settle() { scheduleLabel(); clearTimeout(settle.t); settle.t = setTimeout(() => { noteResume(); listInView(); }, 600); }
+  // Screen readers and keyboard Tab: a hidden list of the saves in view, in date order.
+  // Rebuilt only once the camera rests, so panning does no extra work.
+  let listSig = '';
+  function listInView() {
+    const ul = root && root.querySelector('#tg-list ul'); if (!ul || !L) return;
+    const ids = [...query(viewRect(0))].sort((a, b) => (L.cards[a].it.added_at || '').localeCompare(L.cards[b].it.added_at || '')).slice(0, 60);
+    const sig = ids.join(','); if (sig === listSig) return; listSig = sig;
+    ul.innerHTML = ids.map(i => { const it = L.cards[i].it; return `<li><button type="button" data-i="${i}">${App.esc(shortTitle(it.title || it.domain || 'Untitled'))}, ${App.esc(fmtD(new Date(it.added_at)))}</button></li>`; }).join('');
+  }
 
   // ---------- input ----------
   const ptrs = new Map(); let drag = null, vel = { x: 0, y: 0 }, glideId = null, samples = [], pressT = null;
@@ -594,7 +748,8 @@
     lastTap = dbl ? { t: 0, el: null } : { t: now, x: e.clientX, y: e.clientY, el };
     if (!dbl) return;
     if (el.dataset.hdr) { if (zoomed) zoomOutStello(); else fillStello(); return; }
-    const c = L.cards[+el.dataset.i]; if (c) App.openItem(c.it.slug);
+    const i = +el.dataset.i;
+    if (zoomed && zoomed.i === i) zoomOutItem(); else if (L.cards[i]) fillItem(i);
   }
   function bindInput() {
     stage.addEventListener('pointerdown', e => {
@@ -621,7 +776,7 @@
         zoomAt(mx, my, drag.s * Math.hypot(p.x - q.x, p.y - q.y) / drag.pinch); live(); return;
       }
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
-      if (!drag.moved) { clearTimeout(pressT); unfill(); }
+      if (!drag.moved) { clearTimeout(pressT); if (!(zoomed && zoomed.i >= 0 && Math.abs(e.clientY - drag.sy) > Math.abs(e.clientX - drag.sx) && zoomed.yMax > zoomed.yTop)) unfill(); }
       drag.moved = true; stage.classList.add('dragging');
       cam.x -= (e.clientX - drag.lx) / cam.s; cam.y -= (e.clientY - drag.ly) / cam.s; clampCam();
       drag.lx = e.clientX; drag.ly = e.clientY;
@@ -650,6 +805,7 @@
       e.preventDefault(); stopGlide(); closeMenu();
       const [lx, ly] = local(e);
       if (e.ctrlKey || e.metaKey) zoomAt(lx, ly, cam.s * Math.exp(-e.deltaY * .01));
+      else if (zoomed && zoomed.i >= 0 && Math.abs(e.deltaY) >= Math.abs(e.deltaX) && zoomed.yMax > zoomed.yTop) { cam.y += e.deltaY / cam.s; clampCam(); apply(); return; }
       else { unfill(); let dx = e.deltaX, dy = e.deltaY; if (e.shiftKey && !dx) { dx = dy; dy = 0; } cam.x += dx / cam.s; cam.y += dy / cam.s; clampCam(); apply(); }
       live(); clearTimeout(wheelT); wheelT = setTimeout(() => { settle(); snapFill(); }, 180);
     }, { passive: false });
@@ -670,7 +826,10 @@
       if (em.classList.contains('now')) { goRecent(); return; }
       const g = em._g; if (g) flyTo(g.x + g.w / 2, (g.top + g.bot) / 2, cam.s, 700);
     });
-    label.addEventListener('click', e => { e.stopPropagation(); menu.classList.contains('open') ? closeMenu() : openMenu(); });
+    bindSearch();
+    label.addEventListener('click', e => { e.stopPropagation(); if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.i >= 0) openItemMenu(); else openMenu(); });
+    bindActs();
+    root.querySelector('#tg-list').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) fillItem(+b.dataset.i); });
     menu.addEventListener('click', onMenu);
     document.addEventListener('pointerdown', e => { if (!e.target.closest('#tg-menu, #tg-label')) closeMenu(); });
     addEventListener('keydown', onKey);
@@ -679,10 +838,14 @@
     if (!active) return;
     const a = document.activeElement;
     if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable)) return;
-    if (a && a.closest && a.closest('.panels-container, .card-menu')) return;
     const k = e.key, step = 240 / cam.s;
-    if (k === 'Escape') { if (menu.classList.contains('open')) closeMenu(); else if (zoomed) zoomOutStello(); else return; }
+    // the details panel keeps its keys, except the full view's arrows and Esc
+    if (a && a.closest && a.closest('.card-menu')) return;
+    if (a && a.closest && a.closest('.panels-container') && !(zoomed && zoomed.i >= 0 && (k === 'ArrowLeft' || k === 'ArrowRight'))) return;
+    if (k === 'Escape') { if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.i >= 0) zoomOutItem(); else if (zoomed) zoomOutStello(); else return; }
     else if (menu.classList.contains('open')) return;
+    else if (zoomed && zoomed.i >= 0 && (k === 'ArrowLeft' || k === 'ArrowRight')) stepItem(k === 'ArrowLeft' ? -1 : 1);
+    else if (zoomed && zoomed.i >= 0 && (k === 'Enter' || k === ' ')) { const it = L.cards[zoomed.i].it; if (App.openSlug() === it.slug) App.closeItem(); else App.openItem(it.slug); setTimeout(syncActs, 0); }
     else if (k === 'ArrowUp' || k === 'ArrowDown') { const y0 = cam.y; cam.y += k === 'ArrowUp' ? -step : step; clampCam(); const y = cam.y; cam.y = y0; unfill(); flyTo(cam.x, y, cam.s, 240); }
     else if ((k === 'ArrowLeft' || k === 'ArrowRight') && !zoomed) flyTo(cam.x + (k === 'ArrowLeft' ? -step : step), cam.y, cam.s, 240);
     else if (k === 'h' || k === 'H' || k === 'Home') goRecent(true);
@@ -716,6 +879,7 @@
   function closeMenu() { if (!menu || !menu.classList.contains('open')) return; menu.classList.remove('open'); label.setAttribute('aria-expanded', 'false'); }
   function onMenu(e) {
     const b = e.target.closest('button'); if (!b) return; closeMenu();
+    if (b.dataset.z != null) { const j = +b.dataset.z; if (!zoomed || j !== zoomed.i) fillItem(j); return; }
     if (b.dataset.recent) { goRecent(); return; }
     if (b.dataset.resume) { const r = JSON.parse(localStorage.getItem(RES_KEY)); if (r.y !== YEAR) setYear(r.y); unfill(); flyTo(r.x, r.cy, r.s, 800); return; }
     const it = App.item(b.dataset.slug); if (!it) return;
@@ -742,6 +906,79 @@
     shown = ''; apply();
   }
 
+  // ---------- search: grouped tag pills above the bar ----------
+  const CATS = [['subject', 'Subject'], ['style', 'Style'], ['format', 'Format'], ['domain', 'Field'], ['tool', 'Tool'], ['location', 'Place'], ['mood', 'Mood'], ['color', 'Colour']];
+  let tagIndex = null, tagSig = '';
+  function tagsIndex() {   // tag -> { cat, n }, rebuilt only when the library changes
+    const all = App.items(), sig = all.length + ':' + (all[0] && all[0].slug);
+    if (tagIndex && sig === tagSig) return tagIndex;
+    const m = new Map();
+    for (const it of all) for (const t of it.tags || []) {
+      if (!t || !t.tag || t.category === 'intent' || (t.weight != null && t.weight < .5)) continue;
+      const e = m.get(t.tag); if (e) e.n++; else m.set(t.tag, { cat: t.category, n: 1 });
+    }
+    tagIndex = m; tagSig = sig; return m;
+  }
+  function renderSugg() {
+    const inp = document.getElementById('search-input');
+    if (!sugg || !inp) return;
+    const q = inp.value.trim().toLowerCase(), picked = new Set(App.activeTags ? App.activeTags() : []);
+    const by = new Map();
+    for (const [tag, e] of tagsIndex()) {
+      if (picked.has(tag) || (q && !tag.toLowerCase().includes(q))) continue;
+      let l = by.get(e.cat); if (!l) by.set(e.cat, l = []); l.push([tag, e.n]);
+    }
+    let h = '';
+    const fixed = [];
+    if (App.needsReview) fixed.push(`<button type="button" data-fx="review" aria-pressed="${App.needsReview()}">Needs review</button>`);
+    if (App.offlineOnly && window.StelloOffline) fixed.push(`<button type="button" data-fx="offline" aria-pressed="${App.offlineOnly()}">Available offline</button>`);
+    if (fixed.length && !q) h += `<div class="sg">${fixed.join('')}</div>`;
+    for (const [cat, name] of CATS) {
+      const l = by.get(cat); if (!l || !l.length) continue;
+      l.sort((a, b) => b[1] - a[1]);
+      h += `<div class="sg"><span class="gt">${name}</span>` + l.slice(0, q ? 8 : 5).map(([t, n]) => `<button type="button" data-tag="${esc(t)}">${esc(t)}<span>${n}</span></button>`).join('') + '</div>';
+    }
+    if (!h) h = q ? '<div class="none">No tags match. Search still looks through titles, notes and links.</div>' : '';
+    sugg.innerHTML = h;
+    placeSugg();
+  }
+  function placeSugg() {
+    const bar = document.querySelector('.bottom-bar'); if (!bar || !sugg) return;
+    const r = bar.getBoundingClientRect();
+    sugg.style.left = r.left + 'px'; sugg.style.width = r.width + 'px'; sugg.style.bottom = (innerHeight - r.top + 10) + 'px';
+  }
+  function showSugg(on) {
+    if (!sugg) return;
+    if (on && active && !(zoomed && zoomed.i >= 0)) { renderSugg(); sugg.classList.add('open'); } else sugg.classList.remove('open');
+  }
+  function bindSearch() {
+    const inp = document.getElementById('search-input'); if (!inp) return;
+    inp.addEventListener('focus', () => showSugg(true));
+    inp.addEventListener('input', () => { if (sugg.classList.contains('open')) renderSugg(); else showSugg(true); });
+    inp.addEventListener('blur', () => setTimeout(() => { if (!sugg.contains(document.activeElement)) showSugg(false); }, 120));
+    inp.addEventListener('keydown', e => {   // Backspace in an empty search takes off the last picked tag
+      if (e.key === 'Backspace' && !inp.value && App.activeTags && App.activeTags().length) { App.toggleTag(App.activeTags().pop()); renderSugg(); }
+    });
+    sugg.addEventListener('pointerdown', e => e.preventDefault());   // keep focus in the search
+    sugg.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.fx === 'review') App.setNeedsReview(!App.needsReview());
+      else if (b.dataset.fx === 'offline') App.setOfflineOnly(!App.offlineOnly());
+      else if (b.dataset.tag) {
+        App.toggleTag(b.dataset.tag);
+        if (inp.value) { inp.value = ''; inp.dispatchEvent(new Event('input')); }
+      }
+      renderSugg();
+    });
+    // account and add open as popovers above their buttons: a click elsewhere closes them
+    document.addEventListener('pointerdown', e => {
+      if (!active || !App.toolOpen || !App.toolOpen()) return;
+      if (e.target.closest('.panel-tool, #settings-btn, #import-btn, .card-menu, .toast')) return;
+      App.closeTool();
+    });
+    addEventListener('resize', placeSugg);
+  }
+
   // ---------- life cycle ----------
   function measure() {
     const mc = document.querySelector('.main-content'), r = mc.getBoundingClientRect();
@@ -757,17 +994,24 @@
     if (!active) return;
     const sig = App.items().length + ':' + (App.items()[0] && App.items()[0].slug);
     updateMatch();
+    if (pendingURL && !(zoomed && zoomed.i >= 0)) { lastSig = ''; }
     if (sig === lastSig && keepCam) { rendered.forEach((r, i) => r.el.classList.toggle('miss', !!matchSet && !matchSet.has(L.cards[i].it.slug))); render(); shown = ''; scheduleLabel(); return; }
     lastSig = sig;
+    // a filled save stays filled when more saves stream in (or a new one lands)
+    const keep = zoomed && zoomed.i >= 0 ? zoomed.slug : null;
+    if (keep) { zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); clipTo(null); }
     clearCards(); emptyEls.forEach(el => el.remove()); emptyEls.clear();
-    layout(); renderGroups(); apply();
+    layout(); renderGroups();
+    if (pendingURL && !keep) { lastSig = sig; if (openFromURL(true)) return; }
+    const ki = keep != null ? L.bySlug.get(keep) : null;
+    if (ki != null) fillItem(ki, true); else { if (keep) leaveItem(); apply(); }
   }
   function setActive(on) {
     if (on === active) return;
     active = on;
     html.classList.toggle('view-calendar', on);
     const af = document.getElementById('active-filters');
-    if (!on) { closeMenu(); if (af && afHome) afHome.after(af); return; }
+    if (!on) { closeMenu(); leaveItem(); showSugg(false); if (af && afHome) afHome.after(af); return; }
     if (!root) build();
     // applied filters sit beside the pill, top-left: they explain what is in view
     if (af) { if (!afHome) afHome = document.querySelector('.content-inner > .header'); topEl.appendChild(af); }
@@ -777,7 +1021,14 @@
       layout(); renderGroups(); lastSig = App.items().length + ':' + (App.items()[0] && App.items()[0].slug);
       updateMatch();
       if (L.stello) fillStello(true); else { cam.s = minS(); apply(); }
-    } else relayout(false);
+      const restored = App.openSlug && App.openSlug();
+      if (!openFromURL(true) && restored) { const i = L.bySlug.get(restored); if (i != null) fillItem(i, true); }
+      addEventListener('popstate', () => { if (active) openFromURL(false); });
+    } else {
+      relayout(false);
+      // Animated switch back from Constellation.
+      if (!RM && root.animate) root.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
     requestAnimationFrame(gapNow);
   }
   function wantActive() { return !html.classList.contains('view-canvas') && !html.classList.contains('view-split'); }
@@ -788,7 +1039,7 @@
     document.addEventListener('stello:results', () => { if (active) requestAnimationFrame(gapNow); clearTimeout(relayT); relayT = setTimeout(() => relayout(true), 120); });
     document.addEventListener('stello:themechange', () => { if (active && painting) render(); });
     let rz;
-    const onResize = () => { clearTimeout(rz); rz = setTimeout(() => { if (!active) return; const wasFilled = !!zoomed; measure(); placeFrame(); clearCards(); layout(); renderGroups(); if (wasFilled) fillStello(true); else { clampCam(); apply(); } gapNow(); }, 120); };
+    const onResize = () => { clearTimeout(rz); rz = setTimeout(() => { if (!active) return; const z = zoomed; measure(); placeFrame(); if (z && z.i >= 0) { refit(); syncActs(); gapNow(); return; } clearCards(); layout(); renderGroups(); if (z) fillStello(true); else { clampCam(); apply(); } gapNow(); }, 120); };
     addEventListener('resize', onResize);
     const pc = document.getElementById('panels-container');
     if (pc && window.ResizeObserver) new ResizeObserver(onResize).observe(pc);
@@ -799,7 +1050,7 @@
       if (RM) { next(); return; }
       otg.classList.add('out'); setTimeout(() => { next(); otg.classList.remove('out'); }, 400);
     }, 4000);
-    window.StelloCalendar = { _debug: () => ({ L, cam, rendered: rendered.size, painting }), flyToItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); return true; }, active: () => active };
+    window.StelloCalendar = { _debug: () => ({ L, cam, rendered: rendered.size, painting }), openItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; fillItem(i); return true; }, flyToItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); return true; }, active: () => active };
   }
   if (window.StelloApp) init();
   else document.addEventListener('stello:ready', init, { once: true });

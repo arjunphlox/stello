@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Grid / Split / Canvas, beside the account button in the bottom bar (web #99).
-/// Phones get Grid and Canvas only.
+/// Calendar / Constellation, beside the account button in the bottom bar.
 struct CanvasModeSwitch: View {
     var compactPhone = false
     /// Narrow bars: one round button showing the current mode, with a menu.
@@ -10,11 +9,11 @@ struct CanvasModeSwitch: View {
     private var store: CanvasStore { .shared }
 
     private var modes: [CanvasViewMode] {
-        compactPhone ? [.grid, .canvas] : CanvasViewMode.allCases
+        CanvasViewMode.offered
     }
 
     private var current: CanvasViewMode {
-        compactPhone && store.viewMode == .split ? .canvas : store.viewMode
+        store.viewMode == .split ? .canvas : store.viewMode
     }
 
     var body: some View {

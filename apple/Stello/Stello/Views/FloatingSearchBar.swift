@@ -10,11 +10,18 @@ struct GridBottomControlBar: View {
     var forceFilterHover: Bool = false
     /// iPhone compact — 44pt controls.
     var compactPhone: Bool = false
+    /// The calendar: no filter button (search and its tag pills do its job), account and
+    /// add open as popovers above their buttons, and search reports its focus.
+    var calendar: Bool = false
+    var settingsPopover: Binding<Bool>? = nil
+    var addPopover: Binding<Bool>? = nil
+    var onSearchFocus: (Bool) -> Void = { _ in }
     let onAdd: () -> Void
     let onFilter: () -> Void
     let onSettings: () -> Void
 
     @Environment(UserProfileStore.self) private var profile
+    @Environment(\.appTheme) private var theme
 
     private var buttonSize: CGFloat {
         StelloLayout.controlBarButtonDiameter(compactPhone: compactPhone)
@@ -44,30 +51,49 @@ struct GridBottomControlBar: View {
                 controlBarDiameter: buttonSize,
                 controlBarSymbolSize: symbolSize,
                 label: "Settings",
-                action: onSettings
+                action: { if let p = settingsPopover { p.wrappedValue.toggle() } else { onSettings() } }
             )
             .id(profile.avatarRevision)
+            .popover(isPresented: settingsPopover ?? .constant(false), arrowEdge: .top) {
+                ScrollView {
+                    UserPreferencesContent(showsGridSection: false, showsSyncSection: true, showsAboutSection: true)
+                        .formStyle(.grouped)
+                        .padding(.bottom, 16)
+                }
+                .frame(width: 380, height: 560)
+                .environment(\.appTheme, theme)
+                .environment(UserProfileStore.shared)
+                .preferredColorScheme(theme.colorScheme)
+            }
             CanvasModeSwitch(compactPhone: compactPhone, collapsed: collapsedSwitch)
-            FloatingSearchField(text: $searchText, compactPhone: compactPhone)
-            StelloGlassIconButton(
-                systemName: "line.3.horizontal.decrease",
-                style: .controlBar,
-                isActive: isFilterPanelOpen || hasActiveFilters,
-                forceHover: forceFilterHover,
-                controlBarDiameter: buttonSize,
-                controlBarSymbolSize: symbolSize,
-                label: "Filters",
-                action: onFilter
-            )
+            FloatingSearchField(text: $searchText, compactPhone: compactPhone, onFocus: onSearchFocus)
+            if !calendar {
+                StelloGlassIconButton(
+                    systemName: "line.3.horizontal.decrease",
+                    style: .controlBar,
+                    isActive: isFilterPanelOpen || hasActiveFilters,
+                    forceHover: forceFilterHover,
+                    controlBarDiameter: buttonSize,
+                    controlBarSymbolSize: symbolSize,
+                    label: "Filters",
+                    action: onFilter
+                )
+            }
             StelloGlassIconButton(
                 systemName: "plus",
                 style: .controlBar,
-                isActive: isImportPanelOpen,
+                isActive: isImportPanelOpen || (addPopover?.wrappedValue ?? false),
                 controlBarDiameter: buttonSize,
                 controlBarSymbolSize: symbolSize,
                 label: "Add",
-                action: onAdd
+                action: { if let p = addPopover { p.wrappedValue.toggle() } else { onAdd() } }
             )
+            .popover(isPresented: addPopover ?? .constant(false), arrowEdge: .top) {
+                CaptureContent(onComplete: { addPopover?.wrappedValue = false })
+                    .frame(width: 380, height: 520)
+                    .environment(\.appTheme, theme)
+                    .preferredColorScheme(theme.colorScheme)
+            }
         }
     }
 }
@@ -76,8 +102,10 @@ struct GridBottomControlBar: View {
 struct FloatingSearchField: View {
     @Binding var text: String
     var compactPhone: Bool = false
+    var onFocus: (Bool) -> Void = { _ in }
 
     @Environment(\.appTheme) private var theme
+    @FocusState private var focused: Bool
 
     private var barHeight: CGFloat {
         StelloLayout.controlBarHeight(compactPhone: compactPhone)
@@ -105,6 +133,8 @@ struct FloatingSearchField: View {
                 .textFieldStyle(.plain)
                 .foregroundStyle(theme.textPrimary)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .focused($focused)
+                .onChange(of: focused) { _, f in onFocus(f) }
             }
             .padding(.horizontal, compactPhone ? 18 : 16)
         }
@@ -121,5 +151,225 @@ struct FloatingSearchBar: View {
 
     var body: some View {
         FloatingSearchField(text: $text)
+    }
+}
+
+/// The calendar's full view (web `#tg-acts`): the search bar's place holds what you can do
+/// with the open save. Separate glass pills on Mac and iPad; one shared container on
+/// iPhone, like Photos.
+struct TimeGridActionBar: View {
+    let item: Item
+    var compactPhone: Bool = false
+    var isSettingsPanelOpen: Bool = false
+    var isImportPanelOpen: Bool = false
+    var detailsOpen: Bool = false
+    let onDetails: () -> Void
+    let onAdd: () -> Void
+    let onSettings: () -> Void
+
+    @Environment(UserProfileStore.self) private var profile
+    @Environment(\.appTheme) private var theme
+    @Environment(\.openURL) private var openURL
+    @State private var canvasVersion = 0
+
+    private var height: CGFloat { StelloLayout.controlBarHeight(compactPhone: compactPhone) }
+    private var buttonSize: CGFloat { StelloLayout.controlBarButtonDiameter(compactPhone: compactPhone) }
+    private var symbolSize: CGFloat { StelloLayout.controlBarSymbolSize(compactPhone: compactPhone) }
+    private var url: URL? { item.sourceURL.flatMap { URL(string: $0) } }
+    private var onCanvas: Bool {
+        let _ = canvasVersion
+        return CanvasStore.shared.doc.contains(item.slug)
+    }
+
+    var body: some View {
+        HStack(spacing: StelloLayout.controlBarSpacing) {
+            StelloGlassIconButton(
+                systemName: "person.crop.circle.fill", style: .controlBarAvatar, isActive: isSettingsPanelOpen,
+                avatarImage: profile.avatarImage(), controlBarDiameter: buttonSize, controlBarSymbolSize: symbolSize,
+                label: "Settings", action: onSettings)
+            .id(profile.avatarRevision)
+            Spacer(minLength: 0)
+            actions
+            Spacer(minLength: 0)
+            StelloGlassIconButton(
+                systemName: "plus", style: .controlBar, isActive: isImportPanelOpen,
+                controlBarDiameter: buttonSize, controlBarSymbolSize: symbolSize, label: "Add", action: onAdd)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var actions: some View {
+        if compactPhone {
+            HStack(spacing: 0) { buttons(labels: false) }
+                .padding(.horizontal, 4)
+                .frame(height: height)
+                .frame(maxWidth: .infinity)
+                .background(Capsule().fill(theme.surfaceRaised.opacity(StelloLayout.controlBarGlassFillOpacity)))
+                .overlay(Capsule().stroke(theme.border, lineWidth: 1))
+                .glassEffect(.regular.interactive(), in: .capsule)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { buttons(labels: true) }
+                HStack(spacing: 8) { buttons(labels: false) }
+            }
+        }
+    }
+
+    @ViewBuilder private func buttons(labels: Bool) -> some View {
+        if let url {
+            pill("arrow.up.right.square", "Open link", labels: labels) { openURL(url) }
+        }
+        pill("info.circle", "Details", labels: labels, on: detailsOpen, action: onDetails)
+        pill("point.3.connected.trianglepath.dotted", onCanvas ? "On canvas" : "Add to canvas", labels: labels, on: onCanvas) {
+            if !onCanvas { _ = BulkActions.addToCanvas([item]); canvasVersion &+= 1 }
+        }
+        if let url {
+            ShareLink(item: url) { pillLabel("square.and.arrow.up", "Share", labels: labels, on: false) }
+                .buttonStyle(.plain)
+        }
+        Menu {
+            if let url {
+                Button("Copy link") { Self.copy(url.absoluteString) }
+            }
+            Button("Copy title") { Self.copy(item.title) }
+        } label: {
+            pillLabel("ellipsis", "More", labels: false, on: false)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    private func pill(_ icon: String, _ text: String, labels: Bool, on: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) { pillLabel(icon, text, labels: labels, on: on) }
+            .buttonStyle(.plain)
+            .help(text)
+            .accessibilityLabel(text)
+    }
+
+    @ViewBuilder private func pillLabel(_ icon: String, _ text: String, labels: Bool, on: Bool) -> some View {
+        let content = HStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 15, weight: .medium))
+            if labels { Text(text).font(.karst(size: 14)).lineLimit(1) }
+        }
+        .foregroundStyle(on ? theme.accentContrast : theme.textPrimary)
+        .padding(.horizontal, labels ? 16 : (compactPhone ? 12 : 0))
+        .frame(minWidth: labels ? nil : (compactPhone ? 44 : height), minHeight: compactPhone ? height - 8 : height)
+        .contentShape(Capsule())
+        if compactPhone {
+            content.background(Capsule().fill(on ? theme.accentColor : .clear)).frame(maxWidth: .infinity)
+        } else {
+            content
+                .background(Capsule().fill(on ? theme.accentColor : theme.surfaceRaised.opacity(StelloLayout.controlBarGlassFillOpacity)))
+                .overlay(Capsule().stroke(on ? .clear : theme.border, lineWidth: 1))
+                .glassEffect(.regular.interactive(), in: .capsule)
+        }
+    }
+
+    private static func copy(_ s: String) {
+        #if os(macOS)
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(s, forType: .string)
+        #else
+        UIPasteboard.general.string = s
+        #endif
+    }
+}
+
+/// The calendar's search (web `#tg-sugg`): grouped tag pills just above the bar while
+/// search is focused or holds text. Picked tags become chips top-left; Needs review
+/// leads the row. Replaces the filter panel.
+struct TimeGridTagPills: View {
+    let allItems: [Item]
+    @Binding var searchText: String
+    @Binding var selectedTagNames: Set<String>
+    @Binding var needsReviewOnly: Bool
+
+    @Environment(\.appTheme) private var theme
+    @State private var index: [String: (category: String, count: Int)] = [:]
+    @State private var indexKey = ""
+
+    private struct Group: Identifiable { let id: String; let name: String }
+    private struct Tag: Identifiable { let id: String; let count: Int }
+    private static let groups: [Group] = [
+        .init(id: "subject", name: "Subject"), .init(id: "style", name: "Style"), .init(id: "format", name: "Format"),
+        .init(id: "domain", name: "Field"), .init(id: "tool", name: "Tool"), .init(id: "location", name: "Place"),
+        .init(id: "mood", name: "Mood"), .init(id: "color", name: "Colour"),
+    ]
+
+    var body: some View {
+        let q = searchText.trimmingCharacters(in: .whitespaces).lowercased()
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                if q.isEmpty {
+                    group(nil) { pill("Needs review", on: needsReviewOnly) { needsReviewOnly.toggle() } }
+                }
+                ForEach(Self.groups) { g in
+                    let tags = top(g.id, q)
+                    if !tags.isEmpty {
+                        group(g.name) {
+                            ForEach(tags) { t in
+                                pill(t.id, count: t.count, on: false) {
+                                    selectedTagNames.insert(t.id)
+                                    if !searchText.isEmpty { searchText = "" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        .onAppear(perform: rebuild)
+        .onChange(of: allItems.count) { _, _ in rebuild() }
+    }
+
+    private func rebuild() {
+        let key = "\(allItems.count):\(allItems.first?.id.uuidString ?? "")"
+        guard key != indexKey else { return }
+        indexKey = key
+        var m: [String: (category: String, count: Int)] = [:]
+        for item in allItems {
+            for t in item.tags where t.category != "intent" && t.weight >= 0.5 && !t.name.isEmpty {
+                if let e = m[t.name] { m[t.name] = (e.category, e.count + 1) } else { m[t.name] = (t.category, 1) }
+            }
+        }
+        index = m
+    }
+
+    private func top(_ cat: String, _ q: String) -> [Tag] {
+        let list = index.filter { $0.value.category == cat && !selectedTagNames.contains($0.key) && (q.isEmpty || $0.key.lowercased().contains(q)) }
+            .map { Tag(id: $0.key, count: $0.value.count) }
+            .sorted { $0.count != $1.count ? $0.count > $1.count : $0.id < $1.id }
+        return Array(list.prefix(q.isEmpty ? 5 : 8))
+    }
+
+    private func group<C: View>(_ title: String?, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 4) {
+            if let title {
+                Text(title).font(.karst(size: 11)).foregroundStyle(theme.textSecondary).padding(.leading, 9).padding(.trailing, 4)
+            }
+            content()
+        }
+        .padding(3)
+        .background(Capsule().fill(theme.surfaceRaised.opacity(0.72)))
+        .overlay(Capsule().stroke(theme.border, lineWidth: 1))
+        .glassEffect(.regular, in: .capsule)
+    }
+
+    private func pill(_ text: String, count: Int? = nil, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(text).font(.karst(size: 13)).lineLimit(1)
+                if let count { Text("\(count)").font(.karst(size: 11)).foregroundStyle(theme.textSecondary) }
+            }
+            .foregroundStyle(on ? theme.accentContrast : theme.textPrimary)
+            .padding(.horizontal, 12)
+            .frame(height: 30)
+            .background(Capsule().fill(on ? theme.accentColor : theme.textPrimary.opacity(0.08)))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }

@@ -49,6 +49,7 @@ Vanilla HTML/CSS/JS frontend, a single Cloudflare Worker (Hono) for accounts, da
 | `index.html` | Main grid view with search, tag filtering, import modal |
 | `detail.html` | Item detail page |
 | `app.js` | All frontend logic — filtering, masonry layout, tag system, related items index |
+| `timegrid.js` + `timegrid.css` | The calendar (time grid): main screen, full view, tag pills, popovers. Apple twin: `Views/TimeGridView.swift` + `TimeGridLayout.swift` |
 | `panel-layout.js` | Item detail panel layout: web port of the Mac `CardSubcards.swift` + `PanelDedupe.swift` (all kinds); `app.js` renders its cards. Keep in step with the Mac panel |
 | `style.css` | All styles |
 | `auth-client.js` | Client-side auth + session helpers (`window.Stello`) |
@@ -79,6 +80,7 @@ Items live in D1 (web) and SwiftData + CloudKit (Apple). Moving to a user-owned 
 - `node scripts/convert-folder-v2.mjs --dir <folder> [--apply]` — one-time v1 → v2 folder conversion (trial by default; `--apply` keeps v1 in `.stello-v1/`)
 
 ## Active Work
+- [~] **Time grid main screen** — the calendar replaces the grid on web + Apple (`timegrid.js`/`timegrid.css`, `Views/TimeGridView.swift`); Calendar / Constellation switch, Split removed. Plan: [`docs/plans/time-grid.md`](docs/plans/time-grid.md). Chunks 1-4 built, polish ongoing.
 - [~] **Native Apple app** (`apple/Stello`) — foundations shipped (Sprints 0-2 + refinement): local-first SwiftData+CloudKit, on-device Foundation Models enrichment, capture + Share Extension, masonry/weeks/search/filters/detail/themes, web-faithful macOS chrome. Refinement ongoing; data migration (Sprint 3) + real-device AI verification pending.
 - [x] **Native quick-wins sprint** — SHIPPED (PR #30, 2026-07-06): revisit tracking, why-saved→intent facet, awaiting-review strip, search-over-everything, deterministic PageClassifier at capture. Built by Cursor/Composer, review-fixed by Claude Code — 8/9 review findings closed, 1 acceptable partial; residual minors in BACKLOG. Next: kind-dispatched AI enrichment + typed Highlights (BACKLOG, gated on real-device AFM verification).
 

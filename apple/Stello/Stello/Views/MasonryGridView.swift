@@ -107,6 +107,13 @@ struct MasonryGridView: View {
     @State private var showSettings = false
     @State private var showCapture = false
     @State private var screenshotDetailItem: Item?
+    /// The calendar's full view: the open save (the bar shows its actions) and the bar's step presses.
+    @State private var fullItem: Item?
+    @State private var fullStep: TimeGridStep?
+    /// The calendar (Mac/iPad): account and add open as popovers; search shows tag pills.
+    @State private var settingsPopover = false
+    @State private var addPopover = false
+    @State private var searchFocused = false
 
     /// 0 = auto (width-based); 1…12 = user pinch-zoom column count.
     @AppStorage("stello.gridColumns") private var gridColumns: Int = 0
@@ -430,9 +437,23 @@ struct MasonryGridView: View {
                 bottomReserve: bar + bottom + Self.calendarBarGap,
                 onOpen: { item in
                     if let onCardTap { onCardTap(item) } else { screenshotDetailItem = item }
-                }
+                },
+                onFullView: { fullItem = $0 },
+                fullStep: fullStep,
+                detailsSlug: panelContent == .itemDetail ? selectedItem?.slug : nil
             )
             .frame(width: viewport.size.width, height: viewport.size.height)
+            .overlay(alignment: .bottom) {
+                // tag pills just above the bar while search is in use
+                if fullItem == nil && (searchFocused || !searchText.isEmpty) {
+                    TimeGridTagPills(allItems: allItems, searchText: $searchText,
+                                     selectedTagNames: $selectedTagNames, needsReviewOnly: $needsReviewOnly)
+                        .padding(.horizontal, Self.calendarBarEdge ?? StelloLayout.windowInset)
+                        .padding(.bottom, bar + bottom + 10)
+                        .transition(.opacity.combined(with: .offset(y: 6)))
+                }
+            }
+            .animation(.smooth(duration: 0.16), value: searchFocused || !searchText.isEmpty)
             .overlay(alignment: .bottom) {
                 bottomControlOverlay(safeBottom: viewport.safeAreaInsets.bottom, edge: Self.calendarBarEdge)
                     // With no panel open the calendar spans the whole window (ContentView),
@@ -599,12 +620,25 @@ struct MasonryGridView: View {
             if selection.isActive {
                 GridSelectionBar(selection: selection, compactPhone: isCompactPhone)
                     .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .bottom)))
+            } else if Self.calendarOn, let item = fullItem {
+                TimeGridActionBar(
+                    item: item,
+                    compactPhone: isCompactPhone,
+                    isSettingsPanelOpen: panelContent == .settings,
+                    isImportPanelOpen: panelContent == .import,
+                    detailsOpen: panelContent == .itemDetail && selectedItem?.persistentModelID == item.persistentModelID,
+                    onDetails: { if let onCardTap { onCardTap(item) } else { screenshotDetailItem = item } },
+                    onAdd: { onImport?() ?? (showCapture = true) },
+                    onSettings: { onSettings?() ?? (showSettings = true) }
+                )
+                .transition(.opacity)
             } else {
                 bottomBar(screenshotHoverFilters: screenshotHoverFilters)
                     .transition(.opacity)
             }
         }
         .animation(.smooth(duration: 0.2), value: selection.isActive)
+        .animation(.smooth(duration: 0.2), value: fullItem?.persistentModelID)
         // Embed: leading pad compensates the gutter now included in the grid column
         // (see gridScrollContent); trailing sits flush with the column. iPhone: the
         // grid's own 12pt gutter on both sides, so the bar lines up with the cards.
@@ -615,7 +649,9 @@ struct MasonryGridView: View {
     }
 
     private func bottomBar(screenshotHoverFilters: Bool) -> some View {
-        GridBottomControlBar(
+        let cal = Self.calendarOn
+        let pops = cal && !isCompactPhone
+        return GridBottomControlBar(
             searchText: $searchText,
             hasActiveFilters: !selectedTagNames.isEmpty || selectedWeekKey != nil || needsReviewOnly,
             isFilterPanelOpen: panelContent == .filters,
@@ -623,6 +659,10 @@ struct MasonryGridView: View {
             isSettingsPanelOpen: panelContent == .settings,
             forceFilterHover: screenshotHoverFilters,
             compactPhone: isCompactPhone,
+            calendar: cal,
+            settingsPopover: pops ? $settingsPopover : nil,
+            addPopover: pops ? $addPopover : nil,
+            onSearchFocus: { searchFocused = $0 },
             onAdd: { onImport?() ?? (showCapture = true) },
             onFilter: { onFilters?() ?? (showFilterSheet = true) },
             onSettings: { onSettings?() ?? (showSettings = true) }

@@ -79,7 +79,8 @@ final class CanvasStore {
         // `-screenshotCalendar` shots also start on the main screen, without saving it.
         let startOnGrid = isShot || ProcessInfo.processInfo.arguments.contains("-screenshotCalendar")
         viewMode = startOnGrid ? .grid
-            : UserDefaults.standard.string(forKey: Self.viewKey).flatMap(CanvasViewMode.init(rawValue:)) ?? .grid
+            : UserDefaults.standard.string(forKey: Self.viewKey).flatMap(CanvasViewMode.init(rawValue:))
+                .map { $0 == .split ? .canvas : $0 } ?? .grid
         if currentID == "local-screenshot" { try? FileManager.default.removeItem(at: localURL) }
         loadLocal()
     }
