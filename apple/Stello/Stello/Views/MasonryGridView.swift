@@ -123,6 +123,10 @@ struct MasonryGridView: View {
     /// Local scroll offset when header is owned here (compact iPhone layout).
     @State private var compactScrollOffset: CGFloat = 0
     @State private var cachedTagFilteredItems: [Item] = []
+    /// Calendar: slugs that pass search + filters (nil = everything shows).
+    @State private var cachedMatchSlugs: Set<String>?
+    /// The calendar (Time grid option 2) replaces the scrolling grid as the main screen.
+    private static let calendarOn = TimeGridSwitch.isOn
     @State private var cachedDisplayItems: [Item] = []
     @State private var cachedTimelineWeekGroups: [WeekGroup] = []
     @State private var cachedDisplayWeekKeys: [String] = []
@@ -190,6 +194,16 @@ struct MasonryGridView: View {
             needsReviewOnly: needsReviewOnly
         )
         cachedTagFilteredItems = tagFiltered
+        if Self.calendarOn {
+            // The calendar dims what doesn't match; the grid's frames, weeks and
+            // timeline aren't needed, so none of that work runs.
+            let narrowed = tagFiltered.count != allItems.count
+            let slugs = narrowed ? Set(tagFiltered.map(\.slug)) : nil
+            if slugs != cachedMatchSlugs { cachedMatchSlugs = slugs }
+            filterCacheToken &+= 1
+            selection.gridChanged(tagFiltered)
+            return
+        }
         if let selectedWeekKey {
             cachedDisplayItems = tagFiltered.filter { WeekGroup.isoWeekKey(for: $0.addedAt) == selectedWeekKey }
         } else {
@@ -204,6 +218,7 @@ struct MasonryGridView: View {
     }
 
     private func rebuildGridModel() {
+        guard !Self.calendarOn else { return }
         gridModel = VirtualMasonryModel(
             aspects: cachedDisplayItems.map(\.coverAspect),
             weekKeys: cachedDisplayWeekKeys,
@@ -294,7 +309,7 @@ struct MasonryGridView: View {
     }
 
     var body: some View {
-        gridWithTimeline
+        mainSurface
         .frame(maxHeight: .infinity)
         // Horizontal outset keeps the selection ring visible on edge cards now that
         // the card stack sits flush with the header edges (see gridScrollContent).
@@ -392,6 +407,47 @@ struct MasonryGridView: View {
                 .preferredColorScheme(theme.colorScheme)
         }
         .navigationDestination(item: $screenshotDetailItem) { DetailView(item: $0) }
+    }
+
+    @ViewBuilder private var mainSurface: some View {
+        if Self.calendarOn { calendarSurface } else { gridWithTimeline }
+    }
+
+    /// The calendar, with the same bottom bar, search and filters as the grid.
+    private var calendarSurface: some View {
+        GeometryReader { viewport in
+            let safeTop = embedInPanelLayout ? 0 : Self.compactSafeTop(viewport)
+            let bar = StelloLayout.controlBarHeight(compactPhone: isCompactPhone)
+            let bottom = StelloLayout.bottomEdgeGap(proxySafeBottom: viewport.safeAreaInsets.bottom)
+            TimeGridView(
+                items: allItems,
+                matches: cachedMatchSlugs,
+                libraryCount: libraryWindow?.count(loaded: allItems.count) ?? allItems.count,
+                topInset: safeTop,
+                leadingInset: Self.calendarLeadingInset,
+                bottomReserve: bar + bottom + 12,
+                onOpen: { item in
+                    if let onCardTap { onCardTap(item) } else { screenshotDetailItem = item }
+                }
+            )
+            .frame(width: viewport.size.width, height: viewport.size.height)
+            .overlay(alignment: .bottom) {
+                bottomControlOverlay(safeBottom: viewport.safeAreaInsets.bottom)
+                    // With no panel open the calendar spans the whole window (ContentView),
+                    // so the bar needs its own trailing window inset.
+                    .padding(.trailing, embedInPanelLayout && panelContent == .none && CanvasStore.shared.viewMode == .grid ? StelloLayout.windowInset : 0)
+            }
+        }
+        .onAppear { LaunchClock.gridAppeared(loaded: allItems.count) }
+    }
+
+    /// The Mac window buttons sit over the calendar's top left.
+    private static var calendarLeadingInset: CGFloat {
+        #if os(macOS)
+        StelloLayout.macTitleBarLeadingInset
+        #else
+        0
+        #endif
     }
 
     private var gridWithTimeline: some View {

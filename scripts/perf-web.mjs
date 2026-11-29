@@ -95,7 +95,8 @@ async function main() {
     document.addEventListener('DOMContentLoaded', () => mo.observe(document.body, { childList: true, subtree: true }));
   });
 
-  await page.goto('http://stello.test/index.html');
+  // --old: the scrolling grid (the calendar is the main screen since the time grid work).
+  await page.goto('http://stello.test/index.html' + (args.old ? '?grid=old' : ''));
   await page.waitForFunction(() => window.__perf.firstCard > 0, null, { timeout: 60000 });
   // Let background paging + idle work settle.
   await page.waitForTimeout(6000);

@@ -293,6 +293,10 @@ struct ContentView: View {
             let splitGridWidth = ((gridWidth - StelloLayout.columnGap) * 0.46).rounded()
             let shownGridWidth = mode == .split ? splitGridWidth : gridWidth
             let canvasFullBleed = mode == .canvas && !panelOpen
+            // The calendar draws its own frame inset on both sides, so it takes the
+            // whole window width (else its right margin gets an extra window inset).
+            let calendarFullBleed = TimeGridSwitch.isOn && mode == .grid && !panelOpen
+            let gridColumnFrame = calendarFullBleed ? geo.size.width : shownGridWidth + StelloLayout.windowInset
 
             HStack(alignment: .top, spacing: StelloLayout.columnGap) {
                 if mode != .canvas {
@@ -312,16 +316,19 @@ struct ContentView: View {
                         onSettings: { togglePanel(.settings) },
                         autoColumnsWidth: contentWidth
                     )
-                    .frame(width: shownGridWidth + StelloLayout.windowInset)
+                    .frame(width: gridColumnFrame)
                     .frame(maxHeight: .infinity)
 
-                    headerOverlay(
-                        itemCount: libraryCount,
-                        headerScrollProgress: headerScrollProgress
-                    )
-                    .frame(width: shownGridWidth)
+                    // The calendar draws its own Stello card.
+                    if !TimeGridSwitch.isOn {
+                        headerOverlay(
+                            itemCount: libraryCount,
+                            headerScrollProgress: headerScrollProgress
+                        )
+                        .frame(width: shownGridWidth)
+                    }
                 }
-                .frame(width: shownGridWidth + StelloLayout.windowInset)
+                .frame(width: gridColumnFrame)
                 .frame(maxHeight: .infinity)
                 // Horizontal outset keeps the selection ring visible on edge cards,
                 // which sit flush with the header edges (ring slack, not card inset).
@@ -384,7 +391,7 @@ struct ContentView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
-            .padding(.trailing, canvasFullBleed ? 0 : StelloLayout.windowInset)
+            .padding(.trailing, canvasFullBleed || calendarFullBleed ? 0 : StelloLayout.windowInset)
         }
         .clipped()
         #if os(macOS)
