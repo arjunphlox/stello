@@ -34,6 +34,11 @@ enum ScaleCheck {
             return
         }
         NSLog("SCALE start store=%@", context.container.configurations.first?.url.path ?? "?")
+        // Keep App Nap off while measuring: a Debug build behind another window gets
+        // its timers coalesced, which reads as 100-200 ms "stalls" that aren't there.
+        let activity = ProcessInfo.processInfo.beginActivity(
+            options: [.userInitiated, .latencyCritical], reason: "Scale check")
+        defer { ProcessInfo.processInfo.endActivity(activity) }
         seed(context: context)
         NSLog("SCALE seeded items=%d memoryMB=%.0f", itemCount, residentMemoryMB())
         try? await Task.sleep(for: .seconds(3))
