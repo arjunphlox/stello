@@ -94,6 +94,8 @@ struct TimeGridView: View {
     @State private var layoutKey = ""
     @State private var layoutSize: CGSize = .zero
     @State private var colors: [Int: Color] = [:]
+    /// `items[i].id`, read once per layout: SwiftData getters are too slow to call per frame.
+    @State private var ids: [UUID] = []
     @State private var cam = TimeGridCamera()
     @State private var motion: TimeGridMotion?
     @State private var filled = true
@@ -186,7 +188,7 @@ struct TimeGridView: View {
         let painting = c.k * Self.col < Self.paintColumn || inView.count > Self.cardCap
         let _ = thumbs.version
         let _ = covers.version
-        let _ = painting ? requestThumbs(inView) : requestCovers(inView, k: c.k)
+        let _ = painting ? (c.k * Self.col >= 10 ? requestThumbs(inView) : ()) : requestCovers(inView, k: c.k)
         ZStack(alignment: .topLeading) {
             Canvas { ctx, _ in drawWorld(ctx, c, s, painting: painting, inView: inView) }
                 .allowsHitTesting(false)
@@ -232,7 +234,7 @@ struct TimeGridView: View {
             let item = items[card.index]
             // A card shows once its cover is decoded off the main thread; until then
             // the world layer draws its colour block.
-            guard covers.ready(item.id) else { continue }
+            guard let id = itemID(card.index), covers.ready(id) else { continue }
             shown.append(i)
             placed.append(TimeGridPlaced(item: item, rect: card.rect,
                                          miss: matches.map { !$0.contains(item.slug) } ?? false,
@@ -255,8 +257,7 @@ struct TimeGridView: View {
         var want: [UUID] = []
         for i in inView {
             let idx = layout.cards[i].index
-            guard idx < items.count else { continue }
-            let id = items[idx].id
+            guard let id = itemID(idx) else { continue }
             if covers.needs(id) { want.append(id); if want.count >= 96 { break } }
         }
         guard !want.isEmpty else { return }
@@ -265,12 +266,15 @@ struct TimeGridView: View {
         Task { @MainActor in covers.load(want, columnWidth: width, scale: scale, container: container) }
     }
 
+    private func itemID(_ idx: Int) -> UUID? {
+        idx < ids.count ? ids[idx] : (idx < items.count ? items[idx].id : nil)
+    }
+
     private func requestThumbs(_ inView: [Int]) {
         var want: [UUID] = []
         for i in inView {
             let idx = layout.cards[i].index
-            guard idx < items.count else { continue }
-            let id = items[idx].id
+            guard let id = itemID(idx) else { continue }
             if thumbs.needs(id) { want.append(id); if want.count >= 96 { break } }
         }
         guard !want.isEmpty else { return }
@@ -294,11 +298,11 @@ struct TimeGridView: View {
             }
             for i in inView {
                 let card = layout.cards[i]
-                guard card.index < items.count, !covers.ready(items[card.index].id) else { continue }
+                guard card.index < items.count, let id = itemID(card.index), !covers.ready(id) else { continue }
                 var g = ctx
                 if let m = matches, !m.contains(items[card.index].slug) { g.opacity = 0.12 }
                 let r = c.toScreen(card.rect)
-                if let img = thumbs.image(items[card.index].id) {
+                if let img = thumbs.image(id) {
                     g.draw(Image(decorative: img, scale: 1), in: r)
                 } else {
                     g.fill(Path(roundedRect: r, cornerRadius: 4 * c.k), with: .color(colors[card.index] ?? theme.surfaceRaised))
@@ -313,7 +317,8 @@ struct TimeGridView: View {
             let item = items[card.index]
             var g = ctx
             if let m = matches, !m.contains(item.slug) { g.opacity = 0.12 }
-            if r.width >= 6, let img = thumbs.image(item.id) {
+            // Under 10pt a picture reads as its colour anyway, and each one drawn costs a texture.
+            if r.width >= 10, let id = itemID(card.index), let img = thumbs.image(id) {
                 g.draw(Image(decorative: img, scale: 1), in: r)
             } else {
                 g.fill(Path(r), with: .color(colors[card.index] ?? theme.surfaceRaised))
@@ -787,6 +792,7 @@ struct TimeGridView: View {
         #endif
         layout = TimeGridLayout(entries: entries, year: year, now: .now, frameSize: f.size)
         colors = tints
+        ids = items.map(\.id)
         if !placed {
             placed = true
             if layout.hasStello { fill(animated: false) } else { filled = false; cam = .centred(on: .zero, k: minK(size), size: size) }
@@ -1029,8 +1035,8 @@ struct TimeGridClip: Shape {
 
 // MARK: - Far-zoom pictures
 
-/// Small cover bitmaps for the painted far zoom (web `keepBitmap`): 96 px, at most
-/// 1,500 kept. The cover bytes are read and decoded on a background context that is
+/// Small cover bitmaps for the painted far zoom (web `keepBitmap`): 64 px, at most
+/// 700 kept. The cover bytes are read and decoded on a background context that is
 /// thrown away after each batch, so the far zoom never keeps full-size covers in
 /// memory or reads them on the main thread.
 @MainActor @Observable
@@ -1043,8 +1049,9 @@ final class TimeGridThumbs {
     @ObservationIgnored private var inFlight: Set<UUID> = []
     @ObservationIgnored private var busy = false
     @ObservationIgnored private var bumpPending = false
-    static let cap = 1_500
-    static let pixels = 96
+    /// 64 px covers a painted column up to 32pt at 2x; far zoom never needs more.
+    static let cap = 700
+    static let pixels = 64
     static let batch = 48
 
     func image(_ id: UUID) -> CGImage? { images[id] }
