@@ -414,7 +414,7 @@ struct TimeGridView: View {
                 drawOverlay(ctx, c, s, f)
             }
             .allowsHitTesting(false)
-            if !painting { cardsLayer(inView, c) }
+            if !painting { cardsLayer(inView, c) } else { a11yList(inView) }
             if full != nil { fullLayer(c) }
             if !filled && full == nil {
                 framePath(f)
@@ -462,6 +462,24 @@ struct TimeGridView: View {
     static func layoutZoom(_ k: CGFloat) -> CGFloat {
         guard k > 0 else { return 1 }
         return pow(1.04, (log(k) / log(1.04)).rounded())
+    }
+
+    /// Far out the cards paint into the canvas, so VoiceOver gets a list of the saves
+    /// in view instead, oldest first (web `#tg-list`). Activating one opens its full view.
+    private func a11yList(_ vis: [Int]) -> some View {
+        let ids = vis.filter { layout.cards[$0].index < items.count }
+            .sorted { layout.cards[$0].date < layout.cards[$1].date }.prefix(60)
+        return Color.clear
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Saves in view, oldest first")
+            .accessibilityChildren {
+                ForEach(Array(ids), id: \.self) { i in
+                    let item = items[layout.cards[i].index]
+                    Button(Self.shortTitle(item.title.isEmpty ? (item.domain ?? "Untitled") : item.title)
+                           + ", " + Self.fullDate(layout.cards[i].date)) { openFull(i) }
+                }
+            }
     }
 
     private func cardsLayer(_ vis: [Int], _ c: TimeGridCamera) -> some View {

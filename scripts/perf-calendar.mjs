@@ -188,6 +188,7 @@ async function main() {
   full.search = { sugg, chips, pop };
   // Constellation: the switch, an empty canvas's "this week" start, and back.
   await page.mouse.click(vw / 2, vh / 3); await page.waitForTimeout(400);
+  full.a11yList = await page.evaluate(() => document.querySelectorAll('#tg-list li').length);
   const sw = await page.evaluate(() => [...document.querySelectorAll('.view-switch [data-view]')].map(b => b.dataset.view + ':' + b.title));
   await page.click('.view-switch [data-view="canvas"]').catch(() => {}); await page.waitForTimeout(900); await shot('12-constellation');
   const week = await page.evaluate(() => { const b = document.querySelector('.lc-empty-state [data-split]'); if (!b || b.hidden || b.offsetParent === null) return 'no button'; b.click(); return 'clicked'; });

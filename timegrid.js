@@ -224,7 +224,8 @@
       <div id="tg-top"><button id="tg-back" class="tg-tb" type="button" aria-label="Back to all saves" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="tg-label" type="button" aria-haspopup="menu" aria-expanded="false" title="Go to a time"><span class="ph"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="tg-prev" class="tg-tb" type="button" aria-label="Older save" title="Older (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><button id="tg-next" class="tg-tb" type="button" aria-label="Newer save" title="Newer (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div>
       <div id="tg-edges" aria-hidden="true">${['l', 'r', 't', 'b'].map(k => `<div class="tg-em ${k}" data-k="${k}"><b></b><i></i><span></span></div>`).join('')}<div class="tg-em now"><b></b><i></i><span>Recent · back to Stello</span></div></div>
       <div id="tg-menu" role="menu" aria-label="Go to a time"></div>
-      <div id="tg-a11y" class="sr-only" aria-live="polite"></div>`;
+      <div id="tg-a11y" class="sr-only" aria-live="polite"></div>
+      <nav id="tg-list" class="sr-only" aria-label="Saves in view, oldest first"><ul></ul></nav>`;
     const mc = document.querySelector('.main-content');
     mc.prepend(root);
     // full view: the search bar's place in the bottom bar holds what you can do with the save
@@ -714,7 +715,16 @@
       if (bi != null) fillItem(bi);
     }, delay);
   }
-  function settle() { scheduleLabel(); clearTimeout(settle.t); settle.t = setTimeout(noteResume, 600); }
+  function settle() { scheduleLabel(); clearTimeout(settle.t); settle.t = setTimeout(() => { noteResume(); listInView(); }, 600); }
+  // Screen readers and keyboard Tab: a hidden list of the saves in view, in date order.
+  // Rebuilt only once the camera rests, so panning does no extra work.
+  let listSig = '';
+  function listInView() {
+    const ul = root && root.querySelector('#tg-list ul'); if (!ul || !L) return;
+    const ids = [...query(viewRect(0))].sort((a, b) => (L.cards[a].it.added_at || '').localeCompare(L.cards[b].it.added_at || '')).slice(0, 60);
+    const sig = ids.join(','); if (sig === listSig) return; listSig = sig;
+    ul.innerHTML = ids.map(i => { const it = L.cards[i].it; return `<li><button type="button" data-i="${i}">${App.esc(shortTitle(it.title || it.domain || 'Untitled'))}, ${App.esc(fmtD(new Date(it.added_at)))}</button></li>`; }).join('');
+  }
 
   // ---------- input ----------
   const ptrs = new Map(); let drag = null, vel = { x: 0, y: 0 }, glideId = null, samples = [], pressT = null;
@@ -819,6 +829,7 @@
     bindSearch();
     label.addEventListener('click', e => { e.stopPropagation(); if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.i >= 0) openItemMenu(); else openMenu(); });
     bindActs();
+    root.querySelector('#tg-list').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) fillItem(+b.dataset.i); });
     menu.addEventListener('click', onMenu);
     document.addEventListener('pointerdown', e => { if (!e.target.closest('#tg-menu, #tg-label')) closeMenu(); });
     addEventListener('keydown', onKey);
