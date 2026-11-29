@@ -47,6 +47,7 @@
   const part = d => d.getDate() <= 10 ? 'early' : d.getDate() <= 20 ? 'mid' : 'late';
 
   // ---------- state ----------
+  let sugg = null;
   let root, stage, world, ov, ink, ictx, frameSvg, fp, topEl, label, ph, menu, edgeEls, nowEl;
   let active = false, YEAR = null, VW = 0, VH = 0, VX = 0, VY = 0;
   let L = null;                 // the year's layout
@@ -241,6 +242,10 @@
       const srch = bar.querySelector('.bar-search');
       if (srch) srch.after(acts); else bar.appendChild(acts);
     }
+    // tag pills just above the search bar while it is focused (replaces the filter panel)
+    sugg = document.createElement('div');
+    sugg.id = 'tg-sugg'; sugg.setAttribute('role', 'listbox'); sugg.setAttribute('aria-label', 'Filter by tag');
+    document.body.appendChild(sugg);
     stage = root.querySelector('#tg-stage'); world = root.querySelector('#tg-world'); ov = root.querySelector('#tg-ov');
     ink = root.querySelector('#tg-ink'); ictx = ink.getContext('2d');
     frameSvg = root.querySelector('#tg-frame'); fp = root.querySelector('#tg-fp');
@@ -811,6 +816,7 @@
       if (em.classList.contains('now')) { goRecent(); return; }
       const g = em._g; if (g) flyTo(g.x + g.w / 2, (g.top + g.bot) / 2, cam.s, 700);
     });
+    bindSearch();
     label.addEventListener('click', e => { e.stopPropagation(); if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.i >= 0) openItemMenu(); else openMenu(); });
     bindActs();
     menu.addEventListener('click', onMenu);
@@ -889,6 +895,79 @@
     shown = ''; apply();
   }
 
+  // ---------- search: grouped tag pills above the bar ----------
+  const CATS = [['subject', 'Subject'], ['style', 'Style'], ['format', 'Format'], ['domain', 'Field'], ['tool', 'Tool'], ['location', 'Place'], ['mood', 'Mood'], ['color', 'Colour']];
+  let tagIndex = null, tagSig = '';
+  function tagsIndex() {   // tag -> { cat, n }, rebuilt only when the library changes
+    const all = App.items(), sig = all.length + ':' + (all[0] && all[0].slug);
+    if (tagIndex && sig === tagSig) return tagIndex;
+    const m = new Map();
+    for (const it of all) for (const t of it.tags || []) {
+      if (!t || !t.tag || t.category === 'intent' || (t.weight != null && t.weight < .5)) continue;
+      const e = m.get(t.tag); if (e) e.n++; else m.set(t.tag, { cat: t.category, n: 1 });
+    }
+    tagIndex = m; tagSig = sig; return m;
+  }
+  function renderSugg() {
+    const inp = document.getElementById('search-input');
+    if (!sugg || !inp) return;
+    const q = inp.value.trim().toLowerCase(), picked = new Set(App.activeTags ? App.activeTags() : []);
+    const by = new Map();
+    for (const [tag, e] of tagsIndex()) {
+      if (picked.has(tag) || (q && !tag.toLowerCase().includes(q))) continue;
+      let l = by.get(e.cat); if (!l) by.set(e.cat, l = []); l.push([tag, e.n]);
+    }
+    let h = '';
+    const fixed = [];
+    if (App.needsReview) fixed.push(`<button type="button" data-fx="review" aria-pressed="${App.needsReview()}">Needs review</button>`);
+    if (App.offlineOnly && window.StelloOffline) fixed.push(`<button type="button" data-fx="offline" aria-pressed="${App.offlineOnly()}">Available offline</button>`);
+    if (fixed.length && !q) h += `<div class="sg">${fixed.join('')}</div>`;
+    for (const [cat, name] of CATS) {
+      const l = by.get(cat); if (!l || !l.length) continue;
+      l.sort((a, b) => b[1] - a[1]);
+      h += `<div class="sg"><span class="gt">${name}</span>` + l.slice(0, q ? 8 : 5).map(([t, n]) => `<button type="button" data-tag="${esc(t)}">${esc(t)}<span>${n}</span></button>`).join('') + '</div>';
+    }
+    if (!h) h = q ? '<div class="none">No tags match. Search still looks through titles, notes and links.</div>' : '';
+    sugg.innerHTML = h;
+    placeSugg();
+  }
+  function placeSugg() {
+    const bar = document.querySelector('.bottom-bar'); if (!bar || !sugg) return;
+    const r = bar.getBoundingClientRect();
+    sugg.style.left = r.left + 'px'; sugg.style.width = r.width + 'px'; sugg.style.bottom = (innerHeight - r.top + 10) + 'px';
+  }
+  function showSugg(on) {
+    if (!sugg) return;
+    if (on && active && !(zoomed && zoomed.i >= 0)) { renderSugg(); sugg.classList.add('open'); } else sugg.classList.remove('open');
+  }
+  function bindSearch() {
+    const inp = document.getElementById('search-input'); if (!inp) return;
+    inp.addEventListener('focus', () => showSugg(true));
+    inp.addEventListener('input', () => { if (sugg.classList.contains('open')) renderSugg(); else showSugg(true); });
+    inp.addEventListener('blur', () => setTimeout(() => { if (!sugg.contains(document.activeElement)) showSugg(false); }, 120));
+    inp.addEventListener('keydown', e => {   // Backspace in an empty search takes off the last picked tag
+      if (e.key === 'Backspace' && !inp.value && App.activeTags && App.activeTags().length) { App.toggleTag(App.activeTags().pop()); renderSugg(); }
+    });
+    sugg.addEventListener('pointerdown', e => e.preventDefault());   // keep focus in the search
+    sugg.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.dataset.fx === 'review') App.setNeedsReview(!App.needsReview());
+      else if (b.dataset.fx === 'offline') App.setOfflineOnly(!App.offlineOnly());
+      else if (b.dataset.tag) {
+        App.toggleTag(b.dataset.tag);
+        if (inp.value) { inp.value = ''; inp.dispatchEvent(new Event('input')); }
+      }
+      renderSugg();
+    });
+    // account and add open as popovers above their buttons: a click elsewhere closes them
+    document.addEventListener('pointerdown', e => {
+      if (!active || !App.toolOpen || !App.toolOpen()) return;
+      if (e.target.closest('.panel-tool, #settings-btn, #import-btn, .card-menu, .toast')) return;
+      App.closeTool();
+    });
+    addEventListener('resize', placeSugg);
+  }
+
   // ---------- life cycle ----------
   function measure() {
     const mc = document.querySelector('.main-content'), r = mc.getBoundingClientRect();
@@ -921,7 +1000,7 @@
     active = on;
     html.classList.toggle('view-calendar', on);
     const af = document.getElementById('active-filters');
-    if (!on) { closeMenu(); leaveItem(); if (af && afHome) afHome.after(af); return; }
+    if (!on) { closeMenu(); leaveItem(); showSugg(false); if (af && afHome) afHome.after(af); return; }
     if (!root) build();
     // applied filters sit beside the pill, top-left: they explain what is in view
     if (af) { if (!afHome) afHome = document.querySelector('.content-inner > .header'); topEl.appendChild(af); }

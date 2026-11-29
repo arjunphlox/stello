@@ -425,11 +425,12 @@ struct TimeGridView: View {
                 edgeDots(c, s, f)
                 topPill(f)
             }
-            if full != nil { fullPill(f) }
         }
         .frame(width: s.width, height: s.height, alignment: .topLeading)
         .clipShape(TimeGridClip(rect: full != nil ? fullClip(f) : filled ? f : CGRect(origin: .zero, size: s),
                                  radius: filled || full != nil ? radius : 0))
+        // the full view's pill sits on the frame line, half outside the clip
+        .overlay(alignment: .topLeading) { if full != nil { fullPill(f) } }
         .contentShape(Rectangle())
         .gesture(panGesture)
         .simultaneousGesture(pinchGesture)

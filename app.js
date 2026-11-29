@@ -364,6 +364,15 @@
       item: (slug) => itemsBySlug[slug] || null,
       openItem: (slug) => PanelManager.open(slug),
       closeItem: () => PanelManager.close(),
+      // The calendar's search bar (tag pills above it) and popovers (account, add)
+      activeTags: () => activeTags.slice(),
+      toggleTag: (tag) => { const i = activeTags.indexOf(tag); if (i >= 0) activeTags.splice(i, 1); else activeTags.push(tag); renderTagDrawer(); renderActiveFilters(); renderGrid(); },
+      needsReview: () => needsReviewOnly,
+      setNeedsReview: (on) => setNeedsReview(on),
+      offlineOnly: () => offlineOnly,
+      setOfflineOnly: (on) => setOfflineOnly(on),
+      toolOpen: () => PanelManager.state.tool,
+      closeTool: () => PanelManager.closeTool(),
       openSlug: () => PanelManager.getOpenSlug(),
       // A touch hold on a grid card (canvas.js): while selecting, the selection's menu.
       openCardMenu: (slug, x, y, more) => (!more && GridSelect.isOn() ? GridSelect.holdAt(slug, x, y) : CardMenu.openAt(slug, x, y, more)),
