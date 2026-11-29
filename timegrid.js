@@ -19,7 +19,7 @@
   const OLD = new URLSearchParams(location.search).get('grid') === 'old' || localStorage.getItem('stello.oldGrid') === '1';
   if (OLD) return;
 
-  const DAY = 864e5, COL = 200, GAP = 16, INSET = 16, ROWGAP = 240, PHH = 150, CELL = 800;
+  const DAY = 864e5, COL = 200, GAP = 16, ROWGAP = 240, PHH = 150, CELL = 800;
   const PAINT_COL = 36;        // a column narrower than this on screen: paint colour blocks
   const DOM_CAP = 450;         // more cards than this in view: paint
   const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -61,11 +61,19 @@
     const r = w && h ? h / w : it.has_image ? 630 / 1200 : 1;
     return Math.round(COL * Math.max(.55, Math.min(1.5, r)));
   }
+  // Frame spacing (Arjun, Nov 29 2026, same as the Mac): the line sits one gutter
+  // (24 / 16 / 12) from the sides and above the bottom bar; on desktop its top line
+  // drops 30 so the pill balances the other sides. measure() refreshes these.
+  let INSET = 24, TOP = 30;
+  function frameGaps() {
+    const g = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gutter')) || 24;
+    INSET = g; TOP = g >= 24 ? 30 : Math.max(g, 20);
+  }
   function botGap() {
     const bar = document.querySelector('.bottom-bar');
     if (!bar) return 64;
     const r = bar.getBoundingClientRect();
-    return Math.max(24, VY + VH - r.top + 12);
+    return Math.max(INSET, VY + VH - r.top + INSET);
   }
   function rowsFor(y) {
     const n = weeksIn(y);
@@ -93,7 +101,7 @@
   }
   function layout() {
     const [hy, pw] = homeWeek(), isHome = YEAR === hy, now = today();
-    const fw = VW - 2 * INSET, fh = VH - INSET - botGap();
+    const fw = VW - 2 * INSET, fh = VH - TOP - botGap();
     const HW = COL, HH = Math.round(HW * Math.max(.3, fh / Math.max(1, fw)));
     const byDay = new Map();
     for (const e of itemsOfYear(YEAR)) { const k = dayKey(e.d); let l = byDay.get(k); if (!l) byDay.set(k, l = []); l.push(e); }
@@ -367,7 +375,7 @@
     } else ot.classList.remove('on');
     drawNow();
   }
-  function frameBox() { return { l: INSET, t: INSET, r: VW - INSET, b: VH - botGap() }; }
+  function frameBox() { return { l: INSET, t: TOP, r: VW - INSET, b: VH - botGap() }; }
   function drawGroups() {
     const weeks = VW / ((7 * COL + 7 * GAP) * cam.s);
     const mode = weeks <= 1.15 ? 'day' : weeks <= 4.6 ? 'wk' : 'mo';
@@ -435,7 +443,7 @@
   }
 
   // ---------- frame + pill ----------
-  const R = 14, LX = INSET + R + 10;
+  const R = 12; let LX = 46;
   let gapW = 0, gapTarget = 0, gapAnim = null;
   function framePath() {
     const F = frameBox(), l = F.l + .5, t = F.t + .5, r = F.r - .5, b = F.b - .5, g0 = LX - 6, g1 = LX - 6 + gapW;
@@ -445,8 +453,9 @@
     const dpr = devicePixelRatio || 1;
     ink.width = VW * dpr; ink.height = VH * dpr; ink.style.width = VW + 'px'; ink.style.height = VH + 'px';
     frameSvg.setAttribute('viewBox', `0 0 ${VW} ${VH}`); frameSvg.setAttribute('width', VW); frameSvg.setAttribute('height', VH);
-    topEl.style.left = LX + 'px'; topEl.style.top = (INSET - 16) + 'px';
-    menu.style.left = LX + 'px'; menu.style.top = (INSET + 22) + 'px';
+    LX = INSET + R + 10;
+    topEl.style.left = LX + 'px'; topEl.style.top = (TOP + .5 - 16) + 'px';   // pill centred on the top line
+    menu.style.left = LX + 'px'; menu.style.top = (TOP + 22) + 'px';
     fp.setAttribute('d', framePath());
   }
   function gapNow() { setGap(topEl.offsetWidth + 12); }
@@ -537,7 +546,7 @@
     };
     anim = requestAnimationFrame(step);
   }
-  function clipTo(B) { stage.style.clipPath = B ? `inset(${B.t}px ${VW - B.r}px ${VH - B.b}px ${B.l}px round 14px)` : ''; }
+  function clipTo(B) { stage.style.clipPath = B ? `inset(${B.t}px ${VW - B.r}px ${VH - B.b}px ${B.l}px round ${R}px)` : ''; }
   // The Stello card fills the inside of the frame
   function fillStello(instant) {
     if (!L.stello) return;
@@ -736,7 +745,7 @@
   // ---------- life cycle ----------
   function measure() {
     const mc = document.querySelector('.main-content'), r = mc.getBoundingClientRect();
-    VX = r.left; VY = 0; VW = r.width; VH = innerHeight;
+    VX = r.left; VY = 0; VW = r.width; VH = innerHeight; frameGaps();
     root.style.left = VX + 'px'; root.style.width = VW + 'px'; root.style.height = VH + 'px';
   }
   function updateMatch() {
