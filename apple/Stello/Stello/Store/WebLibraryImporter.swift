@@ -503,11 +503,11 @@ final class WebLibraryImporter {
         let item = Item(
             id: id,
             slug: r.slug ?? id.uuidString.lowercased(),
-            title: r.title ?? r.domain ?? "Untitled",
+            title: CaptureService.decodeBasicEntities(r.title ?? r.domain ?? "Untitled"),
             sourceURL: r.sourceURL,
             domain: r.domain,
             author: r.author,
-            summary: r.summary,
+            summary: r.summary.map(CaptureService.decodeBasicEntities),
             bodyMarkdown: r.bodyMarkdown,
             status: r.status == "gone" ? "gone" : "active",
             needsReview: r.needsReview ?? false,

@@ -61,6 +61,7 @@ enum SeedData {
     }
 
     private static let demoSeedsRemovedKey = "stello.demoSeedsRemoved.v1"
+    private static let entitiesDecodedKey = "stello.entitiesDecoded.v1"
 
     /// Launch pass for the real iCloud-synced library. Runs before any view renders,
     /// so no card is on screen while a row is deleted. The demo catalog is never
@@ -93,7 +94,22 @@ enum SeedData {
         // CloudKit can deliver the same item twice from two devices.
         deleted += collapseDuplicateSlugs(in: context, items: remaining, catalogURLs: catalogURLs)
 
-        if deleted > 0 { try? context.save() }
+        // One-time: titles and descriptions older imports left with HTML entities
+        // (&amp;, &#39;, &amp;#x27;) read as plain text from now on.
+        var decoded = 0
+        if !UserDefaults.standard.bool(forKey: entitiesDecodedKey) {
+            for item in remaining where !item.isDeleted {
+                let t = CaptureService.decodeBasicEntities(item.title)
+                if t != item.title { item.title = t; decoded += 1 }
+                if let s = item.summary {
+                    let d = CaptureService.decodeBasicEntities(s)
+                    if d != s { item.summary = d; decoded += 1 }
+                }
+            }
+            UserDefaults.standard.set(true, forKey: entitiesDecodedKey)
+        }
+
+        if deleted > 0 || decoded > 0 { try? context.save() }
         let result = DedupeResult(
             countBefore: countBefore,
             countAfter: (try? context.fetchCount(FetchDescriptor<Item>())) ?? countBefore

@@ -374,11 +374,36 @@ enum CaptureService {
     /// The common named / numeric HTML entities → characters. Shared with the panel's
     /// `PanelDedupe.normalize` and the og description that becomes `item.summary`.
     nonisolated static func decodeBasicEntities(_ s: String) -> String {
+        guard s.contains("&") else { return s }
         var result = s
         for (entity, replacement) in basicEntities {
             result = result.replacingOccurrences(of: entity, with: replacement)
         }
-        return result
+        return decodeNumericEntities(result)
+    }
+
+    /// `&#39;` and `&#x27;`, and what a twice-escaped `&amp;#x27;` leaves after `&amp;`
+    /// (html.js `decodeNumericEntities`).
+    nonisolated static func decodeNumericEntities(_ s: String) -> String {
+        guard s.contains("&#") else { return s }
+        var out = ""
+        var rest = Substring(s)
+        while let amp = rest.range(of: "&#") {
+            out += rest[..<amp.lowerBound]
+            let tail = rest[amp.upperBound...]
+            guard let semi = tail.firstIndex(of: ";"), tail.distance(from: tail.startIndex, to: semi) <= 8 else {
+                out += "&#"; rest = tail; continue
+            }
+            let ref = tail[..<semi]
+            let code: UInt32? = (ref.first == "x" || ref.first == "X") ? UInt32(ref.dropFirst(), radix: 16) : UInt32(ref, radix: 10)
+            if let code, code > 0, let scalar = Unicode.Scalar(code) {
+                out.unicodeScalars.append(scalar)
+            } else {
+                out += "&#" + ref + ";"
+            }
+            rest = tail[tail.index(after: semi)...]
+        }
+        return out + rest
     }
 
     // MARK: - Image Download

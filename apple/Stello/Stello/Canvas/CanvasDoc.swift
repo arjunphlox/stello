@@ -109,6 +109,8 @@ nonisolated struct CanvasProject: Codable, Sendable {
 enum CanvasMetrics {
     /// Card width in world units (web `W`).
     static let cardWidth: CGFloat = 274
+    /// The Stello card at Constellation's centre: two card columns wide (web `SW`, `SH`).
+    static let stelloSize = CGSize(width: 2 * 274 + 16, height: 300)
     /// Gap between cards placed side by side or stacked (web `F_COL` / `F_ROW`).
     static let cardGap: CGFloat = 16
     /// A drop this close to a card snaps beside it (web `SNAP_GAP`).

@@ -88,6 +88,11 @@
   let clusters = [];              // [{ key, name, sub, color, x, y, w, h, slugs, empty, ghost }]
   let hash = new Map();           // cell -> [slug]
   let worldBox = { x: 0, y: 0, w: 1, h: 1 };
+  // The Stello card: at the centre of an empty canvas, with this week's saves
+  // laid out under it. On a canvas whose cards cover the centre it sits just
+  // above them. It is never stored: the doc and its cards stay as they are.
+  const SW = 2 * W + 16, SH = 300;
+  let stelloBox = { x: -SW / 2, y: -SH / 2, w: SW, h: SH };
   let inv = new Map();            // feature -> [slug]
   let featOf = new Map();         // slug -> [{ f, type, tag }]
   let simCache = new Map();       // slug -> [{ b, type, label, s }]
@@ -530,8 +535,16 @@
     if (placedAny) settleSpatial();
     if (wrote) { localStorage.setItem(docKey(), JSON.stringify(doc)); queuePush(); }
 
+    // The Stello card: the centre while it is clear, else above the cards.
+    const atCentre = { x: -SW / 2, y: -SH / 2, w: SW, h: SH };
+    let covered = false, cx0 = Infinity, cy0 = Infinity, cx1 = -Infinity;
+    nodes.forEach(n => {
+      cx0 = Math.min(cx0, n.x); cx1 = Math.max(cx1, n.x + W); cy0 = Math.min(cy0, n.y);
+      if (!covered && n.x < atCentre.x + SW + 40 && n.x + W > atCentre.x - 40 && n.y < atCentre.y + SH + 40 && n.y + n.h > atCentre.y - 40) covered = true;
+    });
+    stelloBox = covered ? { x: Math.round((cx0 + cx1) / 2 - SW / 2), y: Math.round(cy0 - TITLE_H - SH - 40), w: SW, h: SH } : atCentre;
     // Bounds.
-    let x0 = 0, y0 = -TITLE_H, x1 = 0, y1 = 0;
+    let x0 = stelloBox.x, y0 = stelloBox.y, x1 = stelloBox.x + SW, y1 = stelloBox.y + SH;
     nodes.forEach(n => { x0 = Math.min(x0, n.x); y0 = Math.min(y0, n.y - TITLE_H); x1 = Math.max(x1, n.x + W); y1 = Math.max(y1, n.y + n.h); });
     clusters.forEach(cl => { x1 = Math.max(x1, cl.x + footW(cl)); y1 = Math.max(y1, cl.y + cl.h + (cl.empty ? 140 : 0)); });
     worldBox = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
@@ -837,7 +850,8 @@
   // Groups have no captions in the world any more: their names are pills in
   // screen space (renderFams), so they stay one size at every zoom.
   function renderStatic() {
-    els.static.innerHTML = '<div class="lc-notes"></div>';
+    const b = stelloBox, n = App.items().length;
+    els.static.innerHTML = `<div class="lc-stello" aria-hidden="true" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px"><span class="lc-st-t">Stello<sup>${n.toLocaleString()}</sup></span><span class="lc-st-g">Think in constellations</span></div><div class="lc-notes"></div>`;
     els.notes = els.static.querySelector('.lc-notes');
     renderNotes();
   }
@@ -1380,6 +1394,17 @@
     const k = Math.max(MIN_K, Math.min(1, Math.min((r.width - padX * 2) / b.w, (r.height - padT - padB) / b.h)));
     return { k, x: padX + (r.width - padX * 2 - b.w * k) / 2 - b.x * k, y: padT + (r.height - padT - padB - b.h * k) / 2 - b.y * k };
   }
+  // Where the camera starts: everything in view; an empty canvas shows the
+  // Stello card above the "This canvas is empty" note.
+  function fitHome(animate) {
+    if (nodes.size) return fit(animate);
+    const r = stageRect(); if (!r.width) return;
+    const b = stelloBox, padT = 120, padB = Math.min(340, r.height * .45), padX = 48;
+    const k = Math.max(MIN_K, Math.min(1, (r.width - padX * 2) / b.w, (r.height - padT - padB) / b.h));
+    const to = { k, x: r.width / 2 - (b.x + b.w / 2) * k, y: padT + (r.height - padT - padB - b.h * k) / 2 - b.y * k };
+    if (animate) return flyTo(to, 360);
+    stopTween(); view.k = to.k; view.x = to.x; view.y = to.y; schedule(true);
+  }
   function fit(animate, box) {
     const to = fitView(box); if (!to) return;
     if (animate) return flyTo(to, 360);
@@ -1448,7 +1473,7 @@
     layout();
     rendered.forEach(el => el.remove()); rendered.clear();
     // Keep the camera where you left it; fit only the first time there is something to show.
-    requestAnimationFrame(() => { stageBox = null; if (!camSet && nodes.size) { fit(false); camSet = true; } render(); markGrid(); });
+    requestAnimationFrame(() => { stageBox = null; if (!camSet) { fitHome(false); camSet = nodes.size > 0; } render(); markGrid(); });
     if (!(opts && opts.quiet)) els.stage.focus({ preventScroll: true });
   }
   // Grid cards already on the canvas carry a small mark (split view).
@@ -1582,7 +1607,7 @@
     loadDoc();
     renderDocName(); renderMenus();
     layout(); schedule(true); markGrid(); emptyState();
-    requestAnimationFrame(() => { if (nodes.size) { fit(false); camSet = true; } else { view.x = 0; view.y = 0; } render(); });
+    requestAnimationFrame(() => { fitHome(false); camSet = nodes.size > 0; render(); });
     await pullDoc();
     renderDocName(); markGrid(); emptyState();
     if (!camSet && nodes.size) { fit(false); camSet = true; }
@@ -1603,8 +1628,9 @@
     localStorage.setItem(id === 'library' ? 'stello.canvas.v1' : 'stello.canvas.doc.' + id, JSON.stringify(fresh));
     rememberCanvas(id, fresh.name);
     await switchCanvas(id);
-    if (!copy) startRename();
-    else App.toast('Saved as a new canvas');
+    // Save as: the copy is open and the pill asks for its name ("X copy" selected).
+    startRename();
+    if (copy) App.toast('Saved as a new canvas. Name it, then press Return');
   }
   async function deleteCanvas() {
     if (curId === 'library') return;
@@ -1935,9 +1961,10 @@
     if (!slugs.length) { App.toast('Already on the canvas'); return 0; }
     if (mode === 'grid') layout();
     const by = doc.groupBy in GROUPS ? doc.groupBy : 'kind';
-    const x0 = nodes.size ? Math.round(worldBox.x + worldBox.w + 120) : 0;
-    const y0 = nodes.size ? Math.round(worldBox.y + TITLE_H) : 80;
     const cols = Math.max(1, Math.min(4, Math.ceil(Math.sqrt(slugs.length))));
+    // an empty canvas: under the Stello card, centred on it
+    const x0 = nodes.size ? Math.round(worldBox.x + worldBox.w + 120) : Math.round(-(cols * W + (cols - 1) * F_COL) / 2);
+    const y0 = nodes.size ? Math.round(worldBox.y + TITLE_H) : SH / 2 + TITLE_H;
     const colY = new Array(cols).fill(y0);
     change(() => {
       slugs.forEach((s) => {
