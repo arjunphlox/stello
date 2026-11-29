@@ -385,25 +385,7 @@ struct MasonryGridView: View {
         .onChange(of: weekBottomYs) { _, _ in
             cacheContentWeekRangesIfNeeded()
         }
-        .sheet(isPresented: tagEditorBinding) {
-            BulkTagEditor(selection: selection)
-                .environment(\.appTheme, theme)
-                .preferredColorScheme(theme.colorScheme)
-                #if os(iOS)
-                .presentationDetents([.medium, .large])
-                #endif
-        }
-        .confirmationDialog(deleteTitle, isPresented: deleteBinding, titleVisibility: .visible) {
-            Button(selection.count == 1 ? "Delete 1 Item" : "Delete \(selection.count) Items", role: .destructive) {
-                let n = BulkActions.delete(selection.items, context: context)
-                selection.clear()
-                selection.say(n == 1 ? "Deleted 1 item" : "Deleted \(n) items")
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(deleteMessage)
-        }
-        .onAppear { selection.loadAll = { [weak window = libraryWindow] in window?.loadAll() } }
+        .modifier(BulkActionPresenters(selection: selection, libraryWindow: libraryWindow, theme: theme))
         .sheet(isPresented: $showCapture) {
             CaptureSheet()
                 .environment(\.appTheme, theme)
@@ -764,24 +746,6 @@ struct MasonryGridView: View {
             return
         }
         open(item)
-    }
-
-    private var tagEditorBinding: Binding<Bool> {
-        Binding(get: { selection.showTagEditor }, set: { selection.showTagEditor = $0 })
-    }
-
-    private var deleteBinding: Binding<Bool> {
-        Binding(get: { selection.confirmDelete }, set: { selection.confirmDelete = $0 })
-    }
-
-    private var deleteTitle: String {
-        selection.count == 1 ? "Delete 1 item?" : "Delete \(selection.count) items?"
-    }
-
-    private var deleteMessage: String {
-        FolderSources.shared.folders.isEmpty
-            ? "You can’t undo this."
-            : "Their files move to the .trash folder inside your Stello folder."
     }
 
     #if os(macOS)
@@ -1155,5 +1119,55 @@ private struct CanvasCardDrag: ViewModifier {
         } else {
             content
         }
+    }
+}
+
+/// The bulk-action sheet and delete confirmation, kept out of `MasonryGridView.body`
+/// so its modifier chain stays within the type checker's time limit.
+private struct BulkActionPresenters: ViewModifier {
+    let selection: GridSelection
+    let libraryWindow: LibraryWindow?
+    let theme: AppTheme
+    @Environment(\.modelContext) private var context
+
+    private var tagEditorBinding: Binding<Bool> {
+        Binding(get: { selection.showTagEditor }, set: { selection.showTagEditor = $0 })
+    }
+
+    private var deleteBinding: Binding<Bool> {
+        Binding(get: { selection.confirmDelete }, set: { selection.confirmDelete = $0 })
+    }
+
+    private var deleteTitle: String {
+        selection.count == 1 ? "Delete 1 item?" : "Delete \(selection.count) items?"
+    }
+
+    private var deleteMessage: String {
+        FolderSources.shared.folders.isEmpty
+            ? "You can’t undo this."
+            : "Their files move to the .trash folder inside your Stello folder."
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: tagEditorBinding) {
+                BulkTagEditor(selection: selection)
+                    .environment(\.appTheme, theme)
+                    .preferredColorScheme(theme.colorScheme)
+                    #if os(iOS)
+                    .presentationDetents([.medium, .large])
+                    #endif
+            }
+            .confirmationDialog(deleteTitle, isPresented: deleteBinding, titleVisibility: .visible) {
+                Button(selection.count == 1 ? "Delete 1 Item" : "Delete \(selection.count) Items", role: .destructive) {
+                    let n = BulkActions.delete(selection.items, context: context)
+                    selection.clear()
+                    selection.say(n == 1 ? "Deleted 1 item" : "Deleted \(n) items")
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(deleteMessage)
+            }
+            .onAppear { selection.loadAll = { [weak window = libraryWindow] in window?.loadAll() } }
     }
 }
