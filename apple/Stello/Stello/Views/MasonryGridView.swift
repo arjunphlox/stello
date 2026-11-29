@@ -424,7 +424,8 @@ struct MasonryGridView: View {
                 matches: cachedMatchSlugs,
                 libraryCount: libraryWindow?.count(loaded: allItems.count) ?? allItems.count,
                 topInset: safeTop,
-                windowButtons: calendarWindowButtons,
+                windowButtons: calendarWindowButtons(viewport.size),
+                gridColumns: min(9, MasonryLayout(forcedColumns: nil).resolvedColumnCount(for: autoColumnsWidth ?? viewport.size.width)),
                 // Mac: the frame keeps its 20 margin above the bar too (even all round).
                 bottomReserve: bar + bottom + Self.calendarBarGap,
                 onOpen: { item in
@@ -461,11 +462,15 @@ struct MasonryGridView: View {
 
     /// Width of the window buttons on the calendar's frame line: the real ones on
     /// the Mac, the 64pt zone the prototype keeps for iPad window controls; none on iPhone.
-    private var calendarWindowButtons: CGFloat {
+    private func calendarWindowButtons(_ size: CGSize) -> CGFloat {
         #if os(macOS)
         WindowChromeController.shared.buttonsWidth
         #else
-        isCompactPhone ? 0 : StelloLayout.calendarButtonsWidth
+        // iPad: only a window smaller than the screen has window controls top-left.
+        let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+        let screen = scene?.screen.bounds.size ?? size, window = scene?.windows.first?.bounds.size ?? screen
+        let windowed = abs(window.width - screen.width) > 1 || abs(window.height - screen.height) > 1
+        return isCompactPhone || !windowed ? 0 : StelloLayout.calendarButtonsWidth
         #endif
     }
 

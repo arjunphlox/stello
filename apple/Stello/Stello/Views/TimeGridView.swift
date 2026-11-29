@@ -69,6 +69,9 @@ struct TimeGridView: View {
     var topInset: CGFloat = 0
     /// Width of the window buttons that sit on the frame line, top left (0 = none).
     var windowButtons: CGFloat = 0
+    /// The old grid's column count at this window width: the cards' title and
+    /// pill sizes follow it, so they match the grid card exactly.
+    var gridColumns: Int = 6
     /// Room the bottom bar takes.
     var bottomReserve: CGFloat = 64
     var onOpen: (Item) -> Void
@@ -291,6 +294,7 @@ struct TimeGridView: View {
             columnWidth: Self.col * k0,
             drawWidth: drawWidth,
             overlays: overlays,
+            gridColumns: gridColumns,
             onOpen: onOpen
         )
         .equatable()
@@ -1072,6 +1076,7 @@ struct TimeGridCards: View, Equatable {
     let columnWidth: CGFloat
     let drawWidth: CGFloat
     let overlays: Bool
+    let gridColumns: Int
     let onOpen: (Item) -> Void
 
     @Environment(\.appTheme) private var theme
@@ -1081,7 +1086,7 @@ struct TimeGridCards: View, Equatable {
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(placed, id: \.item.id) { p in
-                ItemCardView(item: p.item, resolvedColumns: overlays ? 3 : 12, columnWidth: columnWidth,
+                ItemCardView(item: p.item, resolvedColumns: overlays ? gridColumns : 12, columnWidth: columnWidth,
                              coverDrawWidth: drawWidth, onOpen: { onOpen(p.item) })
                     .frame(width: p.rect.width, height: p.rect.height, alignment: .top)
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
