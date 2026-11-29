@@ -243,15 +243,16 @@ struct TimeGridView: View {
     }
 
     private func requestThumbs(_ inView: [Int]) {
-        var want: [Item] = []
+        var want: [UUID] = []
         for i in inView {
             let idx = layout.cards[i].index
             guard idx < items.count else { continue }
-            let item = items[idx]
-            if thumbs.needs(item.id) { want.append(item); if want.count >= 24 { break } }
+            let id = items[idx].id
+            if thumbs.needs(id) { want.append(id); if want.count >= 96 { break } }
         }
         guard !want.isEmpty else { return }
-        Task { @MainActor in thumbs.load(want) }
+        let container = context.container
+        Task { @MainActor in thumbs.load(want, container: container) }
     }
 
     // MARK: - Drawing
@@ -994,34 +995,48 @@ struct TimeGridClip: Shape {
 // MARK: - Far-zoom pictures
 
 /// Small cover bitmaps for the painted far zoom (web `keepBitmap`): 96 px, at most
-/// 1,500 kept, 8 decoding at once, off the main thread.
+/// 1,500 kept. The cover bytes are read and decoded on a background context that is
+/// thrown away after each batch, so the far zoom never keeps full-size covers in
+/// memory or reads them on the main thread.
 @MainActor @Observable
 final class TimeGridThumbs {
     private(set) var version = 0
     @ObservationIgnored private var images: [UUID: CGImage] = [:]
     @ObservationIgnored private var order: [UUID] = []
-    @ObservationIgnored private var loading: Set<UUID> = []
     @ObservationIgnored private var failed: Set<UUID> = []
+    @ObservationIgnored private var pending: [UUID] = []
+    @ObservationIgnored private var inFlight: Set<UUID> = []
+    @ObservationIgnored private var busy = false
     @ObservationIgnored private var bumpPending = false
     static let cap = 1_500
     static let pixels = 96
+    static let batch = 48
 
     func image(_ id: UUID) -> CGImage? { images[id] }
-    func needs(_ id: UUID) -> Bool { images[id] == nil && !loading.contains(id) && !failed.contains(id) }
+    func needs(_ id: UUID) -> Bool {
+        images[id] == nil && !failed.contains(id) && !inFlight.contains(id)
+    }
 
-    func load(_ items: [Item]) {
-        for item in items {
-            guard loading.count < 8 else { break }
-            let id = item.id
-            guard needs(id) else { continue }
-            guard item.hasRenderableCover, let data = item.coverImage?.data else { failed.insert(id); continue }
-            loading.insert(id)
-            Task { @MainActor in
-                let cg = await Self.decode(data)
-                loading.remove(id)
-                if let cg { keep(id, cg) } else { failed.insert(id) }
-                bump()
-            }
+    /// What's on screen now replaces whatever was still waiting.
+    func load(_ ids: [UUID], container: ModelContainer) {
+        pending = ids.filter { needs($0) }
+        pump(container)
+    }
+
+    private func pump(_ container: ModelContainer) {
+        guard !busy, !pending.isEmpty else { return }
+        let ids = Array(pending.prefix(Self.batch))
+        pending.removeFirst(ids.count)
+        busy = true
+        inFlight.formUnion(ids)
+        Task { @MainActor in
+            let got = await Task.detached(priority: .utility) { Self.decodeBatch(ids, container: container) }.value
+            for (id, img) in got { keep(id, img) }
+            for id in ids where images[id] == nil { failed.insert(id) }
+            inFlight.subtract(ids)
+            busy = false
+            bump()
+            pump(container)
         }
     }
 
@@ -1046,17 +1061,31 @@ final class TimeGridThumbs {
         }
     }
 
-    nonisolated static func decode(_ data: Data) async -> CGImage? {
-        await Task.detached(priority: .utility) { () -> CGImage? in
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceShouldCacheImmediately: true,
-                kCGImageSourceThumbnailMaxPixelSize: pixels,
-            ]
-            guard let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-            return CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary)
-        }.value
+    nonisolated static func decodeBatch(_ ids: [UUID], container: ModelContainer) -> [(UUID, CGImage)] {
+        let ctx = ModelContext(container)
+        ctx.autosaveEnabled = false
+        let d = FetchDescriptor<Item>(predicate: #Predicate { ids.contains($0.id) })
+        let found = (try? ctx.fetch(d)) ?? []
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: pixels,
+        ]
+        var out: [(UUID, CGImage)] = []
+        for item in found {
+            // Same pick as `Item.coverImage` (primary first), without its main-actor cache.
+            let imgs = (item.images ?? []).sorted { $0.isPrimary && !$1.isPrimary }
+            for image in imgs {
+                let made: CGImage? = autoreleasepool {
+                    guard let data = image.data, !data.isEmpty,
+                          let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+                    return CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary)
+                }
+                if let made { out.append((item.id, made)); break }
+            }
+        }
+        return out
     }
 }
 
