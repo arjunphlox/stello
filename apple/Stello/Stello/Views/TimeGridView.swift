@@ -79,7 +79,7 @@ struct TimeGridView: View {
     static let col = TimeGridLayout.column
     static let inset: CGFloat = 16
     static let radius: CGFloat = 14
-    /// Mac: the frame sits 20 in on every side (top line through the window buttons'
+    /// Mac: the frame sits 24 in on every side (top line through the window buttons'
     /// centre, where macOS puts them in a short title bar) with a 12 smooth corner,
     /// and its top-left corner opens around the buttons and the pill. Elsewhere the
     /// prototype's 16 / 14 with the corner drawn.
@@ -148,7 +148,12 @@ struct TimeGridView: View {
     /// Prototype option 2: the frame line breaks 10pt past its rounded corner; the
     /// window buttons (if any) sit in that gap, then the time pill 12pt after them.
     private var gapStart: CGFloat { openCorner ? inset : inset + radius + 10 }
-    private var pillX: CGFloat { gapStart + (windowButtons > 0 ? windowButtons + 12 : 0) }
+    private var pillX: CGFloat { gapStart + (windowButtons > 0 ? windowButtons + pillGap : 0) }
+    #if os(macOS)
+    private let pillGap = StelloLayout.calendarPillGap
+    #else
+    private let pillGap: CGFloat = 12
+    #endif
 
     private func minK(_ s: CGSize) -> CGFloat {
         let b = layout.bounds.width

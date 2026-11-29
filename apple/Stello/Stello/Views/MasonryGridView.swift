@@ -426,7 +426,7 @@ struct MasonryGridView: View {
                 topInset: safeTop,
                 windowButtons: calendarWindowButtons(viewport.size),
                 gridColumns: min(9, MasonryLayout(forcedColumns: nil).resolvedColumnCount(for: autoColumnsWidth ?? viewport.size.width)),
-                // Mac: the frame keeps its 20 margin above the bar too (even all round).
+                // Mac: the frame keeps its 24 margin above the bar too (even all round).
                 bottomReserve: bar + bottom + Self.calendarBarGap,
                 onOpen: { item in
                     if let onCardTap { onCardTap(item) } else { screenshotDetailItem = item }
@@ -443,7 +443,7 @@ struct MasonryGridView: View {
         .onAppear { LaunchClock.gridAppeared(loaded: allItems.count) }
     }
 
-    /// Mac: the bar keeps the frame's 20 margin left, right and bottom.
+    /// Mac: the bar keeps the frame's 24 margin left, right and bottom.
     private static var calendarBarEdge: CGFloat? {
         #if os(macOS)
         StelloLayout.calendarFrameInset

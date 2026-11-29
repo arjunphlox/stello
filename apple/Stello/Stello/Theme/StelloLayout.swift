@@ -48,16 +48,20 @@ enum StelloLayout {
     static let headerCountBaselineOffset: CGFloat = 14
     /// macOS: leading gutter inside accent header so wordmark clears native traffic lights.
     static let macTitleBarLeadingInset: CGFloat = 78
-    /// Calendar (time grid) on Mac: the frame sits 20 in on every side, so its top
-    /// line runs through the window buttons where macOS puts them in a short title bar
-    /// (measured Nov 29 2026: Claude 17 / 22, Safari + iA Writer 19 / 26 with a tall
-    /// toolbar). Smooth 12 corners; the window's own corner is ~16.
-    static let calendarFrameInset: CGFloat = 20
+    /// Calendar (time grid) on Mac: the frame sits 24 in on every side and its top
+    /// line runs through the window buttons' centre. Safari (measured Nov 29 2026,
+    /// macOS 27.3): red button x 19, centre y 26, 36pt controls with 8 above them,
+    /// 17 from the green button to the first control. Here: 24 / 24.5, so the 32pt
+    /// pill keeps the same 8 above it, and 17 after the green button. Smooth 12
+    /// corners (the window's own corner is ~16).
+    static let calendarFrameInset: CGFloat = 24
     static let calendarFrameRadius: CGFloat = 12
     /// Where the window buttons start: on the frame's left edge.
-    static let calendarButtonsX: CGFloat = 20
+    static let calendarButtonsX: CGFloat = 24
     /// The frame's top line, from the window top (inset + half a 1pt line).
-    static let calendarFrameLineY: CGFloat = 20.5
+    static let calendarFrameLineY: CGFloat = 24.5
+    /// Green button to the time pill (Safari's gap to its first toolbar control).
+    static let calendarPillGap: CGFloat = 17
     /// Space the window buttons take (prototype: three 12pt dots, 8 apart). The Mac
     /// replaces it with the real buttons' width.
     static let calendarButtonsWidth: CGFloat = 52
