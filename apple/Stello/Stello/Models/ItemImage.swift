@@ -70,6 +70,12 @@ extension ItemImage {
     func forgetRenderableBytes() { Self.renderableBytes[persistentModelID] = nil }
 
     private static var renderableBytes: [PersistentIdentifier: Int] = [:]
+
+    /// A background reader that already loaded the bytes (the calendar's cover
+    /// prefetch) records the answer, so the card never reads the file on the main thread.
+    static func noteRenderableBytes(_ count: Int, for id: PersistentIdentifier) {
+        renderableBytes[id] = count
+    }
 }
 
 extension Item {
@@ -99,7 +105,7 @@ extension Item {
 }
 
 /// Shared cover decode check for persistence tests and card rendering.
-enum CoverImageDecoder {
+nonisolated enum CoverImageDecoder {
     static func canDecode(_ data: Data) -> Bool {
         guard !data.isEmpty else { return false }
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }

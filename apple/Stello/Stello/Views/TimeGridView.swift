@@ -79,7 +79,7 @@ struct TimeGridView: View {
     /// A column narrower than this on screen: paint small pictures instead of cards.
     static let paintColumn: CGFloat = 36
     /// More cards than this in view: paint.
-    static let cardCap = 250
+    static let cardCap = 160
     static let taglines = ["Explore", "Stellate", "Connect the dots", "Think in constellations",
                            "See the pattern, not the pile", "Collect to connect", "Saved, not forgotten"]
 
@@ -87,6 +87,7 @@ struct TimeGridView: View {
     @Environment(\.modelContext) private var context
     @Environment(LibraryWindow.self) private var libraryWindow: LibraryWindow?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var displayScale
 
     @State private var year = TimeGridDates.homeWeek().year
     @State private var layout = TimeGridLayout()
@@ -110,6 +111,7 @@ struct TimeGridView: View {
     @State private var months: [TimeGridMonth] = []
     @State private var tagIndex = 0
     @State private var thumbs = TimeGridThumbs()
+    @State private var covers = TimeGridCovers()
     @State private var matchVersion = 0
     @State private var glowSlug: String?
     @State private var pendingSlug: String?
@@ -183,7 +185,8 @@ struct TimeGridView: View {
         let inView = layout.cards(in: view)
         let painting = c.k * Self.col < Self.paintColumn || inView.count > Self.cardCap
         let _ = thumbs.version
-        let _ = painting ? requestThumbs(inView) : ()
+        let _ = covers.version
+        let _ = painting ? requestThumbs(inView) : requestCovers(inView, k: c.k)
         ZStack(alignment: .topLeading) {
             Canvas { ctx, _ in drawWorld(ctx, c, s, painting: painting, inView: inView) }
                 .allowsHitTesting(false)
@@ -221,17 +224,23 @@ struct TimeGridView: View {
     private func cardsLayer(_ vis: [Int], _ c: TimeGridCamera) -> some View {
         let bucket = zoomBucket(c.k)
         let overlays = c.k * Self.col >= 120
-        let placed: [TimeGridPlaced] = vis.compactMap { i in
+        var shown: [Int] = []
+        var placed: [TimeGridPlaced] = []
+        for i in vis {
             let card = layout.cards[i]
-            guard card.index < items.count else { return nil }
+            guard card.index < items.count else { continue }
             let item = items[card.index]
-            return TimeGridPlaced(item: item, rect: card.rect,
-                                  miss: matches.map { !$0.contains(item.slug) } ?? false,
-                                  glow: glowSlug == item.slug)
+            // A card shows once its cover is decoded off the main thread; until then
+            // the world layer draws its colour block.
+            guard covers.ready(item.id) else { continue }
+            shown.append(i)
+            placed.append(TimeGridPlaced(item: item, rect: card.rect,
+                                         miss: matches.map { !$0.contains(item.slug) } ?? false,
+                                         glow: glowSlug == item.slug))
         }
         return TimeGridCards(
             placed: placed,
-            token: TimeGridCards.Token(ids: vis, bucket: bucket, overlays: overlays, matchVersion: matchVersion,
+            token: TimeGridCards.Token(ids: shown, bucket: bucket, overlays: overlays, matchVersion: matchVersion,
                                        glow: glowSlug, year: year, count: items.count),
             columnWidth: Self.col * bucket,
             overlays: overlays,
@@ -240,6 +249,20 @@ struct TimeGridView: View {
         .equatable()
         .scaleEffect(c.k, anchor: .topLeading)
         .offset(x: c.x, y: c.y)
+    }
+
+    private func requestCovers(_ inView: [Int], k: CGFloat) {
+        var want: [UUID] = []
+        for i in inView {
+            let idx = layout.cards[i].index
+            guard idx < items.count else { continue }
+            let id = items[idx].id
+            if covers.needs(id) { want.append(id); if want.count >= 96 { break } }
+        }
+        guard !want.isEmpty else { return }
+        let container = context.container
+        let width = Self.col * zoomBucket(k), scale = displayScale
+        Task { @MainActor in covers.load(want, columnWidth: width, scale: scale, container: container) }
     }
 
     private func requestThumbs(_ inView: [Int]) {
@@ -268,6 +291,18 @@ struct TimeGridView: View {
                 let e = layout.empties[i]
                 ctx.fill(Path(roundedRect: c.toScreen(e.rect), cornerRadius: 2 * c.k),
                          with: .color(theme.textPrimary.opacity(e.future ? 0.05 : 0.09)))
+            }
+            for i in inView {
+                let card = layout.cards[i]
+                guard card.index < items.count, !covers.ready(items[card.index].id) else { continue }
+                var g = ctx
+                if let m = matches, !m.contains(items[card.index].slug) { g.opacity = 0.12 }
+                let r = c.toScreen(card.rect)
+                if let img = thumbs.image(items[card.index].id) {
+                    g.draw(Image(decorative: img, scale: 1), in: r)
+                } else {
+                    g.fill(Path(roundedRect: r, cornerRadius: 4 * c.k), with: .color(colors[card.index] ?? theme.surfaceRaised))
+                }
             }
             return
         }
@@ -1086,6 +1121,108 @@ final class TimeGridThumbs {
             }
         }
         return out
+    }
+}
+
+/// Near zoom: reads each card's cover bytes on a throwaway background context,
+/// decodes it at the card's size into the shared `CoverImageCache`, and records the
+/// byte count, so `ItemCardView` finds its bitmap and never reads the file on the main
+/// thread (the main context would keep every cover's bytes for the whole session).
+@MainActor @Observable
+final class TimeGridCovers {
+    private(set) var version = 0
+    /// Item → cover cache base key ("<id>-<bytes>"); nil value = no cover to show.
+    @ObservationIgnored private var base: [UUID: String?] = [:]
+    @ObservationIgnored private var pending: [UUID] = []
+    @ObservationIgnored private var inFlight: Set<UUID> = []
+    @ObservationIgnored private var busy = false
+    @ObservationIgnored private var bumpPending = false
+    static let batch = 24
+
+    func ready(_ id: UUID) -> Bool {
+        guard let b = base[id] else { return false }
+        guard let key = b else { return true }
+        return CoverImageCache.anyDecodedImage(forCover: key) != nil
+    }
+
+    func needs(_ id: UUID) -> Bool { !ready(id) && !inFlight.contains(id) }
+
+    func load(_ ids: [UUID], columnWidth: CGFloat, scale: CGFloat, container: ModelContainer) {
+        pending = ids.filter { needs($0) }
+        pump(columnWidth: columnWidth, scale: scale, container: container)
+    }
+
+    private func pump(columnWidth: CGFloat, scale: CGFloat, container: ModelContainer) {
+        guard !busy, !pending.isEmpty else { return }
+        let ids = Array(pending.prefix(Self.batch))
+        pending.removeFirst(ids.count)
+        busy = true
+        inFlight.formUnion(ids)
+        Task { @MainActor in
+            let got = await Self.prepare(ids, columnWidth: columnWidth, scale: scale, container: container)
+            for g in got {
+                for (pid, n) in g.bytes { ItemImage.noteRenderableBytes(n, for: pid) }
+                base[g.id] = .some(g.base)
+            }
+            inFlight.subtract(ids)
+            busy = false
+            bump()
+            pump(columnWidth: columnWidth, scale: scale, container: container)
+        }
+    }
+
+    private func bump() {
+        guard !bumpPending else { return }
+        bumpPending = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(60))
+            bumpPending = false
+            version &+= 1
+        }
+    }
+
+    struct Prepared: Sendable {
+        let id: UUID
+        let base: String?
+        let bytes: [(PersistentIdentifier, Int)]
+    }
+
+    nonisolated static func prepare(_ ids: [UUID], columnWidth: CGFloat, scale: CGFloat,
+                                    container: ModelContainer) async -> [Prepared] {
+        await Task.detached(priority: .userInitiated) { () -> [Prepared] in
+            let ctx = ModelContext(container)
+            ctx.autosaveEnabled = false
+            let d = FetchDescriptor<Item>(predicate: #Predicate { ids.contains($0.id) })
+            let found = (try? ctx.fetch(d)) ?? []
+            var out: [Prepared] = []
+            for item in found {
+                var bytes: [(PersistentIdentifier, Int)] = []
+                var pick: (data: Data, w: Int?, h: Int?)?
+                var pickPrimary = false
+                for image in item.images ?? [] {
+                    autoreleasepool {
+                        guard let data = image.data, !data.isEmpty,
+                              image.sourceURL != nil || CoverImageDecoder.canDecode(data) else { return }
+                        bytes.append((image.persistentModelID, data.count))
+                        // Same pick as `Item.coverImage`: a primary with bytes, else any.
+                        if pick == nil || (image.isPrimary && !pickPrimary) {
+                            pick = (data, image.width, image.height)
+                            pickPrimary = image.isPrimary
+                        }
+                    }
+                }
+                guard let pick else { out.append(Prepared(id: item.id, base: nil, bytes: bytes)); continue }
+                let key = "\(item.id.uuidString)-\(pick.data.count)"
+                let aspect: CGFloat = {
+                    if let w = pick.w, let h = pick.h, w > 0, h > 0 { return CGFloat(w) / CGFloat(h) }
+                    return 1200.0 / 630.0
+                }()
+                let px = CoverImageCache.decodePixels(columnWidth: columnWidth, scale: scale, aspect: aspect)
+                _ = await CoverImageCache.decode(pick.data, key: "\(key)-\(px)", maxPixels: px, cover: key)
+                out.append(Prepared(id: item.id, base: key, bytes: bytes))
+            }
+            return out
+        }.value
     }
 }
 
