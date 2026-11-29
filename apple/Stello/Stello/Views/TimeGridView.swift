@@ -116,6 +116,8 @@ struct TimeGridView: View {
     @State private var covers = TimeGridCovers()
     @State private var matchVersion = 0
     @State private var glowSlug: String?
+    /// The card under the pointer (Mac), for its title at screen size.
+    @State private var hoverCard: Int?
     @State private var pendingSlug: String?
     @FocusState private var focused: Bool
 
@@ -200,7 +202,11 @@ struct TimeGridView: View {
                 drawOverlay(ctx, c, s, f)
             }
             .allowsHitTesting(false)
-            if !painting { cardsLayer(inView, c) }
+            if !painting {
+                cardsLayer(inView, c)
+                // Pills and the hover title stay at their normal size at any zoom (web .tg-op/.tg-ot).
+                cardLabels(inView, c, s)
+            }
             if !filled {
                 framePath(f)
                     .stroke(live ? theme.accentColor : theme.textPrimary.opacity(0.16), lineWidth: live ? 2 : 1)
@@ -214,6 +220,14 @@ struct TimeGridView: View {
         .frame(width: s.width, height: s.height, alignment: .topLeading)
         .clipShape(TimeGridClip(rect: filled ? f : CGRect(origin: .zero, size: s), radius: filled ? Self.radius : 0))
         .contentShape(Rectangle())
+        #if os(macOS)
+        .onContinuousHover { phase in
+            guard case .active(let p) = phase else { if hoverCard != nil { hoverCard = nil }; return }
+            let w = c.toWorld(p), hit = layout.cards(in: CGRect(x: w.x, y: w.y, width: 0.01, height: 0.01))
+                .first { layout.cards[$0].rect.contains(w) }
+            if hit != hoverCard { hoverCard = hit }
+        }
+        #endif
         .gesture(panGesture)
         .simultaneousGesture(pinchGesture)
         .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { doubleTap(at: $0.location) })
@@ -239,6 +253,54 @@ struct TimeGridView: View {
     private func drawZoom(_ k: CGFloat) -> CGFloat {
         guard k > 0 else { return 1 }
         return pow(1.2, (log(k) / log(1.2) - 1e-6).rounded(.up))
+    }
+
+    /// Domain pills (bottom-right, 10 in, on cards 120+ wide on screen) and the Mac
+    /// hover title (top-left, 12 in, 14pt, cards 96+ wide), in screen space so they
+    /// never scale with zoom. Prototype option 2 / web timegrid.js drawOverlay.
+    @ViewBuilder
+    private func cardLabels(_ vis: [Int], _ c: TimeGridCamera, _ s: CGSize) -> some View {
+        let screen = CGRect(origin: .zero, size: s)
+        let pills: [(Int, CGRect, String)] = c.k * Self.col < 120 ? [] : vis.compactMap { i in
+            let card = layout.cards[i]
+            guard card.index < items.count else { return nil }
+            let r = c.toScreen(card.rect)
+            guard r.intersects(screen) else { return nil }
+            let label = items[card.index].displayLink
+            return label.isEmpty ? nil : (i, r, label)
+        }
+        ZStack(alignment: .topLeading) {
+            ForEach(pills, id: \.0) { _, r, label in
+                Text(label)
+                    .font(.karst(size: 11, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 1)
+                    .foregroundStyle(.white)
+                    .background { Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
+                    .background(Capsule().fill(Color.black.opacity(0.35)))
+                    .frame(maxWidth: min(220, max(40, r.width - 20)), alignment: .trailing)
+                    .frame(width: max(0, r.width - 20), height: max(0, r.height - 20), alignment: .bottomTrailing)
+                    .offset(x: r.minX + 10, y: r.minY + 10)
+            }
+            #if os(macOS)
+            if let h = hoverCard, h < layout.cards.count, layout.cards[h].index < items.count {
+                let r = c.toScreen(layout.cards[h].rect)
+                if r.width >= 96, r.height - 52 >= 18 {
+                    Text(items[layout.cards[h].index].title)
+                        .font(.karst(size: 14))
+                        .lineSpacing(14 * 0.3)
+                        .foregroundStyle(Color(white: 0.93))
+                        .frame(width: r.width - 24, height: r.height - 52, alignment: .topLeading)
+                        .clipped()
+                        .offset(x: r.minX + 12, y: r.minY + 12)
+                }
+            }
+            #endif
+        }
+        .frame(width: s.width, height: s.height, alignment: .topLeading)
+        .allowsHitTesting(false)
     }
 
     private func cardsLayer(_ vis: [Int], _ c: TimeGridCamera) -> some View {
@@ -1041,7 +1103,9 @@ struct TimeGridCards: View, Equatable {
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(placed, id: \.item.id) { p in
-                ItemCardView(item: p.item, resolvedColumns: overlays ? 3 : 12, columnWidth: columnWidth,
+                // 12 columns = no built-in title/pill/badges: they would scale with the layer.
+                // TimeGridView.cardLabels draws them at screen size.
+                ItemCardView(item: p.item, resolvedColumns: 12, columnWidth: columnWidth,
                              coverDrawWidth: drawWidth, onOpen: { onOpen(p.item) })
                     .frame(width: p.rect.width, height: p.rect.height, alignment: .top)
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
