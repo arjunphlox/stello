@@ -242,7 +242,7 @@ struct TimeGridView: View {
             let item = items[card.index]
             // A card shows once its cover is decoded off the main thread; until then
             // the world layer draws its colour block.
-            guard let id = itemID(card.index), covers.ready(id) else { continue }
+            guard let id = itemID(card.index), covers.ready(id, width: Self.col * bucket) else { continue }
             shown.append(i)
             placed.append(TimeGridPlaced(item: item, rect: card.rect,
                                          miss: matches.map { !$0.contains(item.slug) } ?? false,
@@ -262,15 +262,17 @@ struct TimeGridView: View {
     }
 
     private func requestCovers(_ inView: [Int], k: CGFloat) {
-        var want: [UUID] = []
+        let width = Self.col * zoomBucket(k), scale = displayScale
+        var want: [(UUID, Item)] = []
         for i in inView {
             let idx = layout.cards[i].index
             guard let id = itemID(idx) else { continue }
-            if covers.needs(id) { want.append(id); if want.count >= 96 { break } }
+            if covers.needs(id, width: width), idx < items.count {
+                want.append((id, items[idx])); if want.count >= 96 { break }
+            }
         }
         guard !want.isEmpty else { return }
         let container = context.container
-        let width = Self.col * zoomBucket(k), scale = displayScale
         Task { @MainActor in covers.load(want, columnWidth: width, scale: scale, container: container) }
     }
 
@@ -306,7 +308,8 @@ struct TimeGridView: View {
             }
             for i in inView {
                 let card = layout.cards[i]
-                guard card.index < items.count, let id = itemID(card.index), !covers.ready(id) else { continue }
+                guard card.index < items.count, let id = itemID(card.index),
+                      !covers.ready(id, width: Self.col * zoomBucket(c.k)) else { continue }
                 var g = ctx
                 if let m = matches, !m.contains(items[card.index].slug) { g.opacity = 0.12 }
                 let r = c.toScreen(card.rect)
@@ -1145,38 +1148,68 @@ final class TimeGridThumbs {
 @MainActor @Observable
 final class TimeGridCovers {
     private(set) var version = 0
-    /// Item → cover cache base key ("<id>-<bytes>"); nil value = no cover to show.
-    @ObservationIgnored private var base: [UUID: String?] = [:]
-    @ObservationIgnored private var pending: [UUID] = []
+    /// What was prepared for an item: its cover cache base key ("<id>-<bytes>", nil =
+    /// no cover to show), the card width it was decoded for, and the long side in pixels.
+    private struct Entry { let key: String?; let width: CGFloat; let px: Int }
+    @ObservationIgnored private var base: [UUID: Entry] = [:]
+    @ObservationIgnored private var pending: [(UUID, Item)] = []
     @ObservationIgnored private var inFlight: Set<UUID> = []
     @ObservationIgnored private var busy = false
     @ObservationIgnored private var bumpPending = false
     static let batch = 24
 
-    func ready(_ id: UUID) -> Bool {
-        guard let b = base[id] else { return false }
-        guard let key = b else { return true }
-        return CoverImageCache.anyDecodedImage(forCover: key) != nil
+    /// True when the card can draw at `width` without its view loading the cover file:
+    /// a bitmap at least as big as the card needs is in memory (or there is no cover).
+    func ready(_ id: UUID, width: CGFloat) -> Bool {
+        guard let e = base[id] else { return false }
+        guard let key = e.key else { return true }
+        guard e.width >= width else { return false }
+        return (CoverImageCache.largestPixels(forCover: key) ?? 0) >= e.px
     }
 
-    func needs(_ id: UUID) -> Bool { !ready(id) && !inFlight.contains(id) }
+    func needs(_ id: UUID, width: CGFloat) -> Bool { !ready(id, width: width) && !inFlight.contains(id) }
 
-    func load(_ ids: [UUID], columnWidth: CGFloat, scale: CGFloat, container: ModelContainer) {
-        pending = ids.filter { needs($0) }
+    func load(_ want: [(UUID, Item)], columnWidth: CGFloat, scale: CGFloat, container: ModelContainer) {
+        pending = want.filter { needs($0.0, width: columnWidth) }
         pump(columnWidth: columnWidth, scale: scale, container: container)
     }
 
     private func pump(columnWidth: CGFloat, scale: CGFloat, container: ModelContainer) {
         guard !busy, !pending.isEmpty else { return }
-        let ids = Array(pending.prefix(Self.batch))
-        pending.removeFirst(ids.count)
+        let batch = Array(pending.prefix(Self.batch))
+        pending.removeFirst(batch.count)
+        let ids = batch.map(\.0)
+        let items = Dictionary(batch, uniquingKeysWith: { a, _ in a })
         busy = true
         inFlight.formUnion(ids)
         Task { @MainActor in
             let got = await Self.prepare(ids, columnWidth: columnWidth, scale: scale, container: container)
+            // Check each pick against the card's own pick on the main context, so the
+            // card's key and size match and it never reads the cover file itself.
+            // (Unordered relationships can list images in another order on another context.)
+            var redo: [Redo] = []
             for g in got {
                 for (pid, n) in g.bytes { ItemImage.noteRenderableBytes(n, for: pid) }
-                base[g.id] = .some(g.base)
+                for pid in g.unreadable { ItemImage.noteNotRenderable(pid) }
+                guard let item = items[g.id] else { continue }
+                guard let cover = item.coverImage, let n = cover.renderableByteCount else {
+                    base[g.id] = Entry(key: nil, width: columnWidth, px: 0)
+                    continue
+                }
+                let key = "\(g.id.uuidString)-\(n)"
+                let px = CoverImageCache.decodePixels(columnWidth: columnWidth, scale: scale,
+                                                      aspect: Self.aspect(cover.width, cover.height))
+                if key == g.base, px <= g.px {
+                    base[g.id] = Entry(key: key, width: columnWidth, px: g.px)
+                } else {
+                    redo.append(Redo(id: g.id, image: cover.persistentModelID, key: key, px: px))
+                }
+            }
+            if !redo.isEmpty {
+                let done = await Self.decode(redo, container: container)
+                for r in redo where done.contains(r.id) {
+                    base[r.id] = Entry(key: r.key, width: columnWidth, px: r.px)
+                }
             }
             inFlight.subtract(ids)
             busy = false
@@ -1195,10 +1228,24 @@ final class TimeGridCovers {
         }
     }
 
+    nonisolated static func aspect(_ w: Int?, _ h: Int?) -> CGFloat {
+        if let w, let h, w > 0, h > 0 { return CGFloat(w) / CGFloat(h) }
+        return 1200.0 / 630.0
+    }
+
     struct Prepared: Sendable {
         let id: UUID
         let base: String?
+        let px: Int
         let bytes: [(PersistentIdentifier, Int)]
+        let unreadable: [PersistentIdentifier]
+    }
+
+    struct Redo: Sendable {
+        let id: UUID
+        let image: PersistentIdentifier
+        let key: String
+        let px: Int
     }
 
     nonisolated static func prepare(_ ids: [UUID], columnWidth: CGFloat, scale: CGFloat,
@@ -1211,12 +1258,16 @@ final class TimeGridCovers {
             var out: [Prepared] = []
             for item in found {
                 var bytes: [(PersistentIdentifier, Int)] = []
+                var unreadable: [PersistentIdentifier] = []
                 var pick: (data: Data, w: Int?, h: Int?)?
                 var pickPrimary = false
                 for image in item.images ?? [] {
                     autoreleasepool {
-                        guard let data = image.data, !data.isEmpty,
-                              image.sourceURL != nil || CoverImageDecoder.canDecode(data) else { return }
+                        guard let data = image.data, !data.isEmpty else { return }
+                        guard image.sourceURL != nil || CoverImageDecoder.canDecode(data) else {
+                            unreadable.append(image.persistentModelID)
+                            return
+                        }
                         bytes.append((image.persistentModelID, data.count))
                         // Same pick as `Item.coverImage`: a primary with bytes, else any.
                         if pick == nil || (image.isPrimary && !pickPrimary) {
@@ -1225,17 +1276,34 @@ final class TimeGridCovers {
                         }
                     }
                 }
-                guard let pick else { out.append(Prepared(id: item.id, base: nil, bytes: bytes)); continue }
+                guard let pick else {
+                    out.append(Prepared(id: item.id, base: nil, px: 0, bytes: bytes, unreadable: unreadable))
+                    continue
+                }
                 let key = "\(item.id.uuidString)-\(pick.data.count)"
-                let aspect: CGFloat = {
-                    if let w = pick.w, let h = pick.h, w > 0, h > 0 { return CGFloat(w) / CGFloat(h) }
-                    return 1200.0 / 630.0
-                }()
-                let px = CoverImageCache.decodePixels(columnWidth: columnWidth, scale: scale, aspect: aspect)
+                let px = CoverImageCache.decodePixels(columnWidth: columnWidth, scale: scale,
+                                                      aspect: Self.aspect(pick.w, pick.h))
                 _ = await CoverImageCache.decode(pick.data, key: "\(key)-\(px)", maxPixels: px, cover: key)
-                out.append(Prepared(id: item.id, base: key, bytes: bytes))
+                out.append(Prepared(id: item.id, base: key, px: px, bytes: bytes, unreadable: unreadable))
             }
             return out
+        }.value
+    }
+
+    /// Decodes the exact image the card picked, read by id on a throwaway context.
+    nonisolated static func decode(_ list: [Redo], container: ModelContainer) async -> Set<UUID> {
+        await Task.detached(priority: .userInitiated) { () -> Set<UUID> in
+            let ctx = ModelContext(container)
+            ctx.autosaveEnabled = false
+            var done: Set<UUID> = []
+            for r in list {
+                guard let image = ctx.model(for: r.image) as? ItemImage,
+                      let data = image.data, !data.isEmpty else { continue }
+                if await CoverImageCache.decode(data, key: "\(r.key)-\(r.px)", maxPixels: r.px, cover: r.key) != nil {
+                    done.insert(r.id)
+                }
+            }
+            return done
         }.value
     }
 }

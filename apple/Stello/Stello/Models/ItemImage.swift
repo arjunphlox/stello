@@ -59,6 +59,7 @@ extension ItemImage {
     var renderableByteCount: Int? {
         let id = persistentModelID
         if let known = Self.renderableBytes[id] { return known }
+        if Self.notRenderable.contains(id) { return nil }
         guard let data, !data.isEmpty else { return nil }
         // Import thumbnails were decoded when written.
         guard sourceURL != nil || CoverImageDecoder.canDecode(data) else { return nil }
@@ -67,9 +68,19 @@ extension ItemImage {
     }
 
     /// Forget the remembered answer after this image's bytes change in place.
-    func forgetRenderableBytes() { Self.renderableBytes[persistentModelID] = nil }
+    func forgetRenderableBytes() {
+        Self.renderableBytes[persistentModelID] = nil
+        Self.notRenderable.remove(persistentModelID)
+    }
 
     private static var renderableBytes: [PersistentIdentifier: Int] = [:]
+    /// Images a background reader found with bytes that can't be drawn, so the main
+    /// thread never loads those files just to learn the same.
+    private static var notRenderable: Set<PersistentIdentifier> = []
+
+    static func noteNotRenderable(_ id: PersistentIdentifier) {
+        if renderableBytes[id] == nil { notRenderable.insert(id) }
+    }
 
     /// A background reader that already loaded the bytes (the calendar's cover
     /// prefetch) records the answer, so the card never reads the file on the main thread.
@@ -179,6 +190,11 @@ enum CoverImageCache {
 
     nonisolated static func anyDecodedImage(forCover base: String) -> CGImage? {
         largest.object(forKey: base as NSString)?.image
+    }
+
+    /// Long side the largest bitmap in memory for this cover was decoded for, if any.
+    nonisolated static func largestPixels(forCover base: String) -> Int? {
+        largest.object(forKey: base as NSString)?.maxPixels
     }
 
     /// Long side in pixels for a cover shown `columnWidth` points wide: enough to fill
