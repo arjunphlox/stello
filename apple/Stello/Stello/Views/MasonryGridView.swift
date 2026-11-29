@@ -418,7 +418,7 @@ struct MasonryGridView: View {
         GeometryReader { viewport in
             let safeTop = embedInPanelLayout ? 0 : Self.compactSafeTop(viewport)
             let bar = StelloLayout.controlBarHeight(compactPhone: isCompactPhone)
-            let bottom = Self.calendarBarEdge ?? StelloLayout.bottomEdgeGap(proxySafeBottom: viewport.safeAreaInsets.bottom)
+            let bottom = Self.calendarBarEdge != nil ? Self.calendarBarBottom : StelloLayout.bottomEdgeGap(proxySafeBottom: viewport.safeAreaInsets.bottom)
             TimeGridView(
                 items: allItems,
                 matches: cachedMatchSlugs,
@@ -426,7 +426,7 @@ struct MasonryGridView: View {
                 topInset: safeTop,
                 windowButtons: calendarWindowButtons(viewport.size),
                 gridColumns: min(9, MasonryLayout(forcedColumns: nil).resolvedColumnCount(for: autoColumnsWidth ?? viewport.size.width)),
-                // Mac: the frame keeps its 24 margin above the bar too (even all round).
+                // Mac: the frame keeps its 32 margin above the bar too (even all round).
                 bottomReserve: bar + bottom + Self.calendarBarGap,
                 onOpen: { item in
                     if let onCardTap { onCardTap(item) } else { screenshotDetailItem = item }
@@ -443,12 +443,20 @@ struct MasonryGridView: View {
         .onAppear { LaunchClock.gridAppeared(loaded: allItems.count) }
     }
 
-    /// Mac: the bar keeps the frame's 24 margin left, right and bottom.
+    /// Mac: the bar keeps the frame's 32 margin on the left and right.
     private static var calendarBarEdge: CGFloat? {
         #if os(macOS)
         StelloLayout.calendarFrameInset
         #else
         nil
+        #endif
+    }
+
+    private static var calendarBarBottom: CGFloat {
+        #if os(macOS)
+        StelloLayout.calendarBarBottom
+        #else
+        0
         #endif
     }
 
@@ -581,7 +589,11 @@ struct MasonryGridView: View {
     private func bottomControlOverlay(safeBottom: CGFloat, edge: CGFloat? = nil) -> some View {
         let screenshotHoverFilters = ProcessInfo.processInfo.arguments.contains("-screenshotHeaderHover")
         // One gap per edge: max(gutter, safe area), never summed (web --gap-bottom).
-        let bottomPadding = edge ?? StelloLayout.bottomEdgeGap(proxySafeBottom: safeBottom)
+        #if os(macOS)
+        let bottomPadding = edge != nil ? StelloLayout.calendarBarBottom : StelloLayout.bottomEdgeGap(proxySafeBottom: safeBottom)
+        #else
+        let bottomPadding = StelloLayout.bottomEdgeGap(proxySafeBottom: safeBottom)
+        #endif
 
         return Group {
             if selection.isActive {

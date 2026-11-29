@@ -79,7 +79,7 @@ struct TimeGridView: View {
     static let col = TimeGridLayout.column
     static let inset: CGFloat = 16
     static let radius: CGFloat = 14
-    /// Mac: the frame sits 24 in on the sides and bottom, 32 at the top (top line through the window buttons'
+    /// Mac: the frame sits 24 in on the sides, the top and above the bar (top line through the window buttons'
     /// centre, where macOS puts them in a short title bar) with a 12 smooth corner,
     /// and its top-left corner opens around the buttons and the pill. Elsewhere the
     /// prototype's 16 / 14 with the corner drawn.
