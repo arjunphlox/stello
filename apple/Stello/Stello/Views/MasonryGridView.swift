@@ -433,6 +433,9 @@ struct MasonryGridView: View {
             .frame(width: viewport.size.width, height: viewport.size.height)
             .overlay(alignment: .bottom) {
                 bottomControlOverlay(safeBottom: viewport.safeAreaInsets.bottom)
+                    // With no panel open the calendar spans the whole window (ContentView),
+                    // so the bar needs its own trailing window inset.
+                    .padding(.trailing, embedInPanelLayout && panelContent == .none ? StelloLayout.windowInset : 0)
             }
         }
         .onAppear { LaunchClock.gridAppeared(loaded: allItems.count) }
