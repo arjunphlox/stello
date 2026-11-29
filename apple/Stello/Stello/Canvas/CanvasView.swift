@@ -658,7 +658,7 @@ struct CanvasView: View {
 
     private var emptyState: some View {
         VStack(spacing: 8) {
-            Text("Your canvas is empty")
+            Text("This canvas is empty")
                 .font(.karst(.title3, weight: .medium))
                 .foregroundStyle(theme.textPrimary)
             Text(emptyHint)
@@ -666,20 +666,30 @@ struct CanvasView: View {
                 .foregroundStyle(theme.textSecondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 320)
-            if store.viewMode == .canvas && !isPhone {
-                Button("Show the grid beside it") { store.viewMode = .split }
+            if store.viewMode == .canvas {
+                Button("Add this week's saves") { addThisWeek() }
                     .buttonStyle(.bordered)
                     .padding(.top, 4)
             }
         }
         .padding(24)
-        .allowsHitTesting(store.viewMode == .canvas && !isPhone)
+        .allowsHitTesting(store.viewMode == .canvas)
     }
 
     private var emptyHint: String {
-        isPhone
-            ? "In the grid, press and hold an item and choose Add to Canvas."
-            : "Drag items here from the grid. Drop one next to another to line them up."
+        "Add saves with Add to Canvas in the calendar, or start from this week. Drop one next to another to line them up."
+    }
+
+    /// Constellation starts from this week: the last 7 days of saves, newest first
+    /// (web `addWeek`). Only from the empty state's button, never on its own.
+    private func addThisWeek() {
+        let since = Date.now.addingTimeInterval(-7 * 86_400)
+        var d = FetchDescriptor<Item>(predicate: #Predicate { $0.addedAt >= since },
+                                      sortBy: [SortDescriptor(\.addedAt, order: .reverse)])
+        d.fetchLimit = 60
+        let items = (try? context.fetch(d)) ?? []
+        guard !items.isEmpty else { return }
+        BulkActions.addToCanvas(items)
     }
 
     private var isPhone: Bool {

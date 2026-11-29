@@ -751,9 +751,9 @@
         <div class="lc-hint" hidden></div>
         <div class="lc-empty-state" hidden>
           <div class="lc-empty-icon">${App.icon('graph')}</div>
-          <p class="lc-empty-title">Your canvas is empty</p>
-          <p class="lc-empty-sub">Drag items here from the grid (on touch, press and hold a card first). Drop one next to another to group them.</p>
-          <button type="button" data-split>Open split view</button>
+          <p class="lc-empty-title">This canvas is empty</p>
+          <p class="lc-empty-sub">Add saves with Add to canvas in the calendar, or start from this week. Drop one next to another to group them.</p>
+          <button type="button" data-split>Add this week's saves</button>
         </div>
       </div>
       <div class="lc-controls">
@@ -781,7 +781,7 @@
     els.controls = root.querySelector('.lc-controls');
     els.create = root.querySelector('.lc-create');
     els.empty = root.querySelector('.lc-empty-state');
-    els.empty.querySelector('[data-split]').addEventListener('click', () => setMode('split'));
+    els.empty.querySelector('[data-split]').addEventListener('click', () => addWeek(false));
     els.ctx = els.ink.getContext('2d');
 
     // Grid / canvas switch, right of the account button (bar order: account,
@@ -791,7 +791,7 @@
     sw.className = 'view-switch';
     sw.setAttribute('role', 'group');
     sw.setAttribute('aria-label', 'View');
-    sw.innerHTML = `<button type="button" data-view="grid" aria-label="Grid view" title="Grid">${App.icon('squares-four')}</button><button type="button" data-view="split" aria-label="Split view: grid and canvas" title="Split">${IC.split}</button><button type="button" data-view="canvas" aria-label="Canvas view" title="Canvas">${App.icon('graph')}</button>`;
+    sw.innerHTML = `<button type="button" data-view="grid" aria-label="Calendar" title="Calendar">${App.icon('calendar-blank')}</button><button type="button" data-view="canvas" aria-label="Constellation" title="Constellation">${App.icon('graph')}</button>`;
     acct.after(sw);
     els.switch = sw;
     // Zoom, shown in canvas view only.
@@ -1405,12 +1405,12 @@
   // ---------- Mode: grid | split | canvas ----------
   // Split puts the grid on the left half and the canvas on the right; you drag
   // items from the grid onto the canvas. Canvas alone fills the column.
-  const MODES = ['grid', 'split', 'canvas'];
+  const MODES = ['grid', 'canvas'];
   let gridScroll = 0;
   const mainEl = () => document.querySelector('.main-content');
   function setMode(m, opts) {
-    let next = MODES.includes(m) ? m : 'grid';
-    if (next === 'split' && isPhone()) next = 'canvas';
+    // Split view is gone (calendar integration, chunk 4): an old saved 'split' opens Constellation.
+    let next = m === 'split' ? 'canvas' : MODES.includes(m) ? m : 'grid';
     const prev = mode;
     const mc = mainEl();
     if (prev === 'grid' && mc) gridScroll = mc.scrollTop;
@@ -1441,8 +1441,10 @@
       if (mc && prev === 'canvas') mc.scrollTop = gridScroll;
       return;
     }
-    if (mc && mode === 'split' && prev === 'canvas') mc.scrollTop = gridScroll;
     readTheme();
+    // Animated switch from the calendar.
+    if (prev === 'grid' && !(opts && opts.carry) && !matchMedia('(prefers-reduced-motion: reduce)').matches && els.root.animate)
+      els.root.animate([{ opacity: 0, transform: 'scale(1.04)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
     layout();
     rendered.forEach(el => el.remove()); rendered.clear();
     // Keep the camera where you left it; fit only the first time there is something to show.
@@ -1459,10 +1461,7 @@
     if (!els.empty) return;
     const empty = !doc.cards.some(c => App.item(c.slug));
     els.empty.hidden = !empty || mode === 'grid';
-    els.empty.querySelector('[data-split]').hidden = mode !== 'canvas' || isPhone();
-    els.empty.querySelector('.lc-empty-sub').textContent = isPhone()
-      ? 'In the grid, press and hold an item, then drag it here. Drop one next to another to group them.'
-      : 'Drag items here from the grid (on touch, press and hold a card first). Drop one next to another to group them.';
+    els.empty.querySelector('[data-split]').hidden = mode !== 'canvas' || !weekSlugs().length;
   }
 
   // ---------- Bringing items in: drag from the grid ----------
@@ -1904,7 +1903,7 @@
   }
   // "Add to canvas" from the card menu: next to the item most like it.
   function addAuto(slug) {
-    if (cardRec(slug)) { if (mode === 'grid') setMode(isPhone() ? 'canvas' : 'split'); requestAnimationFrame(() => { focusOn(slug); sel = slug; schedule(true); }); return; }
+    if (cardRec(slug)) { if (mode === 'grid') setMode('canvas'); requestAnimationFrame(() => { focusOn(slug); sel = slug; schedule(true); }); return; }
     if (mode === 'grid') { layout(); }
     const it = App.item(slug); if (!it) return;
     let best = null;
@@ -1914,11 +1913,23 @@
     else if (nodes.size) at = { x: worldBox.x + worldBox.w + W / 2 + 80, y: worldBox.y + TITLE_H + 120 };
     else at = { x: W / 2, y: 160 };
     addToCanvas([slug], at);
-    if (mode === 'grid') actionToast(`Added to ${doc.name || 'canvas'}`, [{ label: 'Undo', run: () => { undo(); markGrid(); } }, { label: 'Open canvas', run: () => { setMode(isPhone() ? 'canvas' : 'split'); requestAnimationFrame(() => { focusOn(slug); }); } }]);
+    if (mode === 'grid') actionToast(`Added to ${doc.name || 'canvas'}`, [{ label: 'Undo', run: () => { undo(); markGrid(); } }, { label: 'Open canvas', run: () => { setMode('canvas'); requestAnimationFrame(() => { focusOn(slug); }); } }]);
   }
 
   // Several items at once (grid selection → Add to Canvas): a small block of
   // up to four columns, right of what's already there. One undo step.
+  // Constellation starts from this week: the saves of the last 7 days, newest first.
+  function weekSlugs() {
+    const since = Date.now() - 7 * 864e5;
+    return App.items().filter(it => it.added_at && +new Date(it.added_at) >= since)
+      .sort((a, b) => +new Date(b.added_at) - +new Date(a.added_at)).slice(0, 60).map(it => it.slug);
+  }
+  function addWeek(auto) {
+    const slugs = weekSlugs().filter(s => !cardRec(s));
+    if (!slugs.length) { if (!auto) App.toast('No saves this week'); return; }
+    addMany(slugs);
+    requestAnimationFrame(() => fit(true));
+  }
   function addMany(list) {
     const slugs = (list || []).filter(s => App.item(s) && !cardRec(s));
     if (!slugs.length) { App.toast('Already on the canvas'); return 0; }
@@ -1947,7 +1958,7 @@
     const where = doc.name || 'canvas';
     actionToast(`Added ${slugs.length === 1 ? '1 item' : slugs.length + ' items'} to ${where}`, [
       { label: 'Undo', run: () => { undo(); markGrid(); } },
-      ...(mode !== 'grid' ? [] : [{ label: 'Open canvas', run: () => { setMode(isPhone() ? 'canvas' : 'split'); requestAnimationFrame(() => focusOn(slugs[0])); } }]),
+      ...(mode !== 'grid' ? [] : [{ label: 'Open canvas', run: () => { setMode('canvas'); requestAnimationFrame(() => focusOn(slugs[0])); } }]),
     ]);
     return slugs.length;
   }

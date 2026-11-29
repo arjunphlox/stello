@@ -186,6 +186,16 @@ async function main() {
   await page.click('#import-btn').catch(() => {}); await page.waitForTimeout(700); await shot('11-add');
   const pop = await page.evaluate(() => { const p = document.querySelector('.panel-tool'); return p && { tool: p.dataset.tool, r: p.getBoundingClientRect().toJSON() }; });
   full.search = { sugg, chips, pop };
+  // Constellation: the switch, an empty canvas's "this week" start, and back.
+  await page.mouse.click(vw / 2, vh / 3); await page.waitForTimeout(400);
+  const sw = await page.evaluate(() => [...document.querySelectorAll('.view-switch [data-view]')].map(b => b.dataset.view + ':' + b.title));
+  await page.click('.view-switch [data-view="canvas"]').catch(() => {}); await page.waitForTimeout(900); await shot('12-constellation');
+  const week = await page.evaluate(() => { const b = document.querySelector('.lc-empty-state [data-split]'); if (!b || b.hidden || b.offsetParent === null) return 'no button'; b.click(); return 'clicked'; });
+  await page.waitForTimeout(1200); await shot('12b-this-week');
+  const onCanvas = await page.evaluate(() => document.querySelectorAll('.lc-cards > *').length);
+  await page.click('.view-switch [data-view="grid"]').catch(() => {}); await page.waitForTimeout(900); await shot('13-back-to-calendar');
+  const back = await page.evaluate(() => document.documentElement.classList.contains('view-calendar'));
+  full.constellation = { sw, week, onCanvas, back };
   console.log(JSON.stringify({ N, full, panelOpened: panel, launch, pan, zoom, errors: errors.slice(0, 5) }, null, 2));
   await browser.close();
 }

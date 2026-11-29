@@ -1013,7 +1013,11 @@
       const restored = App.openSlug && App.openSlug();
       if (!openFromURL(true) && restored) { const i = L.bySlug.get(restored); if (i != null) fillItem(i, true); }
       addEventListener('popstate', () => { if (active) openFromURL(false); });
-    } else relayout(false);
+    } else {
+      relayout(false);
+      // Animated switch back from Constellation.
+      if (!RM && root.animate) root.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
     requestAnimationFrame(gapNow);
   }
   function wantActive() { return !html.classList.contains('view-canvas') && !html.classList.contains('view-split'); }
