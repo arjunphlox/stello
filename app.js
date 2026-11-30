@@ -1021,6 +1021,12 @@
   }
   // Older pages streamed in after first paint.
   function appendOlderWeeks() { renderGrid(); }
+  // "/" puts the cursor in search (kept from the old grid's key handler).
+  document.addEventListener('keydown', (e) => {
+    if (e.target && e.target.matches && e.target.matches('input, textarea, [contenteditable]')) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === '/') { const s = document.getElementById('search-input'); if (s) { e.preventDefault(); s.focus(); } }
+  });
   function getPanelExtra() { return 0; }
 
   function weekLabelFor(key) {
