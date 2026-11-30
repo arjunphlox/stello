@@ -54,6 +54,7 @@
   let Lcal = null;              // the year's calendar layout (kept while Constellation shows)
   let VIEW = 'cal';             // 'cal' | 'con'
   let CON = null;               // the canvas Constellation shows: { id, name, pos: Map slug → [x, y], groups, edited, off }
+  let GHOSTS = new Map();       // Constellation while searching: matches not on the canvas, slug → [x, y]
   const cam = { x: 0, y: 0, s: 1 };
   let zoomed = null;            // what fills the frame: { i: -1 } = Stello, { i, slug, cx, yTop, yMax } = a save (full view)
   let matchSet = null;          // slugs that pass search + filters, null = everything
@@ -226,8 +227,8 @@
     root.id = 'tg';
     root.innerHTML = `
       <div id="tg-stage" aria-label="Your saves as a calendar: one column per day, weeks in rows" tabindex="-1"><div id="tg-world"><div class="tg-hdr" data-hdr="1" role="button" tabindex="0" aria-label="Stello"></div></div></div>
-      <canvas id="tg-ink" aria-hidden="true"></canvas>
-      <div id="tg-ov"><div class="tg-oh">Stello<sup></sup></div><div class="tg-otg">${TAGS[0]}</div><div class="tg-ot"></div><div class="tg-groups"></div><div class="tg-pills"></div></div>
+      <canvas id="tg-ink" aria-hidden="true"></canvas><canvas id="tg-lines" aria-hidden="true"></canvas>
+      <div id="tg-ov"><div class="tg-oh">Stello<sup></sup></div><div class="tg-otg">${TAGS[0]}</div><div class="tg-ot"></div><div class="tg-groups"></div><div class="tg-pills"></div><div class="tg-cgs"></div></div>
       <svg id="tg-frame" aria-hidden="true"><path id="tg-fp"/></svg>
       <div id="tg-top"><button id="tg-back" class="tg-tb" type="button" aria-label="Back to all saves" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="tg-label" type="button" aria-haspopup="menu" aria-expanded="false" title="Go to a time"><span class="ph"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="tg-prev" class="tg-tb" type="button" aria-label="Older save" title="Older (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><button id="tg-next" class="tg-tb" type="button" aria-label="Newer save" title="Newer (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div>
       <div id="tg-edges" aria-hidden="true">${['l', 'r', 't', 'b'].map(k => `<div class="tg-em ${k}" data-k="${k}"><b></b><i></i><span></span></div>`).join('')}<div class="tg-em now"><b></b><i></i><span>Recent · back to Stello</span></div></div>
@@ -276,7 +277,7 @@
   const glyph = it => (A().glyphTileHTML ? A().glyphTileHTML(it) : `<span class="nm">${esc(it.title || it.domain || '')}</span>`);
   function cardEl(c, i) {
     const el = document.createElement('div');
-    el.className = 'tg-card'; el.dataset.i = i; el.tabIndex = -1;
+    el.className = 'tg-card' + (c.ghost ? ' ghost' : ''); el.dataset.i = i; el.tabIndex = -1;
     el.style.cssText = `left:${c.x}px;top:${c.y}px;width:${c.w}px;height:${c.h}px`;
     if (zoomed && zoomed.i === i) { el.classList.add('zoomed'); el.style.height = trueH(c) + 'px'; }
     el.setAttribute('aria-label', c.it.title || c.it.domain || 'Save');
@@ -410,6 +411,7 @@
       ot.style.transform = `translate(${x0 + 12}px,${y0 + 12}px)`; ot.classList.toggle('on', w >= 96);
     } else ot.classList.remove('on');
     drawNow();
+    drawCon();
   }
   function frameBox() { return { l: INSET, t: TOP, r: VW - INSET, b: VH - botGap() }; }
   function drawGroups() {
@@ -676,7 +678,7 @@
     const it = L.cards[zoomed.i].it, a = document.getElementById('tg-aopen');
     if (!a) return;
     a.href = it.source_url || '#'; a.style.display = it.source_url ? '' : 'none';
-    const onC = !!(window.StelloCanvas && window.StelloCanvas.has && window.StelloCanvas.has(it.slug));
+    const onC = VIEW === 'con' ? CON.pos.has(it.slug) : !!(window.StelloCanvas && window.StelloCanvas.has && window.StelloCanvas.has(it.slug));
     const ac = document.getElementById('tg-acan'); ac.querySelector('span').textContent = onC ? 'On canvas' : 'Add to canvas'; ac.setAttribute('aria-pressed', onC);
     document.getElementById('tg-adet').setAttribute('aria-pressed', !!(App.openSlug && App.openSlug() === it.slug));
     document.getElementById('tg-ashare').style.display = it.source_url ? '' : 'none';
@@ -689,10 +691,12 @@
     if (j == null) { App.toast && App.toast(d > 0 ? 'This is the newest save' : 'This is the oldest save this year'); return; }
     fillItem(j);
   }
-  function openItemMenu() {   // same-day saves
+  function openItemMenu() {   // same-day saves (Constellation: the saves nearest it on the canvas)
     const c = L.cards[zoomed.i], k = dayKey(c.d), tm = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-    const list = itemOrder().filter(j => dayKey(L.cards[j].d) === k);
-    menu.innerHTML = '<div class="yr">Saved the same day</div>' + list.map(j => `<button type="button" role="menuitem" data-z="${j}"${j === zoomed.i ? ' aria-current="true"' : ''}>${esc(shortTitle(L.cards[j].it.title || L.cards[j].it.domain || 'Save'))}<span>${j === zoomed.i ? 'open' : tm(L.cards[j].d)}</span></button>`).join('');
+    const con = VIEW === 'con';
+    const list = con ? [zoomed.i, ...L.cards.map((o, j) => j).filter(j => j !== zoomed.i && !L.cards[j].ghost).sort((a, b) => Math.hypot(L.cards[a].x - c.x, L.cards[a].y - c.y) - Math.hypot(L.cards[b].x - c.x, L.cards[b].y - c.y)).slice(0, 10)]
+      : itemOrder().filter(j => dayKey(L.cards[j].d) === k);
+    menu.innerHTML = `<div class="yr">${con ? 'Near it on this canvas' : 'Saved the same day'}</div>` + list.map(j => `<button type="button" role="menuitem" data-z="${j}"${j === zoomed.i ? ' aria-current="true"' : ''}>${esc(shortTitle(L.cards[j].it.title || L.cards[j].it.domain || 'Save'))}<span>${j === zoomed.i ? 'open' : con ? esc(L.cards[j].it.domain || '') : tm(L.cards[j].d)}</span></button>`).join('');
     menu.classList.add('open'); label.setAttribute('aria-expanded', 'true');
     const b = menu.querySelector('[aria-current]') || menu.querySelector('button'); if (b) b.focus({ preventScroll: true });
   }
@@ -703,7 +707,7 @@
     const cur = () => zoomed && zoomed.i >= 0 ? L.cards[zoomed.i].it : null;
     const on = (id, f) => { const el = document.getElementById(id); if (el) el.addEventListener('click', f); };
     on('tg-adet', () => { const it = cur(); if (!it) return; if (App.openSlug() === it.slug) App.closeItem(); else App.openItem(it.slug); setTimeout(syncActs, 0); });
-    on('tg-acan', () => { const it = cur(); if (!it || !window.StelloCanvas) return; if (!window.StelloCanvas.has(it.slug)) { window.StelloCanvas.addAuto(it.slug); App.toast && App.toast('Added to the canvas'); } setTimeout(syncActs, 0); });
+    on('tg-acan', () => { const it = cur(); if (!it) return; if (VIEW === 'con') { toggleOnCon(it); setTimeout(syncActs, 0); return; } if (!window.StelloCanvas) return; if (!window.StelloCanvas.has(it.slug)) { window.StelloCanvas.addAuto(it.slug); App.toast && App.toast('Added to the canvas'); } setTimeout(syncActs, 0); });
     on('tg-ashare', async () => {
       const it = cur(); if (!it || !it.source_url) return;
       try { if (navigator.share) { await navigator.share({ title: it.title || '', url: it.source_url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -848,6 +852,7 @@
     bindSearch();
     label.addEventListener('click', e => { e.stopPropagation(); if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.i >= 0) openItemMenu(); else if (VIEW === 'con') openConMenu(); else openMenu(); });
     bindActs();
+    bindConGroups();
     root.querySelector('#tg-list').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) fillItem(+b.dataset.i); });
     menu.addEventListener('click', onMenu);
     document.addEventListener('pointerdown', e => { if (!e.target.closest('#tg-menu, #tg-label')) closeMenu(); });
@@ -1024,6 +1029,8 @@
     const sig = itemsSig();
     updateMatch();
     if (pendingURL && !(zoomed && zoomed.i >= 0)) { lastSig = ''; }
+    if (VIEW === 'con' && sig !== lastSig) noteNewSave();
+    if (VIEW === 'con' && sig === lastSig && keepCam && !(zoomed && zoomed.i >= 0)) { clearCards(); L = conLayout(); render(); drawOverlay(); return; }   // search: ghosts come and go
     if (sig === lastSig && keepCam) { rendered.forEach((r, i) => r.el.classList.toggle('miss', !!matchSet && !matchSet.has(L.cards[i].it.slug))); render(); shown = ''; scheduleLabel(); return; }
     lastSig = sig;
     // a filled save stays filled when more saves stream in (or a new one lands)
@@ -1084,6 +1091,18 @@
     CON.pos.forEach(([x, y], slug) => { const it = App.item(slug); if (it) cards.push({ it, d: new Date(it.added_at), x, y, w: COL, h: hOf(it) }); });
     let minX = -HW / 2, maxX = HW / 2, minY = -HH / 2, maxY = HH / 2;
     cards.forEach(c => { minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x + c.w); minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y + c.h); });
+    // Searching: matching saves that aren't on the canvas show faintly around it; drag one in to keep it.
+    if (matchSet) {
+      const list = []; for (const slug of matchSet) { if (!CON.pos.has(slug)) { const it = App.item(slug); if (it) list.push(it); if (list.length >= 24) break; } }
+      const keep = new Map(), add = [];
+      list.forEach(it => { const p = GHOSTS.get(it.slug); if (p) keep.set(it.slug, p); else add.push(it); });
+      const avoid = [hdrBox(), ...cards.map(c => ({ x: c.x, y: c.y, w: c.w, h: c.h })), ...[...keep].map(([slug, p]) => ({ x: p[0], y: p[1], w: COL, h: hOf(App.item(slug)) }))];
+      const r0 = Math.max(Math.abs(minY), Math.abs(maxY)) + 160;
+      loosePlace(add, avoid, 7, r0).forEach((p, slug) => keep.set(slug, p));
+      GHOSTS = keep;
+      keep.forEach(([x, y], slug) => { const it = App.item(slug); cards.push({ it, d: new Date(it.added_at), x, y, w: COL, h: hOf(it), ghost: true }); });
+    } else GHOSTS = new Map();
+    cards.forEach(c => { minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x + c.w); minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y + c.h); });
     const hdr = world.querySelector('.tg-hdr');
     hdr.style.cssText = `left:${-HW / 2}px;top:${-HH / 2}px;width:${HW}px;height:${HH}px`;
     return { HW, HH, stello: true, cards, empties: [], groups: [], hash: spatial(cards), ehash: new Map(), bySlug: new Map(cards.map((c, i) => [c.it.slug, i])),
@@ -1120,6 +1139,7 @@
     if (v === VIEW || !L) return;
     if (zoomed && zoomed.i >= 0) leaveItem(); else if (zoomed) unfill();
     closeMenu(); hovered = null;
+    if (v === 'con') newestSeen = App.items()[0] && App.items()[0].slug;
     morphTo(() => {
       VIEW = v; root.classList.toggle('con', v === 'con');
       if (v === 'con') { if (!CON || !CON.edited || (store() && CON.id !== store().id())) CON = loadCon(); L = conLayout(); }
@@ -1147,15 +1167,245 @@
     const c = L.cards[d.card.i], r = rendered.get(d.card.i);
     c.x = Math.round(d.card.x0 + (e.clientX - d.sx) / cam.s); c.y = Math.round(d.card.y0 + (e.clientY - d.sy) / cam.s);
     if (r) { r.el.style.left = c.x + 'px'; r.el.style.top = c.y + 'px'; r.el.classList.add('lifted'); }
-    hovered = null; drawOverlay();
+    hovered = null; near = nearOf(c); suggest = suggestOf(c); focusC = c; drawOverlay();
   }
   function cardDrop(d) {
     const c = L.cards[d.card.i], r = rendered.get(d.card.i);
     if (r) r.el.classList.remove('lifted');
-    CON.pos.set(c.it.slug, [c.x, c.y]); CON.edited = true;
-    L.hash = spatial(L.cards);
-    if (CON.id && store()) { conSig = ''; store().setMany([toStore(c.it.slug)]); }
+    const slug = c.it.slug, sg = suggest;
+    near = []; suggest = null; focusC = null;
+    if (c.ghost) { c.ghost = false; GHOSTS.delete(slug); if (r) r.el.classList.remove('ghost'); }
+    CON.pos.set(slug, [c.x, c.y]); CON.edited = true;
+    // Dropped next to a save: they group. Dropped clear of its group: it leaves the group.
+    const cur = CON.groups.find(g => g.slugs.includes(slug));
+    if (sg) {
+      if (cur && cur !== sg.join) cur.slugs = cur.slugs.filter(x => x !== slug);
+      if (sg.join) { if (!sg.join.slugs.includes(slug)) sg.join.slugs.push(slug); }
+      else { const other = CON.groups.find(g => g.slugs.includes(sg.with)); if (other) other.slugs = other.slugs.filter(x => x !== sg.with); CON.groups.push({ id: Math.random().toString(36).slice(2, 9), name: sg.name, slugs: [sg.with, slug] }); }
+    } else if (cur) {
+      const b = groupBox({ slugs: cur.slugs.filter(x => x !== slug) }), cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+      if (!b || cx < b.x - 60 || cx > b.x + b.w + 60 || cy < b.y - 60 || cy > b.y + b.h + 60) cur.slugs = cur.slugs.filter(x => x !== slug);
+    }
+    CON.groups = CON.groups.filter(g => g.slugs.length >= 2);
+    L.hash = spatial(L.cards); renderConGroups();
+    if (CON.id && store()) { conSig = ''; store().setMany([toStore(slug)]); store().setGroups(CON.groups); }
     shown = ''; scheduleLabel(); drawOverlay();
+  }
+
+  // What saves share (Layer 1 rules, the prototype's kinds): colour, style, looks (colour + style), kind, place, idea.
+  const SIM = {
+    place: { color: '#e8590c', w: 3.0 }, colour: { color: '#3b5bdb', w: 1.4 }, looks: { color: null, dash: [6, 5], w: 1.6 },
+    kind: { color: '#7048e8', w: 0.8 }, idea: { color: '#2b8a3e', w: 1.5 }, style: { color: '#1098ad', w: 1.0 },
+  };
+  const SKIP = new Set(['website', 'design', 'web', 'page', 'site', 'home', 'app', 'online', 'free', 'new', 'best']);
+  const nice = t => (t.charAt(0).toUpperCase() + t.slice(1)).replace(/-/g, ' ');
+  const featCache = new Map();
+  function feats(it) {
+    let fs = featCache.get(it.slug); if (fs) return fs;
+    const tags = (it.tags || []).slice().sort((a, b) => (b.weight || 0) - (a.weight || 0));
+    const by = (cat, w) => tags.filter(t => t.category === cat && (t.weight || 0) >= w).map(t => String(t.tag).toLowerCase());
+    fs = [];
+    const cols = by('color', .3).slice(0, 2), sty = by('style', .5).slice(0, 3);
+    cols.forEach(t => fs.push({ f: 'c:' + t, type: 'colour', tag: t }));
+    sty.forEach(t => fs.push({ f: 's:' + t, type: 'style', tag: t }));
+    if (cols[0] && sty[0]) fs.push({ f: 'l:' + cols[0] + '|' + sty[0], type: 'looks', tag: cols[0] + ', ' + sty[0] });
+    const fm = by('format', .4)[0]; if (fm && fm !== 'website') fs.push({ f: 'k:' + fm, type: 'kind', tag: fm });
+    by('location', .3).slice(0, 1).forEach(t => fs.push({ f: 'p:' + t, type: 'place', tag: t }));
+    const dom = String(it.domain || '').split('.')[0];
+    by('subject', .6).filter(t => !SKIP.has(t) && t !== dom).slice(0, 4).forEach(t => fs.push({ f: 'i:' + t, type: 'idea', tag: t }));
+    featCache.set(it.slug, fs); return fs;
+  }
+  let INV = null, invN = 0;
+  function inv() { const all = App.items(); if (INV && invN === all.length) return INV; INV = new Map(); invN = all.length; all.forEach(it => feats(it).forEach(x => INV.set(x.f, (INV.get(x.f) || 0) + 1))); return INV; }
+  // how strongly two saves are related, and the strongest thing they share
+  function rel(a, b) {
+    const I = inv(), fb = new Set(feats(b).map(x => x.f)), N = invN, cap = N * .5;
+    let sc = 0, best = null, bw = 0;
+    feats(a).forEach(x => { if (!fb.has(x.f)) return; const n = I.get(x.f) || 1; if (n > cap) return; const w = SIM[x.type].w * Math.log(1 + N / n); sc += w; if (w > bw) { bw = w; best = x; } });
+    return { s: sc, best };
+  }
+  let near = [], suggest = null, focusC = null;
+  const NEAR = 640, SNAP = 56;
+  function nearOf(c) {
+    const out = [];
+    L.cards.forEach(b => {
+      if (b === c || b.ghost) return;
+      const d = Math.hypot(b.x + b.w / 2 - c.x - c.w / 2, b.y + b.h / 2 - c.y - c.h / 2); if (d > NEAR) return;
+      const r = rel(c.it, b.it); if (r.s >= 1.8 && r.best) out.push({ b, d, r });
+    });
+    return out.sort((p, q) => p.d - q.d).slice(0, 8);
+  }
+  function suggestOf(c) {
+    let best = null;
+    L.cards.forEach(m => {
+      if (m === c || m.ghost) return;
+      const gx = Math.max(0, m.x - (c.x + c.w), c.x - (m.x + m.w)), gy = Math.max(0, m.y - (c.y + c.h), c.y - (m.y + m.h)), g = Math.hypot(gx, gy);
+      if (g <= SNAP && (!best || g < best.g)) best = { m, g };
+    });
+    if (!best) return null;
+    const slug = c.it.slug, mine = CON.groups.find(g => g.slugs.includes(slug)), theirs = CON.groups.find(g => g.slugs.includes(best.m.it.slug));
+    if (theirs && theirs === mine) return null;
+    const slugs = theirs ? theirs.slugs.filter(x => x !== slug).concat(slug) : [best.m.it.slug, slug];
+    let name = theirs ? theirs.name : null;
+    if (!name) { const r = rel(c.it, best.m.it); name = r.best ? nice(r.best.tag) : 'New group'; }
+    return { slugs, name, join: theirs || null, with: best.m.it.slug };
+  }
+  function groupBox(g) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    g.slugs.forEach(slug => { const i = L.bySlug.get(slug); if (i == null) return; const c = L.cards[i]; x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y); x1 = Math.max(x1, c.x + c.w); y1 = Math.max(y1, c.y + c.h); });
+    return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  // A group's pills: its name, at most two things every member shares, and one maybe-related save.
+  const metaCache = new Map();
+  function groupMeta(g) {
+    const sig = g.slugs.join(',') + '|' + g.name + '|' + (g.no || []).join(',');
+    const hit = metaCache.get(g.id); if (hit && hit.sig === sig) return hit.m;
+    let common = null;
+    g.slugs.forEach(slug => { const it = App.item(slug); if (!it) return; const m = new Map(feats(it).map(x => [x.f, x])); if (!common) common = m; else common.forEach((v, k) => { if (!m.has(k)) common.delete(k); }); });
+    const traits = [...(common ? common.values() : [])].sort((a, b) => SIM[b.type].w - SIM[a.type].w).filter(x => x.tag.toLowerCase() !== g.name.toLowerCase()).slice(0, 2);
+    const want = new Map(); g.slugs.forEach(slug => { const it = App.item(slug); if (it) feats(it).forEach(x => want.set(x.f, (want.get(x.f) || 0) + SIM[x.type].w)); });
+    let best = null;
+    for (const it of App.items()) {
+      if (CON.pos.has(it.slug) || (g.no || []).includes(it.slug)) continue;
+      let sc = 0, n = 0; for (const x of feats(it)) { const w = want.get(x.f); if (w) { sc += w; n++; } }
+      if (n >= 2 && (!best || sc > best.s)) best = { it, s: sc };
+    }
+    const m = { traits, maybe: best && best.s >= Math.max(3, g.slugs.length * .35) ? best.it : null };
+    metaCache.set(g.id, { sig, m }); return m;
+  }
+  const shortT = t => { t = String(t || '').split(/\s[|•·–—-]\s/)[0].trim(); if (t.length <= 24) return t; const c = t.slice(0, 24), sp = c.lastIndexOf(' '); return (sp > 10 ? c.slice(0, sp) : c) + '…'; };
+  let cgEls = [];
+  function renderConGroups() {
+    const box = ov.querySelector('.tg-cgs'); box.innerHTML = ''; cgEls = [];
+    if (VIEW !== 'con' || !CON) return;
+    box.innerHTML = CON.groups.map((g, i) => {
+      const m = groupMeta(g);
+      return `<div class="tg-cg" data-g="${i}"><button type="button" class="tg-cp nm" data-act="grab" title="Drag to move the group, click to rename">${esc(g.name)}</button>` +
+        m.traits.map(x => `<span class="tg-cp tr"><i style="background:${SIM[x.type].color || 'var(--text-secondary)'}"></i>${esc(nice(x.tag))}</span>`).join('') +
+        (m.maybe ? `<button type="button" class="tg-cp mb" data-act="maybe" title="Shares a few things with this group. Click to add it.">+ Maybe: ${esc(shortT(m.maybe.title || m.maybe.domain))}</button><button type="button" class="tg-cp mx" data-act="nomaybe" aria-label="Not related">×</button>` : '') + '</div>';
+    }).join('');
+    cgEls = [...box.children];
+  }
+  function persistCon(slugs) { if (CON.id && store()) { conSig = ''; if (slugs && slugs.length) store().setMany(slugs.map(toStore)); store().setGroups(CON.groups); } }
+  function bindConGroups() {
+    const box = ov.querySelector('.tg-cgs');
+    box.addEventListener('click', e => {
+      const b = e.target.closest('[data-act]'), row = e.target.closest('.tg-cg'); if (!b || !row) return;
+      const g = CON.groups[+row.dataset.g], m = groupMeta(g);
+      if (b.dataset.act === 'maybe' && m.maybe) {
+        const bx = groupBox(g), it = m.maybe, h = hOf(it);
+        let p = [Math.round(bx.x + bx.w + 24), Math.round(bx.y)];
+        const hit = L.cards.some(c => !c.ghost && p[0] < c.x + c.w && p[0] + COL > c.x && p[1] < c.y + c.h && p[1] + h > c.y);
+        if (hit) p = loosePlace([it], [hdrBox(), ...L.cards.map(c => ({ x: c.x, y: c.y, w: c.w, h: c.h }))], 3, 0).get(it.slug) || p;
+        CON.pos.set(it.slug, p); g.slugs.push(it.slug); CON.edited = true;
+        clearCards(); L = conLayout(); render(); renderConGroups(); persistCon([it.slug]); shown = ''; scheduleLabel();
+        const i = L.bySlug.get(it.slug); if (i != null) glow(L.cards[i]);
+      } else if (b.dataset.act === 'nomaybe' && m.maybe) { (g.no = g.no || []).push(m.maybe.slug); renderConGroups(); drawOverlay(); }
+    });
+    // drag a group by its name; a click on the name renames it
+    box.addEventListener('pointerdown', e => {
+      const b = e.target.closest('[data-act=grab]'), row = e.target.closest('.tg-cg'); if (!b || !row || b.isContentEditable) return;
+      e.stopPropagation(); e.preventDefault();
+      const g = CON.groups[+row.dataset.g], sx = e.clientX, sy = e.clientY, from = g.slugs.map(slug => [slug, ...CON.pos.get(slug)]);
+      let moved = false; b.setPointerCapture(e.pointerId);
+      b.onpointermove = ev => {
+        if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return; moved = true;
+        const dx = (ev.clientX - sx) / cam.s, dy = (ev.clientY - sy) / cam.s;
+        from.forEach(([slug, x, y]) => { const p = [Math.round(x + dx), Math.round(y + dy)]; CON.pos.set(slug, p); const i = L.bySlug.get(slug); if (i == null) return; const c = L.cards[i]; c.x = p[0]; c.y = p[1]; const r = rendered.get(i); if (r) { r.el.style.left = c.x + 'px'; r.el.style.top = c.y + 'px'; } });
+        drawOverlay();
+      };
+      b.onpointerup = () => {
+        b.onpointermove = b.onpointerup = null;
+        if (moved) { CON.edited = true; L.hash = spatial(L.cards); persistCon(g.slugs); shown = ''; scheduleLabel(); return; }
+        b.contentEditable = 'plaintext-only'; b.focus(); document.getSelection().selectAllChildren(b);
+        const done = ok => { b.onblur = b.onkeydown = null; b.contentEditable = 'false'; const t = b.textContent.trim(); if (ok && t && t !== g.name) { g.name = t; CON.edited = true; persistCon(); } renderConGroups(); drawOverlay(); };
+        b.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter') { ev.preventDefault(); done(true); } if (ev.key === 'Escape') done(false); };
+        b.onblur = () => done(true);
+      };
+    });
+  }
+  // Lines, group tints and the dotted "drop to group" box, in screen space so they stay thin at any zoom.
+  let lctx = null;
+  let cgFor = null;
+  function drawCon() {
+    const cv = root.querySelector('#tg-lines'); if (!cv) return;
+    if (VIEW === 'con' && CON && cgFor !== L) { cgFor = L; renderConGroups(); }
+    if (VIEW !== 'con' && cgEls.length) { cgFor = null; renderConGroups(); }
+    if (!lctx) lctx = cv.getContext('2d');
+    const dpr = devicePixelRatio || 1;
+    if (cv.width !== Math.round(VW * dpr) || cv.height !== Math.round(VH * dpr)) { cv.width = Math.round(VW * dpr); cv.height = Math.round(VH * dpr); cv.style.width = VW + 'px'; cv.style.height = VH + 'px'; }
+    lctx.setTransform(dpr, 0, 0, dpr, 0, 0); lctx.clearRect(0, 0, VW, VH);
+    const on = VIEW === 'con' && !zoomed && CON;
+    cgEls.forEach(el => { el.style.display = 'none'; });
+    if (!on) return;
+    const css = getComputedStyle(root), accent = css.getPropertyValue('--accent').trim() || '#ffc53d', ink = css.getPropertyValue('--text').trim() || '#eee', F = frameBox();
+    const R = (x, y, w, h) => { const [a, b] = toScreen(x, y); return [a, b, w * cam.s, h * cam.s]; };
+    CON.groups.forEach((g, i) => {
+      const b = groupBox(g); if (!b) return;
+      const [x, y, w, h] = R(b.x - 16, b.y - 16, b.w + 32, b.h + 32);
+      if (x > VW || y > VH || x + w < 0 || y + h < 0) return;
+      lctx.fillStyle = accent; lctx.globalAlpha = .07; lctx.beginPath(); lctx.roundRect(x, y, w, h, 14); lctx.fill(); lctx.globalAlpha = 1;
+      const el = cgEls[i]; if (!el) return;
+      el.style.display = ''; el.style.transform = `translate(${Math.max(x, F.l + 12)}px,${Math.max(y - 32, F.t + 12)}px)`;
+    });
+    if (suggest) {
+      const b = groupBox({ slugs: suggest.slugs }); if (b) {
+        const [x, y, w, h] = R(b.x - 16, b.y - 16, b.w + 32, b.h + 32);
+        lctx.strokeStyle = accent; lctx.lineWidth = 2; lctx.setLineDash([6, 5]); lctx.beginPath(); lctx.roundRect(x, y, w, h, 14); lctx.stroke(); lctx.setLineDash([]);
+        lctx.globalAlpha = .06; lctx.fillStyle = accent; lctx.fill(); lctx.globalAlpha = 1;
+        tag(x + w / 2, y - 14, (suggest.join ? 'Drop to add to ' : 'Drop to group · ') + suggest.name, accent, css.getPropertyValue('--accent-contrast').trim() || '#4f3422');
+      }
+    }
+    // lines: while dragging, to nearby saves that share something; otherwise for the save under the pointer
+    let lines = [];
+    if (drag && drag.card && drag.moved) lines = near.map(n => ({ a: L.cards[drag.card.i], b: n.b, r: n.r, al: Math.max(.3, 1 - n.d / NEAR), lab: n.d < NEAR * .65 }));
+    else if (hovered != null && L.cards[hovered] && !L.cards[hovered].ghost) {
+      const a = L.cards[hovered];
+      lines = L.cards.filter(b => b !== a && !b.ghost).map(b => ({ a, b, r: rel(a.it, b.it) })).filter(l => l.r.s >= 1.8 && l.r.best).sort((p, q) => q.r.s - p.r.s).slice(0, 6).map(l => ({ ...l, al: .95, lab: true }));
+    }
+    lines.forEach(l => {
+      const d = SIM[l.r.best.type], col = d.color || ink;
+      const [ax, ay] = edge(l.a, l.b), [bx, by] = edge(l.b, l.a);
+      lctx.globalAlpha = l.al; lctx.strokeStyle = col; lctx.fillStyle = col; lctx.lineWidth = 1.6; lctx.setLineDash(d.dash || []);
+      lctx.beginPath(); lctx.moveTo(ax, ay); lctx.lineTo(bx, by); lctx.stroke(); lctx.setLineDash([]);
+      [[ax, ay], [bx, by]].forEach(([x, y]) => { lctx.beginPath(); lctx.arc(x, y, 3, 0, 7); lctx.fill(); });
+      lctx.globalAlpha = 1;
+      if (l.lab && Math.hypot(bx - ax, by - ay) > 90) tag((ax + bx) / 2, (ay + by) / 2, nice(l.r.best.tag), col, '#fff');
+    });
+    function edge(a, b) {   // where the line from a's centre towards b's centre leaves a
+      const [x, y, w, h] = R(a.x, a.y, a.w, a.h), [bx, by, bw, bh] = R(b.x, b.y, b.w, b.h);
+      const cx = x + w / 2, cy = y + h / 2, dx = bx + bw / 2 - cx, dy = by + bh / 2 - cy;
+      const k = Math.min(Math.abs((w / 2) / (dx || 1e-6)), Math.abs((h / 2) / (dy || 1e-6)), 1);
+      return [cx + dx * k, cy + dy * k];
+    }
+    function tag(x, y, text, bg, fg) {
+      lctx.font = '500 11px Karst, system-ui, sans-serif';
+      const tw = lctx.measureText(text).width + 16;
+      lctx.fillStyle = bg; lctx.beginPath(); lctx.roundRect(x - tw / 2, y - 10, tw, 20, 10); lctx.fill();
+      lctx.fillStyle = fg; lctx.textAlign = 'center'; lctx.textBaseline = 'middle'; lctx.fillText(text, x, y + .5);
+    }
+  }
+  // Full view's "Add to canvas": on or off the canvas Constellation shows.
+  function toggleOnCon(it) {
+    if (CON.pos.has(it.slug)) {
+      CON.pos.delete(it.slug); CON.groups.forEach(g => { g.slugs = g.slugs.filter(x => x !== it.slug); }); CON.groups = CON.groups.filter(g => g.slugs.length >= 2); CON.edited = true;
+      if (CON.id && store()) { conSig = ''; store().remove(it.slug); }
+      App.toast && App.toast(`Taken off “${CON.name}”`);
+    } else {
+      const p = loosePlace([it], [hdrBox(), ...L.cards.filter(c => !c.ghost).map(c => ({ x: c.x, y: c.y, w: c.w, h: c.h }))], 11).get(it.slug) || [0, (Lcal || L).HH];
+      CON.pos.set(it.slug, p); CON.edited = true; persistCon([it.slug]);
+      App.toast && App.toast(`Added to “${CON.name}”`);
+    }
+    shown = ''; renderConGroups();
+  }
+  // A new save while Constellation shows: it lands in the middle of the view.
+  let newestSeen = null;
+  function noteNewSave() {
+    const it = App.items()[0]; if (!it) return;
+    const fresh = newestSeen && it.slug !== newestSeen && Date.now() - Date.parse(it.added_at) < 120000;
+    newestSeen = it.slug;
+    if (!fresh || CON.pos.has(it.slug)) return;
+    CON.pos.set(it.slug, [Math.round(cam.x - COL / 2), Math.round(cam.y - hOf(it) / 2)]); CON.edited = true; persistCon([it.slug]);
   }
   function openConMenu() {
     const S = store(), unsaved = !CON.id, list = S ? S.known() : [];

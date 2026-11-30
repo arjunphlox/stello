@@ -177,3 +177,14 @@ html.view-calendar .panel-tool[data-tool="settings"] fieldset:has(#grid-columns)
 #tg-menu form.tg-save input:focus { border-color: var(--accent); }
 #tg-menu form.tg-save button { width: auto; min-height: 34px; padding: 0 12px; background: var(--accent); color: var(--accent-contrast); justify-content: center; }
 #tg-menu form.tg-save :disabled { opacity: .45; cursor: default; }
+#tg-lines { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+#tg-world .tg-card.ghost { opacity: .5; outline: 1px dashed var(--text-dim); outline-offset: 3px; contain: layout size; }
+#tg-world .tg-card.ghost:hover { opacity: .85; }
+.tg-cgs { position: absolute; inset: 0; pointer-events: none; }
+.tg-cg { position: absolute; left: 0; top: 0; display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.tg-cp { pointer-events: auto; height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--tg-line); background: color-mix(in srgb, var(--bg-secondary) 80%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font: inherit; font-size: 12px; color: var(--text-secondary); }
+.tg-cp.nm { color: var(--accent); cursor: grab; touch-action: none; outline: none; }
+.tg-cp.nm[contenteditable=true], .tg-cp.nm[contenteditable=plaintext-only] { cursor: text; border-color: var(--accent); }
+.tg-cp.tr i { width: 6px; height: 6px; border-radius: 3px; }
+.tg-cp.mb { border-style: dashed; cursor: pointer; }
+.tg-cp.mx { width: 24px; justify-content: center; padding: 0; cursor: pointer; }

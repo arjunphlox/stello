@@ -190,12 +190,14 @@ async function main() {
   await page.mouse.click(vw / 2, vh / 3); await page.waitForTimeout(400);
   full.a11yList = await page.evaluate(() => document.querySelectorAll('#tg-list li').length);
   const sw = await page.evaluate(() => [...document.querySelectorAll('.view-switch [data-view]')].map(b => b.dataset.view + ':' + b.title));
-  await page.click('.view-switch [data-view="canvas"]').catch(() => {}); await page.waitForTimeout(900); await shot('12-constellation');
-  const week = await page.evaluate(() => { const b = document.querySelector('.lc-empty-state [data-split]'); if (!b || b.hidden || b.offsetParent === null) return 'no button'; b.click(); return 'clicked'; });
-  await page.waitForTimeout(1200); await shot('12b-this-week');
-  const onCanvas = await page.evaluate(() => document.querySelectorAll('.lc-cards > *').length);
-  await page.click('.view-switch [data-view="grid"]').catch(() => {}); await page.waitForTimeout(900); await shot('13-back-to-calendar');
-  const back = await page.evaluate(() => document.documentElement.classList.contains('view-calendar'));
+  // Constellation: on the calendar's stage, this week around Stello; the switch must not stall
+  const con = await frames(async () => { await page.click('.view-switch [data-view="canvas"]').catch(() => {}); await page.waitForTimeout(1200); });
+  await shot('12-constellation');
+  const week = await page.evaluate(() => document.querySelector('#tg-label').textContent.trim());
+  const onCanvas = await page.evaluate(() => document.querySelectorAll('#tg-world .tg-card').length);
+  await page.click('.view-switch [data-view="grid"]').catch(() => {}); await page.waitForTimeout(1200); await shot('13-back-to-calendar');
+  const back = await page.evaluate(() => !document.getElementById('tg').classList.contains('con'));
+  full.conSwitch = { over50: con.over50, longTasks: con.longTasks, slowFrames: con.slowFrames };
   full.constellation = { sw, week, onCanvas, back };
   console.log(JSON.stringify({ N, full, panelOpened: panel, launch, pan, zoom, errors: errors.slice(0, 5) }, null, 2));
   await browser.close();
