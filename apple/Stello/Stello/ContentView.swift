@@ -268,10 +268,6 @@ struct ContentView: View {
             // Edge gutter and card gap follow the window width, as on the web.
             let _ = StelloLayout.applyWidth(geo.size.width)
             let scrollTopInset = StelloLayout.headerOverlayScrollInset
-            let headerScrollProgress = min(
-                max(scrollOffset, 0) / StelloLayout.headerScrollFadeDistance,
-                1
-            )
             let panelOpen = panelContent != .none
             let panelWidth = panelOpen
                 ? SidePanelContent.width(for: geo.size.width, fraction: clampedPanelFraction)
@@ -295,7 +291,7 @@ struct ContentView: View {
             let canvasFullBleed = mode == .canvas && !panelOpen
             // The calendar draws its own frame inset on both sides, so it takes the
             // whole window width (else its right margin gets an extra window inset).
-            let calendarFullBleed = TimeGridSwitch.isOn && mode == .grid && !panelOpen
+            let calendarFullBleed = mode == .grid && !panelOpen
             let gridColumnFrame = calendarFullBleed ? geo.size.width : shownGridWidth + StelloLayout.windowInset
 
             HStack(alignment: .top, spacing: StelloLayout.columnGap) {
@@ -319,14 +315,6 @@ struct ContentView: View {
                     .frame(width: gridColumnFrame)
                     .frame(maxHeight: .infinity)
 
-                    // The calendar draws its own Stello card.
-                    if !TimeGridSwitch.isOn {
-                        headerOverlay(
-                            itemCount: libraryCount,
-                            headerScrollProgress: headerScrollProgress
-                        )
-                        .frame(width: shownGridWidth)
-                    }
                 }
                 .frame(width: gridColumnFrame)
                 .frame(maxHeight: .infinity)
@@ -402,7 +390,7 @@ struct ContentView: View {
         .background(MacWindowConfigurator())
         // The calendar's frame line carries the window buttons (Grid and Split show it).
         .onChange(of: canvasStore.viewMode, initial: true) { _, mode in
-            WindowChromeController.shared.calendarChrome = TimeGridSwitch.isOn && mode != .canvas
+            WindowChromeController.shared.calendarChrome = mode != .canvas
         }
         #endif
     }
@@ -532,17 +520,6 @@ struct ContentView: View {
         #endif
     }
 
-    /// Header confined to the content column — does not span over the side panel.
-    private func headerOverlay(itemCount: Int, headerScrollProgress: CGFloat) -> some View {
-        StelloHeaderView(
-            itemCount: itemCount,
-            integratesMacTitleBar: isMac,
-            scrollProgress: headerScrollProgress,
-            isDropTargeted: isDropTargeted
-        )
-        .padding(.top, StelloLayout.windowInset)
-        .frame(maxWidth: .infinity, alignment: .top)
-    }
 }
 
 // MARK: - Panel resize handle
