@@ -19,7 +19,7 @@
   const OLD = new URLSearchParams(location.search).get('grid') === 'old' || localStorage.getItem('stello.oldGrid') === '1';
   if (OLD) return;
 
-  const DAY = 864e5, COL = 200, GAP = 16, ROWGAP = 240, PHH = 150, CELL = 800;
+  const DAY = 864e5, COL = 200, GAP = 16, ROWGAP = 240, PHH = 150, CELL = 800, DOT_W = 24, WEEK_GAP = 48;
   const PAINT_COL = 36;        // a column narrower than this on screen: paint colour blocks
   const DOM_CAP = 450;         // more cards than this in view: paint
   const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -120,18 +120,21 @@
         const mon = mondayOf(YEAR, w), x0 = x;
         for (let d = 0; d < 7; d++) {
           const day = new Date(mon); day.setDate(mon.getDate() + d);
+          if (d > 0 && day.getDate() === 1) x += WEEK_GAP - GAP;   // a new month mid-week: room for both months' boxes
           const list = byDay.get(dayKey(day)) || null;
-          cols.push({ x, day, list, n: list ? list.length : 0, h: list ? stackH(list) : PHH });
-          x += COL + (d < 6 ? GAP : 0);
+          // A day with no saves is only its dot: no column, no label (Arjun, Nov 30). The Stello day keeps its column.
+          const cw = list || (isHome && w === pw && d === 3) ? COL : DOT_W;
+          cols.push({ x, w: cw, day, list, n: list ? list.length : 0, h: list ? stackH(list) : DOT_W });
+          x += cw + (d < 6 ? GAP : 0);
         }
         const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
-        weeks.push({ w, mon, sun, x0, x1: x, c0: cols.length - 7 }); x += GAP;
+        weeks.push({ w, mon, sun, x0, x1: x, c0: cols.length - 7 }); x += WEEK_GAP;   // room for each week's box
       }
-      return { cols, weeks, width: x - GAP };
+      return { cols, weeks, width: x - WEEK_GAP };
     });
     let sc = null;
     if (isHome) { const R = rows[rc], wk = R.weeks.find(w => w.w === pw); if (wk) { sc = R.cols[wk.c0 + 3]; sc.stello = true; } }
-    rows.forEach((row, r) => { const dx = r === rc && sc ? -(sc.x + COL / 2) : -row.width / 2; row.cols.forEach(c => c.x += dx); row.weeks.forEach(w => { w.x0 += dx; w.x1 += dx; }); });
+    rows.forEach((row, r) => { const dx = r === rc && sc ? -(sc.x + sc.w / 2) : -row.width / 2; row.cols.forEach(c => c.x += dx); row.weeks.forEach(w => { w.x0 += dx; w.x1 += dx; }); });
     // vertical: each column centred on its row's line; a row is as tall as its busiest day
     rows.forEach(row => {
       row.up = 0; row.down = 0;
@@ -157,23 +160,24 @@
         c.top = row.y - c.up; c.bot = row.y + c.down;
         if (c.stello) { put(c.above, c.x, c.top); put(c.below, c.x, row.y + HH / 2 + GAP); }
         else if (c.list) put(c.list, c.x, c.top);
-        else empties.push({ x: c.x, y: c.top, w: COL, h: c.h, fut: c.day > now, t: `${DAYS[c.day.getDay()]} ${c.day.getDate()} ${MONTHS[c.day.getMonth()]}` });
-        groups.push({ k: 'day', x: c.x, w: COL, top: c.top, bot: c.bot, t: `${DAYS[c.day.getDay()]} ${c.day.getDate()}` + (c.list ? ` · ${c.n}` : '') });
-        minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x + COL); minY = Math.min(minY, c.top); maxY = Math.max(maxY, c.bot);
+        else empties.push({ x: c.x, y: c.top, w: c.w, h: c.h, fut: c.day > now, t: `${DAYS[c.day.getDay()]} ${c.day.getDate()} ${MONTHS[c.day.getMonth()]}` });
+        if (c.list || c.stello) groups.push({ k: 'day', x: c.x, w: c.w, top: c.top, bot: c.bot, t: `${DAYS[c.day.getDay()]} ${c.day.getDate()}` + (c.list ? ` · ${c.n}` : '') });
+        minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x + c.w); minY = Math.min(minY, c.top); maxY = Math.max(maxY, c.bot);
       });
       const [, tw] = isoWeekYear(now);
       row.weeks.forEach(wk => {
         const cs = row.cols.slice(wk.c0, wk.c0 + 7), top = Math.min(...cs.map(c => c.top)), bot = Math.max(...cs.map(c => c.bot));
+        if (!cs.some(c => c.list || c.stello)) return;   // a week with no saves: only its dots, no label or box
         const m0 = MON3[wk.mon.getMonth()], m1 = MON3[wk.sun.getMonth()];
         const range = m0 === m1 ? `${m0} ${wk.mon.getDate()}–${wk.sun.getDate()}` : `${m0} ${wk.mon.getDate()} – ${m1} ${wk.sun.getDate()}`;
         groups.push({ k: 'wk', x: wk.x0, w: wk.x1 - wk.x0, top, bot, t: `${range} • Week ${wk.w}` + (isoWeekYear(now)[0] === YEAR && wk.w === tw ? ' • this week' : '') });
       });
       let run = null;
-      const close = () => { if (run) groups.push({ k: 'mo', x: run.x0, w: run.x1 - run.x0, top: run.top, bot: run.bot, t: MONTHS[run.m] }); run = null; };
+      const close = () => { if (run && run.any) groups.push({ k: 'mo', x: run.x0, w: run.x1 - run.x0, top: run.top, bot: run.bot, t: MONTHS[run.m] }); run = null; };
       row.cols.forEach(c => {
         const m = c.day.getMonth();
-        if (!run || run.m !== m) { close(); run = { m, x0: c.x, x1: c.x + COL, top: c.top, bot: c.bot }; }
-        else { run.x1 = c.x + COL; run.top = Math.min(run.top, c.top); run.bot = Math.max(run.bot, c.bot); }
+        if (!run || run.m !== m) { close(); run = { m, x0: c.x, x1: c.x + c.w, top: c.top, bot: c.bot, any: !!(c.list || c.stello) }; }
+        else { run.x1 = c.x + c.w; run.top = Math.min(run.top, c.top); run.bot = Math.max(run.bot, c.bot); run.any = run.any || !!(c.list || c.stello); }
       });
       close();
     });
@@ -429,13 +433,17 @@
       if (on) {
         [x, y0] = toScreen(g.x, g.top); y1 = toScreen(g.x, g.bot)[1]; w = g.w * cam.s;
         // the day's label line sits 8 above its first save
-        if (g.k === 'day') { y0 -= 8; y1 = y0; } else { const px = Math.max(0, Math.min(10, GAP * cam.s / 2 - 3)); y0 -= mode === 'day' ? 26 : 10; y1 += 10; x -= px; w += 2 * px; }   // the box clears its columns, never its neighbour's
+        if (g.k === 'day') { y0 -= 8; y1 = y0; } else { const px = Math.max(1, Math.min(8, WEEK_GAP * cam.s / 2 - 1)); y0 -= mode === 'day' ? 26 : 10; y1 += 10; x -= px; w += 2 * px; }   // clear of its saves (8, less only when the gap to the next group is smaller), never over its neighbour
         vis = x < VW && x + w > 0 && y0 - 20 < VH && y1 > 0;
       }
       if (!vis) { if (el.style.display !== 'none') el.style.display = 'none'; continue; }
       el.style.display = ''; el.style.width = w + 'px'; el.style.height = (y1 - y0) + 'px'; el.style.transform = `translate(${x}px,${y0}px)`;
-      // only a week or month that is wholly inside the frame gets its rounded box (fewer lines, less clutter)
-      if (g.k !== 'day') el.classList.toggle('boxed', x >= F.l && x + w <= F.r && y0 >= F.t && y1 <= F.b);
+      // a week or month shows its label and rounded box only while at least half of it is inside the frame (each way)
+      if (g.k !== 'day') {
+        const fx = (Math.min(x + w, F.r) - Math.max(x, F.l)) / w, fy = (Math.min(y1, F.b) - Math.max(y0, F.t)) / Math.max(1, y1 - y0);
+        if (fx < .5 || fy < .5) { el.style.display = 'none'; continue; }
+        el.classList.add('boxed');
+      }
       const lv = w >= 44 ? '' : 'hidden', st = el.children[0], sb = el.children[1];
       if (!sb) { st.style.visibility = lv; continue; }
       const topIn = y0 - 18 >= F.t && y0 <= F.b, botIn = y1 >= F.t && y1 + 18 <= F.b;

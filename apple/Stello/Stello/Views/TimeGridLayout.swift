@@ -58,6 +58,9 @@ nonisolated struct TimeGridLayout {
     static let gap: CGFloat = 16
     static let rowGap: CGFloat = 240
     static let emptyHeight: CGFloat = 150
+    /// An empty day's slot: just room for its dot.
+    static let dotWidth: CGFloat = 24
+    static let weekGap: CGFloat = 48
     static let cell: CGFloat = 800
 
     struct Entry: Sendable {
@@ -176,6 +179,7 @@ nonisolated struct TimeGridLayout {
 
         struct Col {
             var x: CGFloat
+            var width: CGFloat
             let day: Date
             let list: [Entry]
             let height: CGFloat
@@ -197,16 +201,20 @@ nonisolated struct TimeGridLayout {
                     let mon = D.monday(year: year, week: w), x0 = x
                     for d in 0..<7 {
                         let day = D.add(days: d, to: mon)
+                        if d > 0 && D.day(day) == 1 { x += Self.weekGap - gap }   // a new month mid-week: room for both months' boxes
                         let list = byDay[D.dayKey(day)] ?? []
-                        row.cols.append(Col(x: x, day: day, list: list,
-                                            height: list.isEmpty ? Self.emptyHeight : stackHeight(list[...])))
-                        x += col + (d < 6 ? gap : 0)
+                        // A day with no saves is only its dot: no column, no label (web). The Stello day keeps its column.
+                        let full = !list.isEmpty || (isHome && w == home.week && d == 3)
+                        let cw = full ? col : Self.dotWidth
+                        row.cols.append(Col(x: x, width: cw, day: day, list: list,
+                                            height: list.isEmpty ? Self.dotWidth : stackHeight(list[...])))
+                        x += cw + (d < 6 ? gap : 0)
                     }
                     row.weeks.append(Week(w: w, mon: mon, sun: D.add(days: 6, to: mon), x0: x0, x1: x, c0: row.cols.count - 7))
-                    x += gap
+                    x += Self.weekGap   // room for each week's box
                 }
             }
-            row.width = max(0, x - gap)
+            row.width = max(0, x - Self.weekGap)
             rows.append(row)
         }
 
@@ -220,7 +228,7 @@ nonisolated struct TimeGridLayout {
         // Horizontal: the Stello column (or each row's middle) on x = 0.
         for r in rows.indices {
             let dx: CGFloat
-            if let stello, stello.r == r { dx = -(rows[r].cols[stello.c].x + col / 2) } else { dx = -rows[r].width / 2 }
+            if let stello, stello.r == r { dx = -(rows[r].cols[stello.c].x + rows[r].cols[stello.c].width / 2) } else { dx = -rows[r].width / 2 }
             for c in rows[r].cols.indices { rows[r].cols[c].x += dx }
             for w in rows[r].weeks.indices { rows[r].weeks[w].x0 += dx; rows[r].weeks[w].x1 += dx }
         }
@@ -278,14 +286,18 @@ nonisolated struct TimeGridLayout {
                 } else if !cl.list.isEmpty {
                     put(cl.list[...], from: top)
                 } else {
-                    empties.append(Empty(rect: CGRect(x: cl.x, y: top, width: col, height: cl.height), future: cl.day > now, day: cl.day))
+                    empties.append(Empty(rect: CGRect(x: cl.x, y: top, width: cl.width, height: cl.height), future: cl.day > now, day: cl.day))
                 }
-                let label = "\(D.days[D.weekday(cl.day)]) \(D.day(cl.day))" + (cl.list.isEmpty ? "" : " · \(cl.list.count)")
-                groups.append(Group(kind: .day, x: cl.x, width: col, top: top, bottom: bot, text: label, short: label, start: cl.day))
-                minX = min(minX, cl.x); maxX = max(maxX, cl.x + col)
+                if !cl.list.isEmpty || cl.stello {
+                    let label = "\(D.days[D.weekday(cl.day)]) \(D.day(cl.day))" + (cl.list.isEmpty ? "" : " · \(cl.list.count)")
+                    groups.append(Group(kind: .day, x: cl.x, width: cl.width, top: top, bottom: bot, text: label, short: label, start: cl.day))
+                }
+                minX = min(minX, cl.x); maxX = max(maxX, cl.x + cl.width)
                 minY = min(minY, top); maxY = max(maxY, bot)
             }
             for wk in row.weeks {
+                // a week with no saves: only its dots, no label or box
+                guard row.cols[wk.c0..<(wk.c0 + 7)].contains(where: { !$0.list.isEmpty || $0.stello }) else { continue }
                 let top = tops[wk.c0..<(wk.c0 + 7)].min() ?? 0
                 let bot = bots[wk.c0..<(wk.c0 + 7)].max() ?? 0
                 let m0 = D.months3[D.month(wk.mon)], m1 = D.months3[D.month(wk.sun)]
@@ -297,8 +309,9 @@ nonisolated struct TimeGridLayout {
                                     text: "\(range) • Week \(wk.w)\(current)", short: range, start: wk.mon))
             }
             var run: (m: Int, x0: CGFloat, x1: CGFloat, top: CGFloat, bot: CGFloat, start: Date)?
+            var runHasSaves = false
             func close() {
-                if let r = run {
+                if let r = run, runHasSaves {
                     groups.append(Group(kind: .month, x: r.x0, width: r.x1 - r.x0, top: r.top, bottom: r.bot,
                                         text: D.months[r.m], short: D.months[r.m], start: r.start))
                 }
@@ -306,11 +319,14 @@ nonisolated struct TimeGridLayout {
             }
             for (i, cl) in row.cols.enumerated() {
                 let m = D.month(cl.day)
+                let has = !cl.list.isEmpty || cl.stello
                 if let r = run, r.m == m {
-                    run = (m, r.x0, cl.x + col, min(r.top, tops[i]), max(r.bot, bots[i]), r.start)
+                    run = (m, r.x0, cl.x + cl.width, min(r.top, tops[i]), max(r.bot, bots[i]), r.start)
+                    runHasSaves = runHasSaves || has
                 } else {
                     close()
-                    run = (m, cl.x, cl.x + col, tops[i], bots[i], cl.day)
+                    run = (m, cl.x, cl.x + cl.width, tops[i], bots[i], cl.day)
+                    runHasSaves = has
                 }
             }
             close()

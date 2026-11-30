@@ -746,12 +746,15 @@ struct TimeGridView: View {
             var y0 = p.y, y1 = c.toScreen(CGPoint(x: g.x, y: g.bottom)).y
             // Zoomed out, a week or month's columns sit in one rounded box (same line colour) that clears them.
             // the day's label line sits 8 above its first save
-            if g.kind == .day { y0 -= 8; y1 = y0 } else { let px = max(0, min(10, TimeGridLayout.gap * c.k / 2 - 3)); y0 -= mode == .day ? 26 : 10; y1 += 10; p.x -= px; w += 2 * px }
+            if g.kind == .day { y0 -= 8; y1 = y0 } else { let px = max(1, min(8, TimeGridLayout.weekGap * c.k / 2 - 1)); y0 -= mode == .day ? 26 : 10; y1 += 10; p.x -= px; w += 2 * px }   // clear of its saves, never over its neighbour
             guard p.x < s.width, p.x + w > 0, y0 - 20 < s.height, y1 > 0 else { continue }
             if g.kind == .day { ctx.fill(Path(CGRect(x: p.x, y: y0, width: w, height: 1)), with: .color(line)) }
-            // only a week or month wholly inside the frame gets its rounded box (less clutter)
-            else if p.x >= f.minX, p.x + w <= f.maxX, y0 >= f.minY, y1 <= f.maxY {
-                ctx.stroke(Path(roundedRect: CGRect(x: p.x + 0.5, y: y0 + 0.5, width: w - 1, height: y1 - y0 - 1), cornerRadius: 12), with: .color(line), lineWidth: 1)
+            else {
+                // a week or month shows its label and box only while at least half of it is inside the frame (each way)
+                let fx = (min(p.x + w, f.maxX) - max(p.x, f.minX)) / max(1, w)
+                let fy = (min(y1, f.maxY) - max(y0, f.minY)) / max(1, y1 - y0)
+                guard fx >= 0.5, fy >= 0.5 else { continue }
+                ctx.stroke(Path(roundedRect: CGRect(x: p.x + 0.5, y: y0 + 0.5, width: w - 1, height: y1 - y0 - 1), cornerRadius: 6), with: .color(line), lineWidth: 1)
             }
             guard w >= 44 else { continue }
             let size: CGFloat = g.kind == .day ? 11 : g.kind == .week ? 12 : 13
