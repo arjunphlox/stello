@@ -1310,6 +1310,8 @@
     document.addEventListener('keydown', (e) => {
       if (e.target && e.target.matches && e.target.matches('input, textarea, [contenteditable]')) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const cal = window.StelloCalendar && window.StelloCalendar.active();   // the calendar zooms itself
+      if (cal && /^[-+=_]$/.test(e.key)) return;
       if (e.key === '+' || e.key === '=') { e.preventDefault(); stepZoom(-1); }
       else if (e.key === '-' || e.key === '_') { e.preventDefault(); stepZoom(1); }
       else if (e.key === '/') { e.preventDefault(); $search.focus(); }
