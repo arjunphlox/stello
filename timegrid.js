@@ -80,10 +80,6 @@
     const r = bar.getBoundingClientRect();
     return Math.max(INSET, VY + VH - r.top + INSET);
   }
-  function rowsFor(y) {
-    const n = weeksIn(y);
-    return [[46, n], [38, 45], [31, 37], [23, 30], [16, 22], [8, 15], [1, 7]];
-  }
   function itemsOfYear(y) {
     const out = [];
     for (const it of App.items()) {
@@ -112,30 +108,30 @@
     for (const e of itemsOfYear(YEAR)) { const k = dayKey(e.d); let l = byDay.get(k); if (!l) byDay.set(k, l = []); l.push(e); }
     for (const l of byDay.values()) l.sort((a, b) => b.d - a.d);
     const stackH = list => list.reduce((s, e) => s + hOf(e.it), 0) + GAP * (list.length - 1);
-    const ROWS = rowsFor(YEAR);
-    // Only days with saves get a column; empty days, weeks and rows take no room (Arjun, Nov 30 2026).
-    // The Stello day (this week's Thursday) keeps its column.
+    // One row per quarter, the newest on top (Arjun, Nov 30 2026); days run left to right in
+    // order. Only days with saves get a column; empty days, weeks and quarters take no room.
+    // The Stello day (this week's Thursday) keeps its column. A week across two quarters
+    // splits into a box in each row.
     let sc = null;
-    let rows = ROWS.map(([a, b]) => {
-      const cols = [], weeks = []; let x = 0;
-      for (let w = a; w <= b; w++) {
-        const mon = mondayOf(YEAR, w), x0 = x, c0 = cols.length;
-        for (let d = 0; d < 7; d++) {
-          const day = new Date(mon); day.setDate(mon.getDate() + d);
-          const list = byDay.get(dayKey(day)) || null, home = isHome && w === pw && d === 3;
-          if (!list && !home) continue;
-          const prev = cols.length > c0 ? cols[cols.length - 1] : null;
-          if (prev && prev.day.getMonth() !== day.getMonth()) x += WEEK_GAP - GAP;   // a new month mid-week: room for both months' boxes
-          const c = { x, w: COL, day, list, n: list ? list.length : 0, h: list ? stackH(list) : 0 };
-          if (home) { c.stello = true; sc = c; }
-          cols.push(c); x += COL + GAP;
-        }
-        if (cols.length === c0) continue;   // a week with no saves takes no room
-        const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
-        weeks.push({ w, mon, sun, x0, x1: x - GAP, c0, c1: cols.length }); x += WEEK_GAP - GAP;   // room for each week's box
+    let rows = [3, 2, 1, 0].map(() => ({ cols: [], weeks: [], x: 0, cur: null }));
+    const closeWeek = R => { const k = R.cur; if (!k) return; const sun = new Date(k.mon); sun.setDate(k.mon.getDate() + 6); R.weeks.push({ w: k.w, mon: k.mon, sun, x0: k.x0, x1: R.x - GAP, c0: k.c0, c1: R.cols.length }); R.x += WEEK_GAP - GAP; R.cur = null; };
+    for (let w = 1, n = weeksIn(YEAR); w <= n; w++) {
+      const mon = mondayOf(YEAR, w);
+      for (let d = 0; d < 7; d++) {
+        const day = new Date(mon); day.setDate(mon.getDate() + d);
+        const list = byDay.get(dayKey(day)) || null, home = isHome && w === pw && d === 3;
+        if (!list && !home) continue;
+        const q = day.getFullYear() < YEAR ? 0 : day.getFullYear() > YEAR ? 3 : Math.floor(day.getMonth() / 3), R = rows[3 - q];
+        if (R.cur && R.cur.w !== w) closeWeek(R);
+        if (!R.cur) R.cur = { w, mon, x0: R.x, c0: R.cols.length };
+        const prev = R.cols.length > R.cur.c0 ? R.cols[R.cols.length - 1] : null;
+        if (prev && prev.day.getMonth() !== day.getMonth()) R.x += WEEK_GAP - GAP;   // a new month mid-week: room for both months' boxes
+        const c = { x: R.x, w: COL, day, list, n: list ? list.length : 0, h: list ? stackH(list) : 0 };
+        if (home) { c.stello = true; sc = c; R.home = true; }
+        R.cols.push(c); R.x += COL + GAP;
       }
-      return { cols, weeks, width: Math.max(0, x - WEEK_GAP), home: !!(sc && cols.includes(sc)) };
-    });
+    }
+    rows.forEach(R => { closeWeek(R); R.width = Math.max(0, R.x - WEEK_GAP); });
     rows = rows.filter(r => r.cols.length);
     if (!rows.length) rows = [{ cols: [], weeks: [], width: 0 }];
     const rc = sc ? rows.findIndex(r => r.home) : Math.floor((rows.length - 1) / 2);
@@ -521,8 +517,10 @@
     const a = { ...cam }, t0 = performance.now(), ease = t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
     const step = now => {
       const t = Math.min(1, (now - t0) / ms), k = ease(t);
+      // Zoom on a straight line: the point that ends at the screen centre travels there
+      // in a straight line while the scale changes smoothly (no swing out and back).
       cam.s = Math.exp(Math.log(a.s) + (Math.log(s) - Math.log(a.s)) * k);
-      cam.x = (a.x * a.s + (x * s - a.x * a.s) * k) / cam.s; cam.y = (a.y * a.s + (y * s - a.y * a.s) * k) / cam.s; apply();
+      cam.x = x - (1 - k) * (x - a.x) * a.s / cam.s; cam.y = y - (1 - k) * (y - a.y) * a.s / cam.s; apply();
       if (t < 1) anim = requestAnimationFrame(step); else { anim = null; cam.x = x; cam.y = y; cam.s = s; apply(); done && done(); settle(); }
     };
     anim = requestAnimationFrame(step);
@@ -571,7 +569,9 @@
     setZoomEl(i, true); itemTop(); writeURL(c.it.slug, !wasFull);
     if (App.openSlug && App.openSlug() && App.openSlug() !== c.it.slug) App.openItem(c.it.slug);   // the details panel follows
     syncActs();
-    if (instant) { stopGlide(); cam.x = t.x; cam.y = t.y; cam.s = t.s; apply(); } else flyTo(t.x, t.y, t.s, 640);
+    // the zoom in shows whole; the picture's box clips only once it has landed
+    if (instant) { stopGlide(); cam.x = t.x; cam.y = t.y; cam.s = t.s; apply(); }
+    else { clipTo(null); flyTo(t.x, t.y, t.s, 640, () => { if (zoomed && zoomed.i === i) clipTo(t.B); }); }
   }
   function refit(ms = 0) {   // the frame changed size (window, details panel): keep the same part of the image at the top
     if (!zoomed || zoomed.i < 0) return;

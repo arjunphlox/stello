@@ -163,9 +163,6 @@ nonisolated struct TimeGridLayout {
             l.reduce(0) { $0 + $1.height } + gap * CGFloat(max(0, l.count - 1))
         }
 
-        let n = D.weeks(in: year)
-        let spec = [(46, n), (38, 45), (31, 37), (23, 30), (16, 22), (8, 15), (1, 7)]
-
         struct Col {
             var x: CGFloat
             var width: CGFloat
@@ -181,36 +178,44 @@ nonisolated struct TimeGridLayout {
         struct Week { let w: Int; let mon: Date; let sun: Date; var x0: CGFloat; var x1: CGFloat; let c0: Int; let c1: Int }
         struct Row { var cols: [Col] = []; var weeks: [Week] = []; var width: CGFloat = 0; var up: CGFloat = 0; var down: CGFloat = 0; var y: CGFloat = 0 }
 
-        // Only days with saves get a column; empty days, weeks and rows take no room
-        // (Arjun, Nov 30 2026, web). The Stello day (this week's Thursday) keeps its column.
-        var rows: [Row] = []
+        // One row per quarter, the newest on top (Arjun, Nov 30 2026, web); days run left to
+        // right in order. Only days with saves get a column; empty days, weeks and quarters
+        // take no room. The Stello day (this week's Thursday) keeps its column. A week across
+        // two quarters splits into a box in each row.
+        var rows = [Row(), Row(), Row(), Row()]
+        var xs: [CGFloat] = [0, 0, 0, 0]
+        var cur: [(w: Int, mon: Date, x0: CGFloat, c0: Int)?] = [nil, nil, nil, nil]
         var stello: (r: Int, c: Int)?
-        for (a, b) in spec {
-            var row = Row()
-            var x: CGFloat = 0
-            if a <= b {
-                for w in a...b {
-                    let mon = D.monday(year: year, week: w), x0 = x, c0 = row.cols.count
-                    for d in 0..<7 {
-                        let day = D.add(days: d, to: mon)
-                        let list = byDay[D.dayKey(day)] ?? []
-                        let isStelloDay = isHome && w == home.week && d == 3
-                        guard !list.isEmpty || isStelloDay else { continue }
-                        if row.cols.count > c0, let prev = row.cols.last, D.month(prev.day) != D.month(day) { x += Self.weekGap - gap }   // a new month mid-week: room for both months' boxes
-                        var cl = Col(x: x, width: col, day: day, list: list, height: list.isEmpty ? 0 : stackHeight(list[...]))
-                        if isStelloDay { cl.stello = true; stello = (rows.count, row.cols.count) }
-                        row.cols.append(cl)
-                        x += col + gap
-                    }
-                    guard row.cols.count > c0 else { continue }   // a week with no saves takes no room
-                    row.weeks.append(Week(w: w, mon: mon, sun: D.add(days: 6, to: mon), x0: x0, x1: x - gap, c0: c0, c1: row.cols.count))
-                    x += Self.weekGap - gap   // room for each week's box
-                }
-            }
-            guard !row.cols.isEmpty else { continue }
-            row.width = max(0, x - Self.weekGap)
-            rows.append(row)
+        func closeWeek(_ r: Int) {
+            guard let k = cur[r] else { return }
+            rows[r].weeks.append(Week(w: k.w, mon: k.mon, sun: D.add(days: 6, to: k.mon), x0: k.x0, x1: xs[r] - gap, c0: k.c0, c1: rows[r].cols.count))
+            xs[r] += Self.weekGap - gap   // room for each week's box
+            cur[r] = nil
         }
+        let n = D.weeks(in: year)
+        for w in 1...max(1, n) {
+            let mon = D.monday(year: year, week: w)
+            for d in 0..<7 {
+                let day = D.add(days: d, to: mon)
+                let list = byDay[D.dayKey(day)] ?? []
+                let isStelloDay = isHome && w == home.week && d == 3
+                guard !list.isEmpty || isStelloDay else { continue }
+                let y = D.year(day)
+                let q = y < year ? 0 : y > year ? 3 : D.month(day) / 3
+                let r = 3 - q
+                if let k = cur[r], k.w != w { closeWeek(r) }
+                if cur[r] == nil { cur[r] = (w, mon, xs[r], rows[r].cols.count) }
+                if let k = cur[r], rows[r].cols.count > k.c0, let prev = rows[r].cols.last, D.month(prev.day) != D.month(day) { xs[r] += Self.weekGap - gap }   // a new month mid-week: room for both months' boxes
+                var cl = Col(x: xs[r], width: col, day: day, list: list, height: list.isEmpty ? 0 : stackHeight(list[...]))
+                if isStelloDay { cl.stello = true; stello = (r, rows[r].cols.count) }
+                rows[r].cols.append(cl)
+                xs[r] += col + gap
+            }
+        }
+        for r in rows.indices { closeWeek(r); rows[r].width = max(0, xs[r] - Self.weekGap) }
+        // drop quarters with no saves (keeping the Stello row's index right)
+        if let st = stello { stello = (rows[..<st.r].filter { !$0.cols.isEmpty }.count, st.c) }
+        rows = rows.filter { !$0.cols.isEmpty }
         if rows.isEmpty { rows.append(Row()) }
         let rc = stello?.r ?? (rows.count - 1) / 2
         hasStello = stello != nil
