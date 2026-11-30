@@ -176,9 +176,7 @@ struct CardSubcards: View {
     var body: some View {
         let layout = panelLayout()
         LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-            topImagesSubCard()
-                .gridCellColumns(columns.count)
-
+            // The pictures and their thumbnails show in the full view (its strip), not again here.
             headerCard(layout.header)
                 .gridCellColumns(columns.count)
 

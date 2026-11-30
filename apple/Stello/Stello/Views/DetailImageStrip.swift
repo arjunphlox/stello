@@ -12,6 +12,10 @@ import UIKit
 struct DetailImageStrip: View {
     @Bindable var item: Item
     var bleedsToTop: Bool = false
+    /// The full view's strip (calendar): thumbnails, Set as cover and Add only; the
+    /// picture they pick shows in the full view through `selection`.
+    var stripOnly = false
+    var selection: Binding<PersistentIdentifier?>? = nil
     @Environment(\.appTheme) private var theme
     @Environment(\.modelContext) private var context
 
@@ -26,7 +30,7 @@ struct DetailImageStrip: View {
     }
 
     private var displayedImage: ItemImage? {
-        if let id = previewImageID,
+        if let id = selection?.wrappedValue ?? previewImageID,
            let match = images.first(where: { $0.persistentModelID == id }) {
             return match
         }
@@ -40,8 +44,25 @@ struct DetailImageStrip: View {
 
     var body: some View {
         VStack(spacing: bleedsToTop ? 8 : 8) {
-            mainImage
-            thumbnailStrip
+            if !stripOnly { mainImage }
+            if stripOnly {
+                HStack(spacing: 8) {
+                    ForEach(images, id: \.persistentModelID) { image in thumbnailButton(for: image) }
+                    addImageControl
+                    if let displayed = displayedImage, !displayed.isPrimary, displayed.hasRenderableCoverData {
+                        Button { setAsCover(displayed) } label: {
+                            Label("Set as cover", systemImage: "scope")
+                                .font(.karst(size: 13)).foregroundStyle(theme.textPrimary)
+                                .padding(.horizontal, 12).frame(height: 32)
+                                .background(Capsule().fill(theme.surfaceRaised))
+                                .overlay(Capsule().stroke(theme.border, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } else {
+                thumbnailStrip
+            }
         }
         .overlay {
             if isDropTargeted {
@@ -118,6 +139,7 @@ struct DetailImageStrip: View {
         let isPreview = displayedImage?.persistentModelID == image.persistentModelID
         return Button {
             previewImageID = image.persistentModelID
+            selection?.wrappedValue = image.persistentModelID
         } label: {
             ZStack(alignment: .bottomTrailing) {
                 if image.hasRenderableCoverData {
@@ -174,6 +196,7 @@ struct DetailImageStrip: View {
             img.isPrimary = img.persistentModelID == image.persistentModelID
         }
         previewImageID = image.persistentModelID
+        selection?.wrappedValue = nil   // the cover shows
         item.updatedAt = .now
         try? context.save()
     }
@@ -187,6 +210,7 @@ struct DetailImageStrip: View {
         if item.images == nil { item.images = [] }
         item.images?.append(img)
         previewImageID = img.persistentModelID
+        selection?.wrappedValue = img.persistentModelID
         item.updatedAt = .now
         try? context.save()
     }

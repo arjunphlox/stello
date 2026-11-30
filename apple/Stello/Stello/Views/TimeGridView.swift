@@ -133,6 +133,8 @@ struct TimeGridView: View {
     @State private var pendingSlug: String?
     /// The full view: the card (index into layout.cards) that fills the frame.
     @State private var full: Int?
+    /// The picture the full view shows when it isn't the cover (picked in the strip).
+    @State private var fullImageID: PersistentIdentifier?
     // Constellation (TimeGridConstellation.swift): the calendar's layout kept while the
     // canvas shows, the save being dragged, the one under the pointer, the drop-to-group box.
     @State private var calLayout = TimeGridLayout()
@@ -163,8 +165,22 @@ struct TimeGridView: View {
 
     private func frameRect(_ s: CGSize) -> CGRect {
         let t = max(frameTop, topInset + 8)
+        // Full view: the thumbnail strip sits between the picture and the bar.
+        let strip: CGFloat = full != nil ? Self.stripHeight + 8 : 0
         return CGRect(x: inset, y: t, width: max(0, s.width - 2 * inset),
-                      height: max(0, s.height - bottomReserve - t))
+                      height: max(0, s.height - bottomReserve - t - strip))
+    }
+    static let stripHeight: CGFloat = 56
+
+    /// The full view's picture: the cover, or the one picked in the strip (its own shape).
+    private var fullShownImage: ItemImage? {
+        guard let id = fullImageID, let item = fullItem else { return nil }
+        return (item.images ?? []).first { $0.persistentModelID == id }
+    }
+    private func fullRect(_ i: Int) -> CGRect {
+        let r = layout.cards[i].rect
+        guard i == full, let img = fullShownImage, let w = img.width, let h = img.height, w > 0, h > 0 else { return r }
+        return CGRect(x: r.minX, y: r.minY, width: r.width, height: (r.width * CGFloat(h) / CGFloat(w)).rounded())
     }
 
     /// Prototype option 2: the frame line breaks 10pt past its rounded corner; the
@@ -203,7 +219,7 @@ struct TimeGridView: View {
     // MARK: - Full view (a save fills the inside of the frame; web fillItem)
 
     private func fullCamera(_ i: Int) -> TimeGridCamera {
-        let f = frameRect(size), r = layout.cards[i].rect, s = f.width / max(1, r.width)
+        let f = frameRect(size), r = fullRect(i), s = f.width / max(1, r.width)
         return TimeGridCamera(x: f.minX - r.minX * s, y: f.minY + fullPad(f, r) - r.minY * s, k: s)
     }
 
@@ -216,21 +232,21 @@ struct TimeGridView: View {
     /// What shows of the full view: the frame, or less when the image is shorter.
     private func fullClip(_ f: CGRect) -> CGRect {
         guard let i = full, i < layout.cards.count else { return f }
-        let r = layout.cards[i].rect, h = r.height * f.width / max(1, r.width)
+        let r = fullRect(i), h = r.height * f.width / max(1, r.width)
         return CGRect(x: f.minX, y: f.minY + fullPad(f, r), width: f.width, height: min(f.height, h.rounded()))
     }
 
     /// A long image scrolls: the camera moves only up and down, between its top and bottom.
     private func clampedFull(_ c: TimeGridCamera) -> TimeGridCamera {
         guard let i = full, i < layout.cards.count else { return c }
-        let t = fullCamera(i), r = layout.cards[i].rect, clip = fullClip(frameRect(size))
+        let t = fullCamera(i), r = fullRect(i), clip = fullClip(frameRect(size))
         let yBottom = clip.maxY - r.maxY * t.k
         return TimeGridCamera(x: t.x, y: min(t.y, max(min(yBottom, t.y), c.y)), k: t.k)
     }
 
     private var fullScrolls: Bool {
         guard let i = full, i < layout.cards.count else { return false }
-        let f = frameRect(size), r = layout.cards[i].rect
+        let f = frameRect(size), r = fullRect(i)
         return r.height * f.width / max(1, r.width) > f.height + 1
     }
 
@@ -243,6 +259,7 @@ struct TimeGridView: View {
         guard i < layout.cards.count, layout.cards[i].index < items.count else { return }
         filled = false
         let first = full == nil
+        if full != i { fullImageID = nil }
         full = i
         onFullView(items[layout.cards[i].index])
         let target = fullCamera(i)
@@ -330,9 +347,9 @@ struct TimeGridView: View {
     @ViewBuilder
     private func fullLayer(_ c: TimeGridCamera) -> some View {
         if let i = full, i < layout.cards.count, let item = fullItem {
-            let r = c.toScreen(layout.cards[i].rect)
+            let r = c.toScreen(fullRect(i))
             ItemCardView(item: item, resolvedColumns: gridColumns, columnWidth: r.width, coverDrawWidth: r.width,
-                         fullView: true, onOpen: nil)
+                         fullView: true, shownImage: fullShownImage, onOpen: nil)
                 .frame(width: r.width, height: r.height, alignment: .top)
                 .offset(x: r.minX, y: r.minY)
         }
@@ -410,31 +427,7 @@ struct TimeGridView: View {
         // folding 10k dates on every body pass slowed panning (10k check p95 63 ms).
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).debounce(for: .milliseconds(300), scheduler: RunLoop.main)) { _ in relayout() }
         .onChange(of: matches) { _, _ in matchVersion &+= 1; if constellation { layout = conLayout() }; updateLabel(force: true) }
-        .onChange(of: constellation) { _, on in switchView(on) }
-        .onChange(of: CanvasStore.shared.con) { _, _ in if constellation, conDrag == nil, groupDrag == nil { layout = conLayout(); updateLabel(force: true) } }
-        .overlay(alignment: .top) {
-            if let notice = CanvasStore.shared.notice {
-                Text(notice)
-                    .font(.karst(size: 13)).foregroundStyle(.white)
-                    .padding(.horizontal, 14).frame(height: 28)
-                    .background(Capsule().fill(.black))
-                    .padding(.top, max(frameTop, topInset + 8) + 28)
-                    .transition(.opacity)
-                    .task(id: notice) { try? await Task.sleep(for: .seconds(2.4)); if CanvasStore.shared.notice == notice { CanvasStore.shared.notice = nil } }
-            }
-        }
-        .onChange(of: CanvasStore.shared.currentID) { _, _ in if constellation { conReload(animated: true) } }
-        .onChange(of: CanvasStore.shared.doc.cards.count) { _, _ in if constellation, conDrag == nil { conReload(animated: false) } }
-        .alert("Name this canvas", isPresented: $savePrompt) {
-            TextField("Canvas name", text: $saveName)
-            Button("Save") { let n = saveName; Task { await CanvasStore.shared.conSaveAs(n); updateLabel(force: true) } }
-            Button("Cancel", role: .cancel) {}
-        }
-        .alert("Rename group", isPresented: Binding(get: { renameGroup != nil }, set: { if !$0 { renameGroup = nil } })) {
-            TextField("Group name", text: $renameText)
-            Button("Rename") { if let id = renameGroup { conRenameGroup(id, renameText) }; renameGroup = nil }
-            Button("Cancel", role: .cancel) { renameGroup = nil }
-        }
+        .modifier(ConChrome(view: self))
         .onChange(of: fullStep) { _, st in
             guard let st else { return }
             if st.delta == 0 { closeFull() } else { stepFull(st.delta) }
@@ -473,6 +466,7 @@ struct TimeGridView: View {
                 conGroupPills(c, f)
             }
             if full != nil { fullLayer(c) }
+
             if !filled && full == nil {
                 framePath(f)
                     .stroke(live ? theme.accentColor : theme.textPrimary.opacity(0.16), lineWidth: live ? 2 : 1)
@@ -488,6 +482,14 @@ struct TimeGridView: View {
                                  radius: filled || full != nil ? radius : 0))
         // the full view's pill sits on the frame line, half outside the clip
         .overlay(alignment: .topLeading) { if full != nil { fullPill(f) } }
+        // the save's pictures, under the picture and outside its clip: a tap shows one; Set as cover and Add beside them
+        .overlay(alignment: .topLeading) {
+            if full != nil, let item = fullItem {
+                DetailImageStrip(item: item, stripOnly: true, selection: $fullImageID)
+                    .frame(width: f.width, height: Self.stripHeight)
+                    .offset(x: f.minX, y: f.maxY + 8)
+            }
+        }
         // Mac full view: a black pill behind the window buttons, like the pills beside
         // them, so they read over a white picture.
         .overlay(alignment: .topLeading) {
@@ -1815,6 +1817,37 @@ struct ConSuggest: Equatable {
 }
 
 extension TimeGridView {
+    /// Constellation's and the full view's hooks on the body (split out so the body type-checks quickly).
+    fileprivate func conChrome<V: View>(_ v: V) -> some View {
+        v
+            .onChange(of: constellation) { _, on in switchView(on) }
+            .onChange(of: fullImageID) { _, _ in if let i = full { interrupt(); cam = fullCamera(i) } }
+            .onChange(of: CanvasStore.shared.con) { _, _ in if constellation, conDrag == nil, groupDrag == nil { layout = conLayout(); updateLabel(force: true) } }
+            .overlay(alignment: .top) {
+            if let notice = CanvasStore.shared.notice {
+                Text(notice)
+                    .font(.karst(size: 13)).foregroundStyle(.white)
+                    .padding(.horizontal, 14).frame(height: 28)
+                    .background(Capsule().fill(.black))
+                    .padding(.top, max(frameTop, topInset + 8) + 28)
+                    .transition(.opacity)
+                    .task(id: notice) { try? await Task.sleep(for: .seconds(2.4)); if CanvasStore.shared.notice == notice { CanvasStore.shared.notice = nil } }
+            }
+        }
+            .onChange(of: CanvasStore.shared.currentID) { _, _ in if constellation { conReload(animated: true) } }
+            .onChange(of: CanvasStore.shared.doc.cards.count) { _, _ in if constellation, conDrag == nil { conReload(animated: false) } }
+            .alert("Name this canvas", isPresented: $savePrompt) {
+            TextField("Canvas name", text: $saveName)
+            Button("Save") { let n = saveName; Task { await CanvasStore.shared.conSaveAs(n); updateLabel(force: true) } }
+            Button("Cancel", role: .cancel) {}
+        }
+            .alert("Rename group", isPresented: Binding(get: { renameGroup != nil }, set: { if !$0 { renameGroup = nil } })) {
+            TextField("Group name", text: $renameText)
+            Button("Rename") { if let id = renameGroup { conRenameGroup(id, renameText) }; renameGroup = nil }
+            Button("Cancel", role: .cancel) { renameGroup = nil }
+        }
+    }
+
     static func cardHeight(_ item: Item) -> CGFloat {
         let aspect = item.coverAspect
         return aspect > 0 ? (col / CGFloat(aspect)).rounded() : 140
@@ -2243,3 +2276,8 @@ extension TimeGridView {
     }
 }
 #endif
+
+private struct ConChrome: ViewModifier {
+    let view: TimeGridView
+    func body(content: Content) -> some View { view.conChrome(content) }
+}

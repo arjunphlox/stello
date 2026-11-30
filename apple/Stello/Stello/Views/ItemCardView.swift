@@ -33,6 +33,8 @@ struct ItemCardView: View {
     /// The calendar's full view: the card fills the frame, so no hover title or dimming,
     /// and the cover decodes sharp at its full size.
     var fullView: Bool = false
+    /// The full view's strip can show another of the save's pictures in place of the cover.
+    var shownImage: ItemImage? = nil
     var onOpen: (() -> Void)? = nil
 
     @Environment(\.appTheme) private var theme
@@ -63,7 +65,7 @@ struct ItemCardView: View {
 
     private static let visualCornerRadius: CGFloat = 4
     private static let selectionOutlineOffset: CGFloat = 4
-    private var primaryImage: ItemImage? { item.coverImage }
+    private var primaryImage: ItemImage? { shownImage ?? item.coverImage }
 
     // Byte count is remembered per image (ItemImage.renderableByteCount), so these
     // don't read the cover file from disk on every render.
@@ -71,7 +73,7 @@ struct ItemCardView: View {
 
     /// The cover, whatever size it's drawn at.
     private var coverBaseKey: String {
-        "\(item.id.uuidString)-\(primaryImage?.renderableByteCount ?? 0)"
+        "\(item.id.uuidString)-\(primaryImage?.renderableByteCount ?? 0)" + (shownImage != nil ? "-\(shownImage!.persistentModelID.hashValue)" : "")
     }
 
     private var coverCacheKey: String { "\(coverBaseKey)-\(coverDecodePixels)" }
