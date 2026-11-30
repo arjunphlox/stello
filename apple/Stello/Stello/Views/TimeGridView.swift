@@ -715,13 +715,14 @@ struct TimeGridView: View {
             case .month: on = mode == .month
             }
             guard on else { continue }
-            let p = c.toScreen(CGPoint(x: g.x, y: g.top))
-            let w = g.width * c.k
+            var p = c.toScreen(CGPoint(x: g.x, y: g.top))
+            var w = g.width * c.k
             var y0 = p.y, y1 = c.toScreen(CGPoint(x: g.x, y: g.bottom)).y
-            if g.kind == .day { y0 -= 4; y1 = y0 } else { y0 -= mode == .day ? 26 : 6; y1 += 6 }
+            // Zoomed out, a week or month's columns sit in one rounded box (same line colour) that clears them.
+            if g.kind == .day { y0 -= 4; y1 = y0 } else { let px = max(0, min(10, TimeGridLayout.gap * c.k / 2 - 3)); y0 -= mode == .day ? 26 : 10; y1 += 10; p.x -= px; w += 2 * px }
             guard p.x < s.width, p.x + w > 0, y0 - 20 < s.height, y1 > 0 else { continue }
-            ctx.fill(Path(CGRect(x: p.x, y: y0, width: w, height: 1)), with: .color(line))
-            if g.kind != .day { ctx.fill(Path(CGRect(x: p.x, y: y1, width: w, height: 1)), with: .color(line)) }
+            if g.kind == .day { ctx.fill(Path(CGRect(x: p.x, y: y0, width: w, height: 1)), with: .color(line)) }
+            else { ctx.stroke(Path(roundedRect: CGRect(x: p.x + 0.5, y: y0 + 0.5, width: w - 1, height: y1 - y0 - 1), cornerRadius: 12), with: .color(line), lineWidth: 1) }
             guard w >= 44 else { continue }
             let size: CGFloat = g.kind == .day ? 11 : g.kind == .week ? 12 : 13
             let color = g.kind == .day ? theme.textDim.opacity(0.5) : theme.textPrimary.opacity(0.5)
@@ -730,8 +731,9 @@ struct TimeGridView: View {
             let botIn = y1 >= f.minY && y1 + 18 <= f.maxY
             let at: CGPoint?
             let anchor: UnitPoint
-            if g.kind == .day || topIn { at = CGPoint(x: p.x, y: y0 - 5); anchor = .bottomLeading }
-            else if botIn { at = CGPoint(x: p.x, y: y1 + 5); anchor = .topLeading }
+            let lx = g.kind == .day ? p.x : p.x + 12
+            if g.kind == .day || topIn { at = CGPoint(x: lx, y: y0 - 5); anchor = .bottomLeading }
+            else if botIn { at = CGPoint(x: lx, y: y1 + 5); anchor = .topLeading }
             else { at = nil; anchor = .topLeading }
             guard let at else { continue }
             var g2 = ctx
