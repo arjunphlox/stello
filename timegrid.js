@@ -157,7 +157,7 @@
         c.top = row.y - c.up; c.bot = row.y + c.down;
         if (c.stello) { put(c.above, c.x, c.top); put(c.below, c.x, row.y + HH / 2 + GAP); }
         else if (c.list) put(c.list, c.x, c.top);
-        else empties.push({ x: c.x, y: c.top, w: COL, h: c.h, fut: c.day > now });
+        else empties.push({ x: c.x, y: c.top, w: COL, h: c.h, fut: c.day > now, t: `${DAYS[c.day.getDay()]} ${c.day.getDate()} ${MONTHS[c.day.getMonth()]}` });
         groups.push({ k: 'day', x: c.x, w: COL, top: c.top, bot: c.bot, t: `${DAYS[c.day.getDay()]} ${c.day.getDate()}` + (c.list ? ` · ${c.n}` : '') });
         minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x + COL); minY = Math.min(minY, c.top); maxY = Math.max(maxY, c.bot);
       });
@@ -306,7 +306,8 @@
     emptyEls.forEach((el, i) => { if (!ew.has(i) || painting) { el.remove(); emptyEls.delete(i); } });
     if (!painting) ew.forEach(i => {
       if (emptyEls.has(i)) return; const e = L.empties[i], el = document.createElement('div');
-      el.className = 'tg-ef' + (e.fut ? ' fut' : ''); el.style.cssText = `left:${e.x}px;top:${e.y}px;width:${e.w}px;height:${e.h}px`;
+      // A day with no saves: one dot (the outline dots' size at any zoom), its date on hover
+      el.className = 'tg-ef' + (e.fut ? ' fut' : ''); el.style.cssText = `left:${e.x + e.w / 2}px;top:${e.y + e.h / 2}px`; el.dataset.d = e.t;
       world.appendChild(el); emptyEls.set(i, el);
     });
     if (painting) { clearCards(); paint(want); }
@@ -344,9 +345,9 @@
   function paint(want) {
     const dpr = devicePixelRatio || 1;
     ictx.setTransform(dpr, 0, 0, dpr, 0, 0); ictx.clearRect(0, 0, VW, VH);
-    const css = getComputedStyle(root), card = css.getPropertyValue('--tg-card').trim() || '#222', empty = css.getPropertyValue('--tg-empty').trim() || 'rgba(128,128,128,.1)';
+    const css = getComputedStyle(root), card = css.getPropertyValue('--tg-card').trim() || '#222', empty = css.getPropertyValue('--tg-dot').trim() || 'rgba(128,128,128,.4)';
     ictx.fillStyle = empty;
-    for (const i of queryEmpty(viewRect(0))) { const e = L.empties[i], [x, y] = toScreen(e.x, e.y); ictx.fillRect(x, y, Math.max(1, e.w * cam.s), e.h * cam.s); }
+    for (const i of queryEmpty(viewRect(0))) { const e = L.empties[i], [x, y] = toScreen(e.x + e.w / 2, e.y + e.h / 2); ictx.beginPath(); ictx.arc(x, y, 4, 0, 7); ictx.fill(); }
     loadQ.forEach(it => loading.delete(it.slug)); loadQ = [];   // only what is in view now
     for (const i of want) {
       const c = L.cards[i], [x, y] = toScreen(c.x, c.y), w = Math.max(1, c.w * cam.s), h = Math.max(1, c.h * cam.s - .5);
@@ -427,7 +428,8 @@
       let vis = false, x, y0, y1, w;
       if (on) {
         [x, y0] = toScreen(g.x, g.top); y1 = toScreen(g.x, g.bot)[1]; w = g.w * cam.s;
-        if (g.k === 'day') { y0 -= 4; y1 = y0; } else { const px = Math.max(0, Math.min(10, GAP * cam.s / 2 - 3)); y0 -= mode === 'day' ? 26 : 10; y1 += 10; x -= px; w += 2 * px; }   // the box clears its columns, never its neighbour's
+        // the day's label line sits 8 above its first save
+        if (g.k === 'day') { y0 -= 8; y1 = y0; } else { const px = Math.max(0, Math.min(10, GAP * cam.s / 2 - 3)); y0 -= mode === 'day' ? 26 : 10; y1 += 10; x -= px; w += 2 * px; }   // the box clears its columns, never its neighbour's
         vis = x < VW && x + w > 0 && y0 - 20 < VH && y1 > 0;
       }
       if (!vis) { if (el.style.display !== 'none') el.style.display = 'none'; continue; }
