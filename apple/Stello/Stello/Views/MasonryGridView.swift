@@ -260,7 +260,8 @@ struct MasonryGridView: View {
                 },
                 onFullView: { fullItem = $0 },
                 fullStep: fullStep,
-                detailsSlug: panelContent == .itemDetail ? selectedItem?.slug : nil
+                detailsSlug: panelContent == .itemDetail ? selectedItem?.slug : nil,
+                constellation: CanvasStore.shared.viewMode == .canvas
             )
             .frame(width: viewport.size.width, height: viewport.size.height)
             .overlay(alignment: .bottom) {
@@ -278,7 +279,7 @@ struct MasonryGridView: View {
                 bottomControlOverlay(safeBottom: viewport.safeAreaInsets.bottom, edge: Self.calendarBarEdge)
                     // With no panel open the calendar spans the whole window (ContentView),
                     // so the bar needs its own trailing window inset.
-                    .padding(.trailing, Self.calendarBarEdge == nil && embedInPanelLayout && panelContent == .none && CanvasStore.shared.viewMode == .grid ? StelloLayout.windowInset : 0)
+                    .padding(.trailing, Self.calendarBarEdge == nil && embedInPanelLayout && panelContent == .none ? StelloLayout.windowInset : 0)
             }
         }
         .onAppear { LaunchClock.gridAppeared(loaded: allItems.count) }

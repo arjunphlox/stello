@@ -113,6 +113,44 @@ nonisolated struct TimeGridLayout {
 
     init() {}
 
+    /// Constellation (prototype): the canvas on the calendar's stage. The Stello card
+    /// stays at the origin; each save sits where the canvas puts it. `ghost` marks the
+    /// faint search matches that aren't on the canvas.
+    private(set) var isConstellation = false
+    /// The canvas's own extent (cards and Stello); `bounds` adds room to pan around it.
+    private(set) var members = CGRect.zero
+    private(set) var ghosts: Set<Int> = []
+
+    init(constellation placed: [(index: Int, rect: CGRect, date: Date, ghost: Bool)], header: CGSize) {
+        isConstellation = true
+        hasStello = true
+        self.header = header
+        var box = CGRect(x: -header.width / 2, y: -header.height / 2, width: header.width, height: header.height)
+        var cards: [Card] = [], g: Set<Int> = []
+        for p in placed {
+            if p.ghost { g.insert(cards.count) } else { box = box.union(p.rect) }
+            cards.append(Card(index: p.index, rect: p.rect, date: p.date))
+        }
+        var all = box
+        for c in cards { all = all.union(c.rect) }
+        self.cards = cards
+        ghosts = g
+        members = box
+        bounds = all.insetBy(dx: -1200, dy: -1200)
+        var byItem: [Int: Int] = [:]
+        for (i, c) in cards.enumerated() { byItem[c.index] = i }
+        cardOfItem = byItem
+        hash = Self.buildHash(cards.map(\.rect))
+    }
+
+    /// A dragged card's new spot (Constellation).
+    mutating func move(card i: Int, to origin: CGPoint) {
+        guard cards.indices.contains(i) else { return }
+        let c = cards[i]
+        cards[i] = Card(index: c.index, rect: CGRect(origin: origin, size: c.rect.size), date: c.date)
+    }
+    mutating func rehash() { hash = Self.buildHash(cards.map(\.rect)) }
+
     /// `frameSize`: the inside of the screen frame, so the Stello card has its shape.
     init(entries: [Entry], year: Int, now: Date, frameSize: CGSize) {
         typealias D = TimeGridDates

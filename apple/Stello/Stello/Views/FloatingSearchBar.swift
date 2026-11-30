@@ -178,7 +178,9 @@ struct TimeGridActionBar: View {
     private var url: URL? { item.sourceURL.flatMap { URL(string: $0) } }
     private var onCanvas: Bool {
         let _ = canvasVersion
-        return CanvasStore.shared.doc.contains(item.slug)
+        let store = CanvasStore.shared
+        if store.viewMode == .canvas, let con = store.con { return con.pos[item.slug] != nil }
+        return store.doc.contains(item.slug)
     }
 
     var body: some View {
@@ -221,7 +223,9 @@ struct TimeGridActionBar: View {
         }
         pill("info.circle", "Details", labels: labels, on: detailsOpen, action: onDetails)
         pill("point.3.connected.trianglepath.dotted", onCanvas ? "On canvas" : "Add to canvas", labels: labels, on: onCanvas) {
-            if !onCanvas { _ = BulkActions.addToCanvas([item]); canvasVersion &+= 1 }
+            if CanvasStore.shared.viewMode == .canvas, CanvasStore.shared.con != nil { CanvasStore.shared.conToggle(item) }
+            else if !onCanvas { _ = BulkActions.addToCanvas([item]) }
+            canvasVersion &+= 1
         }
         if let url {
             ShareLink(item: url) { pillLabel("square.and.arrow.up", "Share", labels: labels, on: false) }
