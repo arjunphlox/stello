@@ -176,7 +176,14 @@ struct CardSubcards: View {
     var body: some View {
         let layout = panelLayout()
         LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
-            // The pictures and their thumbnails show in the full view (its strip), not again here.
+            // The calendar's detail view shows the picture; its thumbnails, Add and Set as
+            // cover come first here (they were a strip under the picture).
+            if DetailPicture.shared.slug == item.slug {
+                SubCard(title: "") {
+                    DetailImageStrip(item: item, stripOnly: true, selection: DetailPicture.shared.selection)
+                }
+                .gridCellColumns(columns.count)
+            }
             headerCard(layout.header)
                 .gridCellColumns(columns.count)
 

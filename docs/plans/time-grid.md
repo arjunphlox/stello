@@ -48,6 +48,14 @@ Budgets: launch to first view under 1 s, no stall over 50 ms while panning on we
 - HTML entities decode on load and import (web, Worker, folder reader, Apple + a one-time repair).
 - Calendar: right-click works on web cards; Mac edge dots show their label; hover titles are light in both themes and hide on small cards; zoomed out, each week and month sits in a rounded box.
 
+## Toolbar and detail view (2026-11-30)
+
+- No outline and no edge dots (calendar and Constellation); the jump menu's Recent / This week replace the Recent dot.
+- The top toolbar is liquid glass at the bottom bar's height (44 web and iPhone, 40 Mac and iPad), one gutter from the top; the Mac window buttons centre on it.
+- "Detail view" (was full view): the picture starts one gutter below the toolbar and ends one gutter above the bar; older / newer sit at the top right on the toolbar's line.
+- The pictures (thumbnails, Add, Set as cover) are the first section of Details (web panel, Mac panel, iPhone inline box); the strip under the picture is gone.
+- An empty day's dot is as wide as its 24 slot, so dots sit 16 apart like saves and columns (at least 3 px on screen).
+
 ## Still open
 
 - Apple canvas count before and after (Arjun to check the canvas list).

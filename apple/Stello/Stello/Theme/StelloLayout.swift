@@ -48,21 +48,20 @@ enum StelloLayout {
     static let headerCountBaselineOffset: CGFloat = 14
     /// macOS: leading gutter inside accent header so wordmark clears native traffic lights.
     static let macTitleBarLeadingInset: CGFloat = 78
-    /// Calendar (time grid) on Mac (Arjun, Nov 29 2026): the frame line sits 24 from
-    /// the sides and 24 above the bottom bar; its top line drops 30 from the window top.
-    /// The window buttons start on the frame's left line and are centred on its top
-    /// line; the 32pt pill starts 17 after them (Safari's gap). Smooth 12 corners.
+    /// Calendar (time grid) on Mac (Arjun, Nov 30 2026): no frame line. Saves fill a box
+    /// 24 from the sides and 24 above the bottom bar; the top toolbar sits 24 from the
+    /// window top. The window buttons start 24 in, centred on the toolbar's 40pt pills;
+    /// the time pill starts 17 after them (Safari's gap). Smooth 12 corners.
     static let calendarFrameInset: CGFloat = 24
     static let calendarFrameRadius: CGFloat = 12
     /// Where the window buttons start: on the frame's left edge.
     static let calendarButtonsX: CGFloat = 24
     /// The bottom bar: 24 from the sides (in line with the frame), 24 from the bottom.
     static let calendarBarBottom: CGFloat = 24
-    /// The frame's top edge. Arjun, Nov 29 2026: 24 put the pill too close to the
-    /// top, 40 left too much above the line; 30 balances it with the other sides.
-    static let calendarFrameTop: CGFloat = 30
-    /// The frame's top line, from the window top (top + half a 1pt line).
-    static let calendarFrameLineY: CGFloat = 30.5
+    /// The top toolbar's top edge: 24, as the bottom bar sits 24 from the bottom.
+    static let calendarFrameTop: CGFloat = 24
+    /// The toolbar's middle line, from the window top: the window buttons centre on it.
+    static let calendarToolbarMidY: CGFloat = 24 + 20
     /// Green button to the time pill (Safari's gap to its first toolbar control).
     static let calendarPillGap: CGFloat = 17
     /// Space the window buttons take (prototype: three 12pt dots, 8 apart). The Mac
