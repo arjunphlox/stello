@@ -120,6 +120,8 @@ struct TimeGridView: View {
     @State private var labelWeek = ""
     @State private var lastLabelAt = Date.distantPast
     @State private var pillWidth: CGFloat = 120
+    /// `-screenshotEdgeHover l` (or r, t, b, now) shows that dot as pointed at, for screenshots.
+    @State private var hoverDot: String? = UserDefaults.standard.string(forKey: "screenshotEdgeHover")
     @State private var months: [TimeGridMonth] = []
     @State private var tagIndex = 0
     @State private var thumbs = TimeGridThumbs()
@@ -748,6 +750,9 @@ struct TimeGridView: View {
         let text: String
         let target: CGPoint?
         let now: Bool
+        /// Which frame edge it sits on: l, r, t or b (where its label opens).
+        var side: String { now ? nowSide : id }
+        var nowSide = "b"
     }
 
     /// A dot on a frame edge sits centred on the 1pt line, which is drawn half a
@@ -807,7 +812,8 @@ struct TimeGridView: View {
             var x = cx + dx * kk, y = cy + dy * kk
             if kx < ky { y = max(f.minY + 24, min(f.maxY - 24, y)) } else { x = max(f.minX + 24, min(f.maxX - 24, x)) }
             if ky <= kx, dy < 0 { x = max(x, pillX + pillWidth + 24) }
-            dots.append(EdgeDot(id: "now", point: onLine(CGPoint(x: x, y: y), f), text: "Recent · back to Stello", target: nil, now: true))
+            let side = kx < ky ? (dx < 0 ? "l" : "r") : (dy < 0 ? "t" : "b")
+            dots.append(EdgeDot(id: "now", point: onLine(CGPoint(x: x, y: y), f), text: "Recent · back to Stello", target: nil, now: true, nowSide: side))
         }
         return dots
     }
@@ -823,15 +829,38 @@ struct TimeGridView: View {
                         Circle().fill(dotColor).frame(width: 8, height: 8)
                         if d.now { Circle().stroke(dotColor.opacity(0.5), lineWidth: 1.5).frame(width: 16, height: 16) }
                     }
+                    .scaleEffect(hoverDot == d.id ? 1.35 : 1)
+                    .animation(.easeOut(duration: 0.15), value: hoverDot == d.id)
                     .frame(width: 24, height: 24)
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help(d.text)
+                // Prototype: pointing at a dot grows it and shows where it goes, in a black pill.
+                .onHover { inside in if inside { hoverDot = d.id } else if hoverDot == d.id { hoverDot = nil } }
+                .overlay { edgeDotLabel(d).opacity(hoverDot == d.id ? 1 : 0).animation(.easeOut(duration: 0.12), value: hoverDot == d.id) }
                 .accessibilityLabel(d.text)
                 .offset(x: d.point.x - 12, y: d.point.y - 12)
             }
         }
+    }
+
+    /// The dot's label: beside it on the left and right edges, under or over it on the top and bottom.
+    private func edgeDotLabel(_ d: EdgeDot) -> some View {
+        let text = Text(d.text).font(.karst(size: 11)).foregroundStyle(.white).lineLimit(1).fixedSize()
+            .padding(.horizontal, 8).frame(height: 20).background(Capsule().fill(.black))
+        let off: CGSize
+        let align: Alignment
+        switch d.side {
+        case "l": off = CGSize(width: 12 + 12, height: 0); align = .leading
+        case "r": off = CGSize(width: -12 - 12, height: 0); align = .trailing
+        case "t": off = CGSize(width: 0, height: 10 + 12 + 10); align = .center
+        default: off = CGSize(width: 0, height: -10 - 12 - 10); align = .center
+        }
+        return text
+            .frame(width: 0, height: 0, alignment: align)
+            .frame(width: 24, height: 24)
+            .offset(off)
+            .allowsHitTesting(false)
     }
 
     // MARK: - Camera motion
@@ -1124,7 +1153,9 @@ struct TimeGridView: View {
             #if DEBUG
             // Screenshot runs: `-screenshotCalendarZoom 0.6` starts zoomed out around Stello.
             let shotZoom = UserDefaults.standard.double(forKey: "screenshotCalendarZoom")
-            if shotZoom > 0 { filled = false; cam = .centred(on: .zero, k: CGFloat(shotZoom), size: size) }
+            // `-screenshotCalendarPanY 1500`: and that far down from it (world points).
+            let panY = CGFloat(UserDefaults.standard.double(forKey: "screenshotCalendarPanY"))
+            if shotZoom > 0 { filled = false; cam = .centred(on: CGPoint(x: 0, y: panY), k: CGFloat(shotZoom), size: size) }
             #endif
             updateLabel(force: true)
         } else if let keepFull {
