@@ -48,7 +48,7 @@
 
   // ---------- state ----------
   let sugg = null;
-  let root, stage, world, ov, ink, ictx, frameSvg, fp, topEl, label, ph, menu, edgeEls, nowEl;
+  let root, stage, world, ov, ink, ictx, topEl, navEl, label, ph, menu;
   let active = false, YEAR = null, VW = 0, VH = 0, VX = 0, VY = 0;
   let L = null;                 // what the stage shows: the year's calendar, or the Constellation canvas
   let Lcal = null;              // the year's calendar layout (kept while Constellation shows)
@@ -66,13 +66,12 @@
     const r = w && h ? h / w : it.has_image ? 630 / 1200 : 1;
     return Math.round(COL * Math.max(.55, Math.min(1.5, r)));
   }
-  // Frame spacing (Arjun, Nov 29 2026, same as the Mac): the line sits one gutter
-  // (24 / 16 / 12) from the sides and above the bottom bar; on desktop its top line
-  // drops 30 so the pill balances the other sides. measure() refreshes these.
-  let INSET = 24, TOP = 30;
+  // Spacing (Arjun, Nov 30 2026, same as the Mac): one gutter (24 / 16 / 12) from the
+  // sides, above the bottom bar and above the top toolbar. measure() refreshes these.
+  let INSET = 24, TOP = 24;
   function frameGaps() {
     const g = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gutter')) || 24;
-    INSET = g; TOP = g >= 24 ? 30 : Math.max(g, 20);
+    INSET = g; TOP = g;
   }
   function botGap() {
     const bar = document.querySelector('.bottom-bar');
@@ -233,9 +232,8 @@
       <div id="tg-stage" aria-label="Your saves as a calendar: one column per day, weeks in rows" tabindex="-1"><div id="tg-world"><div class="tg-hdr" data-hdr="1" role="button" tabindex="0" aria-label="Stello"></div></div></div>
       <canvas id="tg-ink" aria-hidden="true"></canvas><canvas id="tg-lines" aria-hidden="true"></canvas>
       <div id="tg-ov"><div class="tg-oh">Stello<sup></sup></div><div class="tg-otg">${TAGS[0]}</div><div class="tg-ot"></div><div class="tg-groups"></div><div class="tg-pills"></div><div class="tg-cgs"></div></div>
-      <svg id="tg-frame" aria-hidden="true"><path id="tg-fp"/></svg>
-      <div id="tg-top"><button id="tg-back" class="tg-tb" type="button" aria-label="Back to all saves" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="tg-label" type="button" aria-haspopup="menu" aria-expanded="false" title="Go to a time"><span class="ph"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="tg-prev" class="tg-tb" type="button" aria-label="Older save" title="Older (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><button id="tg-next" class="tg-tb" type="button" aria-label="Newer save" title="Newer (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div>
-      <div id="tg-edges" aria-hidden="true">${['l', 'r', 't', 'b'].map(k => `<div class="tg-em ${k}" data-k="${k}"><b></b><i></i><span></span></div>`).join('')}<div class="tg-em now"><b></b><i></i><span>Recent · back to Stello</span></div></div>
+      <div id="tg-top"><button id="tg-back" class="tg-tb" type="button" aria-label="Back to all saves" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="tg-label" type="button" aria-haspopup="menu" aria-expanded="false" title="Go to a time"><span class="ph"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
+      <div id="tg-nav"><button id="tg-prev" class="tg-tb" type="button" aria-label="Older save" title="Older (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><button id="tg-next" class="tg-tb" type="button" aria-label="Newer save" title="Newer (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div>
       <div id="tg-menu" role="menu" aria-label="Go to a time"></div>
       <div id="tg-a11y" class="sr-only" aria-live="polite"></div>
       <nav id="tg-list" class="sr-only" aria-label="Saves in view, oldest first"><ul></ul></nav>`;
@@ -262,9 +260,8 @@
     document.body.appendChild(sugg);
     stage = root.querySelector('#tg-stage'); world = root.querySelector('#tg-world'); ov = root.querySelector('#tg-ov');
     ink = root.querySelector('#tg-ink'); ictx = ink.getContext('2d');
-    frameSvg = root.querySelector('#tg-frame'); fp = root.querySelector('#tg-fp');
     topEl = root.querySelector('#tg-top'); label = root.querySelector('#tg-label'); ph = label.querySelector('.ph'); menu = root.querySelector('#tg-menu');
-    edgeEls = [...root.querySelectorAll('.tg-em:not(.now)')]; nowEl = root.querySelector('.tg-em.now');
+    navEl = root.querySelector('#tg-nav');
     bindInput();
   }
 
@@ -310,7 +307,7 @@
     emptyEls.forEach((el, i) => { if (!ew.has(i) || painting) { el.remove(); emptyEls.delete(i); } });
     if (!painting) ew.forEach(i => {
       if (emptyEls.has(i)) return; const e = L.empties[i], el = document.createElement('div');
-      // A day with no saves: one dot (the outline dots' size at any zoom), its date on hover
+      // A day with no saves: one dot as wide as its 24 slot (16 to the next, like saves), its date on hover
       el.className = 'tg-ef' + (e.fut ? ' fut' : ''); el.style.cssText = `left:${e.x + e.w / 2}px;top:${e.y + e.h / 2}px`; el.dataset.d = e.t;
       world.appendChild(el); emptyEls.set(i, el);
     });
@@ -351,7 +348,7 @@
     ictx.setTransform(dpr, 0, 0, dpr, 0, 0); ictx.clearRect(0, 0, VW, VH);
     const css = getComputedStyle(root), card = css.getPropertyValue('--tg-card').trim() || '#222', empty = css.getPropertyValue('--tg-dot').trim() || 'rgba(128,128,128,.4)';
     ictx.fillStyle = empty;
-    for (const i of queryEmpty(viewRect(0))) { const e = L.empties[i], [x, y] = toScreen(e.x + e.w / 2, e.y + e.h / 2); ictx.beginPath(); ictx.arc(x, y, 4, 0, 7); ictx.fill(); }
+    for (const i of queryEmpty(viewRect(0))) { const e = L.empties[i], [x, y] = toScreen(e.x + e.w / 2, e.y + e.h / 2); ictx.beginPath(); ictx.arc(x, y, Math.max(1.5, DOT_W * cam.s / 2), 0, 7); ictx.fill(); }   // as wide as its slot: 16 between dots, like between saves
     loadQ.forEach(it => loading.delete(it.slug)); loadQ = [];   // only what is in view now
     for (const i of want) {
       const c = L.cards[i], [x, y] = toScreen(c.x, c.y), w = Math.max(1, c.w * cam.s), h = Math.max(1, c.h * cam.s - .5);
@@ -416,11 +413,11 @@
       ot.innerHTML = esc(c.it.title || '') + (kl ? `<span class="card-kind-line">${esc(kl)}</span>` : ''); ot.style.width = Math.max(0, w - 24) + 'px'; ot.style.maxHeight = Math.max(0, h - 52) + 'px';
       ot.style.transform = `translate(${x0 + 12}px,${y0 + 12}px)`; ot.classList.toggle('on', w >= 140 && h - 52 >= 36);   // too small: only the URL pill
     } else ot.classList.remove('on');
-    drawNow();
     drawCon();
   }
-  const STRIP = 64;   // the full view's thumbnail strip, between the picture and the bar
-  function frameBox() { return { l: INSET, t: TOP, r: VW - INSET, b: VH - botGap() - (zoomed && zoomed.i >= 0 && stripOn ? STRIP : 0) }; }
+  // The box saves fill (no line drawn since Nov 30): one gutter from the sides and above
+  // the bar. The detail view starts below the top toolbar, the same gutter under it.
+  function frameBox() { return { l: INSET, t: zoomed && zoomed.i >= 0 ? TOP + BAR_H + INSET : TOP, r: VW - INSET, b: VH - botGap() }; }
   function drawGroups() {
     const weeks = VW / ((7 * COL + 7 * GAP) * cam.s);
     const mode = weeks <= 1.15 ? 'day' : weeks <= 4.6 ? 'wk' : 'mo';
@@ -449,72 +446,17 @@
       const topIn = y0 - 18 >= F.t && y0 <= F.b, botIn = y1 >= F.t && y1 + 18 <= F.b;
       st.style.visibility = lv || (topIn ? '' : 'hidden'); sb.style.visibility = lv || (!topIn && botIn ? '' : 'hidden');
     }
-    drawEdges(mode);
   }
-  function drawEdges(mode) {
-    const F = frameBox(), kind = mode === 'mo' ? 'mo' : 'wk', on = !zoomed && VIEW === 'cal';   // Constellation: only Recent
-    const list = on ? L.groups.filter(g => g.k === kind) : [];
-    const short = g => kind === 'mo' ? g.t : g.t.split(' • ')[0];
-    const probe = { l: [F.l - 8, (F.t + F.b) / 2], r: [F.r + 8, (F.t + F.b) / 2], t: [(F.l + F.r) / 2, F.t - 8], b: [(F.l + F.r) / 2, F.b + 8] };
-    edgeEls.forEach(el => {
-      const k = el.dataset.k; let best = null, bs = Infinity;
-      const [px, py] = probe[k], wx = cam.x + (px - VW / 2) / cam.s, wy = cam.y + (py - VH / 2) / cam.s;
-      for (const g of list) {
-        const [x0, y0] = toScreen(g.x, g.top), x1 = x0 + g.w * cam.s, y1 = toScreen(g.x, g.bot)[1];
-        if ((k === 'l' && x0 >= F.l) || (k === 'r' && x1 <= F.r) || (k === 't' && y0 >= F.t) || (k === 'b' && y1 <= F.b)) continue;
-        const dx = Math.max(0, g.x - wx, wx - (g.x + g.w)), dy = Math.max(0, g.top - wy, wy - g.bot);
-        const sc = k === 'l' || k === 'r' ? dx + dy * 3 : dy + dx * 3;
-        if (sc < bs) { bs = sc; best = { g, x0, x1, y0, y1 }; }
-      }
-      el.classList.toggle('on', !!best); el._g = best && best.g;
-      if (!best) return;
-      const txt = short(best.g);
-      if (el._t !== txt) { el._t = txt; el.lastElementChild.textContent = k === 'l' ? '← ' + txt : k === 'r' ? txt + ' →' : k === 't' ? '↑ ' + txt : '↓ ' + txt; }
-      const cy = Math.max(F.t + 40, Math.min(F.b - 40, (Math.max(best.y0, F.t) + Math.min(best.y1, F.b)) / 2));
-      const cx = Math.max(F.l + 80, Math.min(F.r - 80, (Math.max(best.x0, F.l) + Math.min(best.x1, F.r)) / 2));
-      el.style.transform = k === 'l' ? `translate(${F.l}px,${cy}px)` : k === 'r' ? `translate(${F.r}px,${cy}px)` : k === 't' ? `translate(${cx}px,${F.t}px)` : `translate(${cx}px,${F.b}px)`;
-    });
-  }
-  function drawNow() {
-    const [hy] = homeWeek(), F = frameBox();
-    let visible = false, sx = 0, sy = 0;
-    if ((YEAR === hy || VIEW === 'con') && L.stello) {
-      [sx, sy] = toScreen(0, 0); const hw = L.HW * cam.s / 2, hh = L.HH * cam.s / 2;
-      visible = sx + hw > 0 && sx - hw < VW && sy + hh > 0 && sy - hh < VH;
-    } else { sx = VW / 2; sy = -1e6; }   // another year: Recent sits on the top edge
-    nowEl.classList.toggle('on', !(visible || zoomed));
-    if (visible || zoomed) return;
-    const cx = (F.l + F.r) / 2, cy = (F.t + F.b) / 2, dx = sx - cx, dy = sy - cy;
-    const kx = ((F.r - F.l) / 2) / Math.abs(dx || 1e-6), ky = ((F.b - F.t) / 2) / Math.abs(dy || 1e-6), k = Math.min(kx, ky);
-    const side = kx < ky ? (dx < 0 ? 'l' : 'r') : (dy < 0 ? 't' : 'b');
-    ['l', 'r', 't', 'b'].forEach(c => nowEl.classList.toggle(c, c === side));
-    let x = cx + dx * k, y = cy + dy * k;
-    if (side === 't' || side === 'b') x = Math.max(F.l + 24, Math.min(F.r - 24, x)); else y = Math.max(F.t + 24, Math.min(F.b - 24, y));
-    if (side === 't') x = Math.max(x, topEl.getBoundingClientRect().right - VX + 24);
-    nowEl.style.transform = `translate(${x}px,${y}px)`;
-  }
-
-  // ---------- frame + pill ----------
-  const R = 12; let LX = 46;
-  let gapW = 0, gapTarget = 0, gapAnim = null;
-  function framePath() {
-    const F = frameBox(), l = F.l + .5, t = F.t + .5, r = F.r - .5, b = F.b - .5, g0 = LX - 6, g1 = LX - 6 + gapW;
-    return `M${g1},${t} H${r - R} A${R},${R} 0 0 1 ${r},${t + R} V${b - R} A${R},${R} 0 0 1 ${r - R},${b} H${l + R} A${R},${R} 0 0 1 ${l},${b - R} V${t + R} A${R},${R} 0 0 1 ${l + R},${t} H${g0}`;
-  }
+  // ---------- top toolbar ----------
+  // Glass pills the bottom bar's height, one gutter from the top and the left;
+  // the detail view's older / newer at the top right, on the same line.
+  const R = 12, BAR_H = 44;
   function placeFrame() {
     const dpr = devicePixelRatio || 1;
     ink.width = VW * dpr; ink.height = VH * dpr; ink.style.width = VW + 'px'; ink.style.height = VH + 'px';
-    frameSvg.setAttribute('viewBox', `0 0 ${VW} ${VH}`); frameSvg.setAttribute('width', VW); frameSvg.setAttribute('height', VH);
-    LX = INSET + R + 10;
-    topEl.style.left = LX + 'px'; topEl.style.top = (TOP + .5 - 16) + 'px';   // pill centred on the top line
-    menu.style.left = LX + 'px'; menu.style.top = (TOP + 22) + 'px';
-    fp.setAttribute('d', framePath());
-  }
-  function gapNow() { setGap(topEl.offsetWidth + 12); }
-  function setGap(w) {
-    gapTarget = w; if (gapAnim) return;
-    const step = () => { gapW += (gapTarget - gapW) * (RM ? 1 : .22); if (Math.abs(gapTarget - gapW) < .5) gapW = gapTarget; fp.setAttribute('d', framePath()); gapAnim = gapW === gapTarget ? null : requestAnimationFrame(step); };
-    gapAnim = requestAnimationFrame(step);
+    topEl.style.left = INSET + 'px'; topEl.style.top = TOP + 'px';
+    navEl.style.right = INSET + 'px'; navEl.style.top = TOP + 'px';
+    menu.style.left = INSET + 'px'; menu.style.top = (TOP + BAR_H + 8) + 'px';
   }
   let liveT, isLive = false, weekT;
   function live() {
@@ -579,9 +521,9 @@
   function swapLabel(main, week, key) {
     shown = key || main;
     const h = esc(main) + (week ? ' <span class="w">· ' + esc(week) + '</span>' : '');
-    if (RM || !ph.innerHTML) { ph.innerHTML = h; gapNow(); return; }
+    if (RM || !ph.innerHTML) { ph.innerHTML = h; return; }
     ph.classList.add('out');
-    setTimeout(() => { ph.innerHTML = h; ph.classList.remove('out'); ph.classList.add('in'); void ph.offsetWidth; ph.classList.remove('in'); gapNow(); }, 140);
+    setTimeout(() => { ph.innerHTML = h; ph.classList.remove('out'); ph.classList.add('in'); void ph.offsetWidth; ph.classList.remove('in'); }, 140);
   }
 
   // ---------- camera ----------
@@ -613,7 +555,7 @@
     const x = r.x + (VW / 2 - F.l) / s, y = r.y + (VH / 2 - F.t) / s;
     if (instant) { stopGlide(); cam.x = x; cam.y = y; cam.s = s; apply(); } else flyTo(x, y, s, 640);
   }
-  function unfill() { if (!zoomed) return; if (zoomed.i >= 0) { leaveItem(); return; } zoomed = null; root.classList.remove('filled'); clipTo(null); shown = ''; requestAnimationFrame(gapNow); }
+  function unfill() { if (!zoomed) return; if (zoomed.i >= 0) { leaveItem(); return; } zoomed = null; root.classList.remove('filled'); clipTo(null); shown = ''; }
   function zoomOutStello() { const r = hdrRect(); unfill(); flyTo(r.x + r.w / 2, r.y + r.h / 2, outS(r), 640); }
 
   // ---------- full view: a save fills the inside of the frame ----------
@@ -639,11 +581,9 @@
     if (zoomed && zoomed.i >= 0 && zoomed.i !== i) setZoomEl(zoomed.i, false);
     closeMenu(); hovered = null;
     if (!zoomed || zoomed.i !== i) shownImg.delete(c.it.slug);
-    stripOn = pictures(c.it).length > 0;
-    zoomed = { i, slug: c.it.slug };   // so the frame leaves room for the strip
+    zoomed = { i, slug: c.it.slug };   // so the box starts below the toolbar
     const t = fillTarget(i), wasFull = !!wasFullFlag;
     zoomed = { i, slug: c.it.slug, cx: t.x, yTop: t.y, yMax: Math.max(t.y, t.yMax) };
-    renderStrip();
     root.classList.add('filled', 'fc'); html.classList.add('tg-fc'); clipTo(t.B);
     setZoomEl(i, true); itemTop(); writeURL(c.it.slug, !wasFull);
     if (App.openSlug && App.openSlug() && App.openSlug() !== c.it.slug) App.openItem(c.it.slug);   // the details panel follows
@@ -653,7 +593,7 @@
   function refit(ms = 0) {   // the frame changed size (window, details panel): keep the same part of the image at the top
     if (!zoomed || zoomed.i < 0) return;
     const t = fillTarget(zoomed.i), B = clipBox || frameBox(), topWorld = cam.y - (VH / 2 - B.t) / cam.s;
-    zoomed.cx = t.x; zoomed.yTop = t.y; zoomed.yMax = Math.max(t.y, t.yMax); clipTo(t.B); renderStrip();
+    zoomed.cx = t.x; zoomed.yTop = t.y; zoomed.yMax = Math.max(t.y, t.yMax); clipTo(t.B);
     const y = Math.min(zoomed.yMax, Math.max(t.y, topWorld + (VH / 2 - t.B.t) / t.s));
     if (ms) flyTo(t.x, y, t.s, ms); else { cam.x = t.x; cam.y = y; cam.s = t.s; apply(); }
   }
@@ -661,10 +601,8 @@
     if (!zoomed || zoomed.i < 0) return;
     setZoomEl(zoomed.i, false);
     zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); clipTo(null); shown = '';
-    renderStrip();
     if (App.openSlug && App.openSlug()) App.closeItem();
     writeURL(null);
-    requestAnimationFrame(gapNow);
   }
   function zoomOutItem() {
     if (!zoomed || zoomed.i < 0) return;
@@ -891,11 +829,6 @@
     const pl = ov.querySelector('.tg-pills');
     pl.addEventListener('mouseover', e => { const p = e.target.closest('.tg-op'); if (p) { hovered = +p.dataset.i; drawOverlay(); } });
     pl.addEventListener('mouseout', e => { if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest('.tg-op, .tg-card')) { hovered = null; drawOverlay(); } });
-    root.querySelector('#tg-edges').addEventListener('click', e => {
-      const em = e.target.closest('.tg-em'); if (!em) return;
-      if (em.classList.contains('now')) { goRecent(); return; }
-      const g = em._g; if (g) flyTo(g.x + g.w / 2, (g.top + g.bot) / 2, cam.s, 700);
-    });
     bindSearch();
     label.addEventListener('click', e => { e.stopPropagation(); if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.i >= 0) openItemMenu(); else if (VIEW === 'con') openConMenu(); else openMenu(); });
     bindActs();
@@ -1089,40 +1022,12 @@
     const ki = keep != null ? L.bySlug.get(keep) : null;
     if (ki != null) fillItem(ki, true); else { if (keep) leaveItem(); apply(); }
   }
-  // ---------- Full view: the thumbnail strip ----------
-  // Between the picture and the bar: the save's pictures (the cover marked), a tap
-  // shows one in the full view, "Set as cover" for another one, and Add.
-  let stripOn = false;
+  // ---------- Detail view: its pictures ----------
+  // The thumbnails live in the Details panel (its first section, app.js); a tap there
+  // shows that picture here (window.StelloCalendar.showPicture).
   function pictures(it) {
     const imgs = (it.images || []).filter(x => x && x.path);
     return imgs.length ? imgs : it.image_path ? [{ path: it.image_path, is_primary: true, width: it.image_width, height: it.image_height }] : [];
-  }
-  function renderStrip() {
-    let el = root.querySelector('#tg-strip');
-    if (!el) {
-      el = document.createElement('div'); el.id = 'tg-strip'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Pictures');
-      root.appendChild(el);
-      el.addEventListener('click', async e => {
-        const c = zoomed && zoomed.i >= 0 && L.cards[zoomed.i]; if (!c) return;
-        const b = e.target.closest('[data-path]');
-        if (b && b.dataset.cover) { const u = await App.setCover(c.it.slug, b.dataset.path); if (u) { App.toast && App.toast('Cover set'); renderStrip(); } return; }
-        if (b) { const pic = pictures(c.it).find(x => x.path === b.dataset.path); if (pic) showPicture(c, pic); }
-      });
-      el.addEventListener('change', async e => {
-        const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
-        const c = zoomed && zoomed.i >= 0 && L.cards[zoomed.i]; if (!c) return;
-        const u = await App.addImage(c.it.slug, f);
-        if (u) { const fresh = App.item(c.it.slug) || u; c.it = fresh; const n = [...(fresh.images || [])].reverse().find(i => i.source === 'manual'); if (n) showPicture(c, n); else renderStrip(); }
-      });
-    }
-    const c = zoomed && zoomed.i >= 0 && L.cards[zoomed.i];
-    if (!c || !stripOn) { el.classList.remove('on'); return; }
-    const pics = pictures(c.it), cur = shownImg.get(c.it.slug) || pics.find(p => p.is_primary) || pics[0], cover = pics.find(p => p.is_primary) || pics[0];
-    el.innerHTML = pics.map(p => `<button type="button" class="tg-th${p.path === cur.path ? ' on' : ''}" data-path="${esc(p.path)}" aria-label="${p === cover ? 'Cover picture' : 'Picture'}"><img src="${esc(p.path)}" alt="">${p === cover ? '<i></i>' : ''}</button>`).join('') +
-      `<label class="tg-th add" aria-label="Add a picture">+<input type="file" accept="image/*" hidden></label>` +
-      (cur && cover && cur.path !== cover.path ? `<button type="button" class="tg-setcover" data-path="${esc(cur.path)}" data-cover="1">Set as cover</button>` : '');
-    const F = frameBox(); el.style.top = (F.b + 8) + 'px'; el.style.left = F.l + 'px'; el.style.width = (F.r - F.l) + 'px';
-    el.classList.add('on');
   }
   function showPicture(c, pic) {
     shownImg.set(c.it.slug, pic);
@@ -1130,7 +1035,13 @@
     setZoomEl(i, true);
     const t = fillTarget(i); zoomed.cx = t.x; zoomed.yTop = t.y; zoomed.yMax = Math.max(t.y, t.yMax); clipTo(t.B);
     stopGlide(); cam.x = t.x; cam.y = t.y; cam.s = t.s; apply();
-    renderStrip(); drawOverlay();
+    drawOverlay();
+  }
+  function showPictureBySlug(slug, path) {
+    const c = zoomed && zoomed.i >= 0 && L.cards[zoomed.i]; if (!c || c.it.slug !== slug) return false;
+    const fresh = App.item(slug); if (fresh) c.it = fresh;
+    const pic = pictures(c.it).find(x => x.path === path); if (!pic) return false;
+    showPicture(c, pic); return true;
   }
 
   // ---------- Constellation ----------
@@ -1239,7 +1150,6 @@
     shown = ''; scheduleLabel();
     if (v === 'con') fitCon(false);
     else { cam.s = Math.max(minS(), Math.min(maxS(), cam.s)); flyTo(0, 0, Math.min(cam.s, outS(hdrRect())), 700); }
-    requestAnimationFrame(gapNow);
   }
   // The stored canvas changed (another device, Add to Canvas, a switch): show it as it is now.
   let conSig = '';
@@ -1553,7 +1463,6 @@
       // Animated switch back from Constellation.
       if (!RM && root.animate) root.animate([{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
     }
-    requestAnimationFrame(gapNow);
   }
   function wantActive() { return true; }
   const wantView = () => html.classList.contains('view-con') ? 'con' : 'cal';
@@ -1563,10 +1472,10 @@
     new MutationObserver(() => { setActive(wantActive()); if (active && YEAR != null && wantView() !== VIEW) setView(wantView()); }).observe(html, { attributes: true, attributeFilter: ['class'] });
     document.addEventListener('stello:canvas', () => { if (active && VIEW === 'con' && !(drag && drag.card)) reloadCon(); });
     document.addEventListener('stello:canvas-focus', e => { const slug = e.detail && e.detail.slug; if (!slug) return; const go = () => { const i = L.bySlug.get(slug); if (i != null) { const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); } }; if (VIEW !== 'con') { html.classList.add('view-con'); setTimeout(go, 760); } else go(); });
-    document.addEventListener('stello:results', () => { if (active) requestAnimationFrame(gapNow); clearTimeout(relayT); relayT = setTimeout(() => relayout(true), 120); });
+    document.addEventListener('stello:results', () => { clearTimeout(relayT); relayT = setTimeout(() => relayout(true), 120); });
     document.addEventListener('stello:themechange', () => { if (active && painting) render(); });
     let rz;
-    const onResize = () => { clearTimeout(rz); rz = setTimeout(() => { if (!active) return; const z = zoomed; measure(); placeFrame(); if (z && z.i >= 0) { refit(); syncActs(); gapNow(); return; } clearCards(); layout(); renderGroups(); if (z) fillStello(true); else { clampCam(); apply(); } gapNow(); }, 120); };
+    const onResize = () => { clearTimeout(rz); rz = setTimeout(() => { if (!active) return; const z = zoomed; measure(); placeFrame(); if (z && z.i >= 0) { refit(); syncActs(); return; } clearCards(); layout(); renderGroups(); if (z) fillStello(true); else { clampCam(); apply(); } }, 120); };
     addEventListener('resize', onResize);
     const pc = document.getElementById('panels-container');
     if (pc && window.ResizeObserver) new ResizeObserver(onResize).observe(pc);
@@ -1577,7 +1486,7 @@
       if (RM) { next(); return; }
       otg.classList.add('out'); setTimeout(() => { next(); otg.classList.remove('out'); }, 400);
     }, 4000);
-    window.StelloCalendar = { _debug: () => ({ L, cam, rendered: rendered.size, painting }), openItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; fillItem(i); return true; }, flyToItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); return true; }, active: () => active };
+    window.StelloCalendar = { showPicture: showPictureBySlug, shownPath: slug => { const p = zoomed && zoomed.i >= 0 && zoomed.slug === slug && shownImg.get(slug); return p ? p.path : null; }, _debug: () => ({ L, cam, rendered: rendered.size, painting }), openItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; fillItem(i); return true; }, flyToItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); return true; }, active: () => active };
   }
   if (window.StelloApp) init();
   else document.addEventListener('stello:ready', init, { once: true });
