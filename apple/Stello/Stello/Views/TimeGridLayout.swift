@@ -76,6 +76,7 @@ nonisolated struct TimeGridLayout {
     struct Empty {
         let rect: CGRect
         let future: Bool
+        var day: Date = .distantPast
     }
 
     enum Kind { case day, week, month }
@@ -277,7 +278,7 @@ nonisolated struct TimeGridLayout {
                 } else if !cl.list.isEmpty {
                     put(cl.list[...], from: top)
                 } else {
-                    empties.append(Empty(rect: CGRect(x: cl.x, y: top, width: col, height: cl.height), future: cl.day > now))
+                    empties.append(Empty(rect: CGRect(x: cl.x, y: top, width: col, height: cl.height), future: cl.day > now, day: cl.day))
                 }
                 let label = "\(D.days[D.weekday(cl.day)]) \(D.day(cl.day))" + (cl.list.isEmpty ? "" : " · \(cl.list.count)")
                 groups.append(Group(kind: .day, x: cl.x, width: col, top: top, bottom: bot, text: label, short: label, start: cl.day))

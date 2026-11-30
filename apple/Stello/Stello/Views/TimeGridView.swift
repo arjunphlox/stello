@@ -143,6 +143,8 @@ struct TimeGridView: View {
     @State private var slugIndex: [String: Int] = [:]
     @State private var conDrag: (i: Int, origin: CGPoint)?
     @State private var hoverCard: Int?
+    /// The empty day whose dot is under the pointer (its date shows above it).
+    @State private var hoverEmpty: Int?
     @State private var conSuggest: ConSuggest?
     @State private var conFeatures = ConFeatures()
     @State private var savePrompt = false
@@ -521,6 +523,16 @@ struct TimeGridView: View {
         }
         .contentShape(Rectangle())
         .onContinuousHover { phase in
+            if !layout.isConstellation {   // an empty day's dot shows its date
+                var hit: Int?
+                if case .active(let p) = phase, full == nil, !filled {
+                    let w = cam.toWorld(p), pad = 10 / cam.k
+                    hit = layout.empties(in: CGRect(x: w.x - pad, y: w.y - pad, width: 2 * pad, height: 2 * pad)).first { i in
+                        let e = layout.empties[i]; return hypot((e.rect.midX - w.x) * cam.k, (e.rect.midY - w.y) * cam.k) <= 10
+                    }
+                }
+                if hit != hoverEmpty { hoverEmpty = hit }
+            }
             guard layout.isConstellation, conDrag == nil else { if hoverCard != nil { hoverCard = nil }; return }
             if case .active(let p) = phase { let i = layout.card(at: cam.toWorld(p)); if i != hoverCard { hoverCard = i } } else if hoverCard != nil { hoverCard = nil }
         }
@@ -654,13 +666,27 @@ struct TimeGridView: View {
             let r = c.toScreen(layout.headerRect)
             ctx.fill(Path(roundedRect: r, cornerRadius: filled ? 0 : 6 * c.k), with: .color(theme.accentColor))
         }
-        if !painting {
+        // A day with no saves: one dot, the outline dots' size at any zoom (Arjun, Nov 30).
+        do {
             let view = c.toWorld(CGRect(origin: .zero, size: s))
             for i in layout.empties(in: view) {
-                let e = layout.empties[i]
-                ctx.fill(Path(roundedRect: c.toScreen(e.rect), cornerRadius: 2 * c.k),
-                         with: .color(theme.textPrimary.opacity(e.future ? 0.05 : 0.09)))
+                let e = layout.empties[i], p = c.toScreen(CGPoint(x: e.rect.midX, y: e.rect.midY))
+                let r: CGFloat = hoverEmpty == i ? 4 * 1.35 : 4
+                ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)),
+                         with: .color(theme.textDim.opacity(e.future ? 0.45 : 1)))
             }
+        }
+        if let h = hoverEmpty, h < layout.empties.count {
+            let e = layout.empties[h], p = c.toScreen(CGPoint(x: e.rect.midX, y: e.rect.midY))
+            let d = e.day
+            let label = "\(TimeGridDates.days[TimeGridDates.weekday(d)]) \(TimeGridDates.day(d)) \(TimeGridDates.months[TimeGridDates.month(d)])"
+            let t = ctx.resolve(Text(label).font(.karst(size: 11)).foregroundStyle(.white))
+            let sz = t.measure(in: CGSize(width: 300, height: 30))
+            let box = CGRect(x: p.x - sz.width / 2 - 8, y: p.y - 10 - 20, width: sz.width + 16, height: 20)
+            ctx.fill(Path(roundedRect: box, cornerRadius: 10), with: .color(.black))
+            ctx.draw(t, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
+        }
+        if !painting {
             for i in inView {
                 let card = layout.cards[i]
                 guard card.index < items.count, let id = itemID(card.index),
@@ -719,10 +745,14 @@ struct TimeGridView: View {
             var w = g.width * c.k
             var y0 = p.y, y1 = c.toScreen(CGPoint(x: g.x, y: g.bottom)).y
             // Zoomed out, a week or month's columns sit in one rounded box (same line colour) that clears them.
-            if g.kind == .day { y0 -= 4; y1 = y0 } else { let px = max(0, min(10, TimeGridLayout.gap * c.k / 2 - 3)); y0 -= mode == .day ? 26 : 10; y1 += 10; p.x -= px; w += 2 * px }
+            // the day's label line sits 8 above its first save
+            if g.kind == .day { y0 -= 8; y1 = y0 } else { let px = max(0, min(10, TimeGridLayout.gap * c.k / 2 - 3)); y0 -= mode == .day ? 26 : 10; y1 += 10; p.x -= px; w += 2 * px }
             guard p.x < s.width, p.x + w > 0, y0 - 20 < s.height, y1 > 0 else { continue }
             if g.kind == .day { ctx.fill(Path(CGRect(x: p.x, y: y0, width: w, height: 1)), with: .color(line)) }
-            else { ctx.stroke(Path(roundedRect: CGRect(x: p.x + 0.5, y: y0 + 0.5, width: w - 1, height: y1 - y0 - 1), cornerRadius: 12), with: .color(line), lineWidth: 1) }
+            // only a week or month wholly inside the frame gets its rounded box (less clutter)
+            else if p.x >= f.minX, p.x + w <= f.maxX, y0 >= f.minY, y1 <= f.maxY {
+                ctx.stroke(Path(roundedRect: CGRect(x: p.x + 0.5, y: y0 + 0.5, width: w - 1, height: y1 - y0 - 1), cornerRadius: 12), with: .color(line), lineWidth: 1)
+            }
             guard w >= 44 else { continue }
             let size: CGFloat = g.kind == .day ? 11 : g.kind == .week ? 12 : 13
             let color = g.kind == .day ? theme.textDim.opacity(0.5) : theme.textPrimary.opacity(0.5)
