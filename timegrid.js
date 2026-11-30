@@ -427,7 +427,7 @@
       let vis = false, x, y0, y1, w;
       if (on) {
         [x, y0] = toScreen(g.x, g.top); y1 = toScreen(g.x, g.bot)[1]; w = g.w * cam.s;
-        if (g.k === 'day') { y0 -= 4; y1 = y0; } else { y0 -= mode === 'day' ? 26 : 6; y1 += 6; }
+        if (g.k === 'day') { y0 -= 4; y1 = y0; } else { y0 -= mode === 'day' ? 26 : 10; y1 += 10; x -= 10; w += 20; }   // the box clears its columns
         vis = x < VW && x + w > 0 && y0 - 20 < VH && y1 > 0;
       }
       if (!vis) { if (el.style.display !== 'none') el.style.display = 'none'; continue; }
