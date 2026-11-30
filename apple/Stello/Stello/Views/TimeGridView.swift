@@ -124,8 +124,6 @@ struct TimeGridView: View {
     @State private var labelWeek = ""
     @State private var lastLabelAt = Date.distantPast
     @State private var pillWidth: CGFloat = 120
-    /// `-screenshotEdgeHover l` (or r, t, b, now) shows that dot as pointed at, for screenshots.
-    @State private var hoverDot: String? = UserDefaults.standard.string(forKey: "screenshotEdgeHover")
     @State private var months: [TimeGridMonth] = []
     @State private var tagIndex = 0
     @State private var thumbs = TimeGridThumbs()
@@ -135,8 +133,8 @@ struct TimeGridView: View {
     @State private var pendingSlug: String?
     /// The full view: the card (index into layout.cards) that fills the frame.
     @State private var full: Int?
-    /// The picture the full view shows when it isn't the cover (picked in the strip).
-    @State private var fullImageID: PersistentIdentifier?
+    /// The picture the detail view shows when it isn't the cover (picked in the Details panel's pictures).
+    private var fullImageID: PersistentIdentifier? { DetailPicture.shared.id }
     // Constellation (TimeGridConstellation.swift): the calendar's layout kept while the
     // canvas shows, the save being dragged, the one under the pointer, the drop-to-group box.
     @State private var calLayout = TimeGridLayout()
@@ -167,15 +165,24 @@ struct TimeGridView: View {
 
     // MARK: - Frame
 
+    /// The box saves fill (no line drawn since Nov 30). The detail view starts below the
+    /// top toolbar, one inset under it, as its bottom sits one inset above the bar.
     private func frameRect(_ s: CGSize) -> CGRect {
-        let t = max(frameTop, topInset + 8)
-        // Full view: the thumbnail strip sits between the picture and the bar.
-        let strip: CGFloat = full != nil ? Self.stripHeight + 8 : 0
-        var h = max(0, s.height - bottomReserve - t - strip)
+        let t = full != nil ? toolbarTop + barHeight + inset : toolbarTop
+        var h = max(0, s.height - bottomReserve - t)
         if full != nil && inlineDetails { h = max(160, (h * 0.42).rounded()) }   // the details take the rest
         return CGRect(x: inset, y: t, width: max(0, s.width - 2 * inset), height: h)
     }
-    static let stripHeight: CGFloat = 56
+    /// The top toolbar (window buttons, pills, back, older / newer): its top edge.
+    private var toolbarTop: CGFloat { max(frameTop, topInset + 8) }
+    /// The bottom bar's pill height: 40 on Mac and iPad, 44 on iPhone.
+    private var barHeight: CGFloat {
+        #if os(iOS)
+        StelloLayout.controlBarHeight(compactPhone: UIDevice.current.userInterfaceIdiom == .phone)
+        #else
+        StelloLayout.controlBarHeight(compactPhone: false)
+        #endif
+    }
 
     /// The full view's picture: the cover, or the one picked in the strip (its own shape).
     private var fullShownImage: ItemImage? {
@@ -188,9 +195,8 @@ struct TimeGridView: View {
         return CGRect(x: r.minX, y: r.minY, width: r.width, height: (r.width * CGFloat(h) / CGFloat(w)).rounded())
     }
 
-    /// Prototype option 2: the frame line breaks 10pt past its rounded corner; the
-    /// window buttons (if any) sit in that gap, then the time pill 12pt after them.
-    private var gapStart: CGFloat { openCorner ? inset : inset + radius + 10 }
+    /// The window buttons (if any) start one inset from the left, then the time pill after them.
+    private var gapStart: CGFloat { inset }
     private var pillX: CGFloat { gapStart + (windowButtons > 0 ? windowButtons + pillGap : 0) }
     #if os(macOS)
     private let pillGap = StelloLayout.calendarPillGap
@@ -264,8 +270,9 @@ struct TimeGridView: View {
         guard i < layout.cards.count, layout.cards[i].index < items.count else { return }
         filled = false
         let first = full == nil
-        if full != i { fullImageID = nil }
+        if full != i { DetailPicture.shared.id = nil }
         full = i
+        DetailPicture.shared.slug = items[layout.cards[i].index].slug
         onFullView(items[layout.cards[i].index])
         let target = fullCamera(i)
         // the open details panel follows the save
@@ -279,6 +286,7 @@ struct TimeGridView: View {
         guard full != nil else { return }
         if let item = fullItem, detailsSlug == item.slug { onOpen(item) }   // closes its details panel
         full = nil
+        DetailPicture.shared.slug = nil; DetailPicture.shared.id = nil
         onFullView(nil)
         updateLabel(force: true)
     }
@@ -360,53 +368,64 @@ struct TimeGridView: View {
         }
     }
 
+    /// A pill in the top toolbar: liquid glass like the bottom bar's, its height.
+    private func glassPill<V: View>(_ v: V, accent: Bool = false) -> some View {
+        v.font(.karst(size: 14))
+            .lineLimit(1)
+            .foregroundStyle(accent ? theme.accentContrast : theme.textPrimary)
+            .padding(.horizontal, 16)
+            .frame(height: barHeight)
+            .background(Capsule().fill(accent ? theme.accentColor : theme.surfaceRaised.opacity(StelloLayout.controlBarGlassFillOpacity)))
+            .overlay(Capsule().stroke(accent ? .clear : theme.border, lineWidth: 1))
+            .glassEffect(.regular.interactive(), in: .capsule)
+            .contentShape(Capsule())
+    }
+
+    private func roundGlass(_ icon: String, _ help: String, _ act: @escaping () -> Void) -> some View {
+        StelloGlassIconButton(systemName: icon, style: .controlBar, controlBarDiameter: barHeight,
+                              controlBarSymbolSize: StelloLayout.controlBarSymbolSize(compactPhone: barHeight > 40),
+                              label: help, action: act)
+    }
+
+    /// The detail view's toolbar: back and the pill at the left, older / newer at the top right.
     private func fullPill(_ f: CGRect) -> some View {
         let item = fullItem
         let title = Self.shortTitle(item.map { $0.title.isEmpty ? $0.displayLink : $0.title } ?? "")
         let date = full.flatMap { $0 < layout.cards.count ? Self.fullDate(layout.cards[$0].date) : nil } ?? ""
-        let round: (String, String, @escaping () -> Void) -> AnyView = { icon, help, act in
-            AnyView(Button(action: act) {
-                Image(systemName: icon).font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white).frame(width: 32, height: 32)
-                    .background(Circle().fill(.black)).contentShape(Circle())
-            }
-            .buttonStyle(.plain).help(help))
-        }
-        return HStack(spacing: 6) {
-            round("chevron.left", "Back (Esc)") { closeFull() }
-            Menu {
-                Section(layout.isConstellation ? "Near it on this canvas" : "Saved the same day") {
-                    ForEach(sameDay, id: \.self) { j in
-                        let idx = layout.cards[j].index
-                        Button { if j != full { openFull(j, animated: false) } } label: {
-                            Text(Self.shortTitle(items[idx].title.isEmpty ? items[idx].displayLink : items[idx].title))
-                            Text(j == full ? "open" : Self.clock(layout.cards[j].date))
+        let nav: CGFloat = 2 * barHeight + 8
+        return ZStack(alignment: .topLeading) {
+            HStack(spacing: 8) {
+                roundGlass("chevron.left", "Back (Esc)") { closeFull() }
+                Menu {
+                    Section(layout.isConstellation ? "Near it on this canvas" : "Saved the same day") {
+                        ForEach(sameDay, id: \.self) { j in
+                            let idx = layout.cards[j].index
+                            Button { if j != full { openFull(j, animated: false) } } label: {
+                                Text(Self.shortTitle(items[idx].title.isEmpty ? items[idx].displayLink : items[idx].title))
+                                Text(j == full ? "open" : Self.clock(layout.cards[j].date))
+                            }
                         }
                     }
+                } label: {
+                    glassPill(HStack(spacing: 6) {
+                        Text(title)
+                        if !date.isEmpty { Text("· \(date)").opacity(0.6) }
+                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(0.7)
+                    })
                 }
-            } label: {
-                HStack(spacing: 6) {
-                    Text(title)
-                    if !date.isEmpty { Text("· \(date)").opacity(0.6) }
-                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(0.7)
-                }
-                .font(.karst(size: 13))
-                .lineLimit(1)
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .frame(height: 32)
-                .background(Capsule().fill(.black))
-                .contentShape(Capsule())
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            round("chevron.left", "Older (←)") { stepFull(-1) }
-            round("chevron.right", "Newer (→)") { stepFull(1) }
+            .frame(maxWidth: max(0, size.width - pillX - inset - nav - 16), alignment: .leading)
+            .offset(x: pillX, y: toolbarTop)
+            HStack(spacing: 8) {
+                roundGlass("chevron.left", "Older (←)") { stepFull(-1) }
+                roundGlass("chevron.right", "Newer (→)") { stepFull(1) }
+            }
+            .offset(x: size.width - inset - nav, y: toolbarTop)
         }
-        .frame(maxWidth: max(0, size.width - pillX - inset), alignment: .leading)
-        .offset(x: pillX, y: f.minY + 0.5 - 16)
     }
 
     private func fillCamera() -> TimeGridCamera {
@@ -475,25 +494,17 @@ struct TimeGridView: View {
             }
             if full != nil { fullLayer(c) }
 
-            if !filled && full == nil {
-                framePath(f)
-                    .stroke(live ? theme.accentColor : theme.textPrimary.opacity(0.16), lineWidth: live ? 2 : 1)
-                    .allowsHitTesting(false)
-            }
-            if !filled && full == nil {
-                edgeDots(c, s, f)
-                topPill(f)
-            }
+            if !filled && full == nil { topPill(f) }
         }
         .frame(width: s.width, height: s.height, alignment: .topLeading)
         .clipShape(TimeGridClip(rect: full != nil ? fullClip(f) : filled ? f : CGRect(origin: .zero, size: s),
                                  radius: filled || full != nil ? radius : 0))
-        // the full view's pill sits on the frame line, half outside the clip
+        // the detail view's toolbar, above its picture and outside its clip
         .overlay(alignment: .topLeading) { if full != nil { fullPill(f) } }
-        // iPhone: the details under the strip, in their own rounded box
+        // iPhone: the details under the picture, in their own rounded box (its pictures first)
         .overlay(alignment: .topLeading) {
             if full != nil, inlineDetails, let item = fullItem {
-                let top = f.maxY + 8 + Self.stripHeight + 8
+                let top = f.maxY + 8
                 ScrollView { CardSubcards(item: item).padding(12) }
                     .frame(width: f.width, height: max(0, s.height - bottomReserve - top - 4))
                     .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(theme.surfaceRaised))
@@ -503,21 +514,14 @@ struct TimeGridView: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        // the save's pictures, under the picture and outside its clip: a tap shows one; Set as cover and Add beside them
-        .overlay(alignment: .topLeading) {
-            if full != nil, let item = fullItem {
-                DetailImageStrip(item: item, stripOnly: true, selection: $fullImageID)
-                    .frame(width: f.width, height: Self.stripHeight)
-                    .offset(x: f.minX, y: f.maxY + 8)
-            }
-        }
-        // Mac full view: a black pill behind the window buttons, like the pills beside
-        // them, so they read over a white picture.
+        // Mac detail view: a glass pill behind the window buttons, like the pills beside them.
         .overlay(alignment: .topLeading) {
             if full != nil, openCorner {
-                Capsule().fill(.black)
-                    .frame(width: windowButtons + 16, height: 32)
-                    .offset(x: gapStart - 8, y: f.minY + 0.5 - 16)
+                Capsule().fill(theme.surfaceRaised.opacity(StelloLayout.controlBarGlassFillOpacity))
+                    .overlay(Capsule().stroke(theme.border, lineWidth: 1))
+                    .glassEffect(.regular, in: .capsule)
+                    .frame(width: windowButtons + 16, height: barHeight)
+                    .offset(x: gapStart - 8, y: toolbarTop)
                     .allowsHitTesting(false)
             }
         }
@@ -526,9 +530,9 @@ struct TimeGridView: View {
             if !layout.isConstellation {   // an empty day's dot shows its date
                 var hit: Int?
                 if case .active(let p) = phase, full == nil, !filled {
-                    let w = cam.toWorld(p), pad = 10 / cam.k
+                    let reach = max(10, TimeGridLayout.dotWidth * cam.k / 2), w = cam.toWorld(p), pad = reach / cam.k
                     hit = layout.empties(in: CGRect(x: w.x - pad, y: w.y - pad, width: 2 * pad, height: 2 * pad)).first { i in
-                        let e = layout.empties[i]; return hypot((e.rect.midX - w.x) * cam.k, (e.rect.midY - w.y) * cam.k) <= 10
+                        let e = layout.empties[i]; return hypot((e.rect.midX - w.x) * cam.k, (e.rect.midY - w.y) * cam.k) <= reach
                     }
                 }
                 if hit != hoverEmpty { hoverEmpty = hit }
@@ -666,12 +670,14 @@ struct TimeGridView: View {
             let r = c.toScreen(layout.headerRect)
             ctx.fill(Path(roundedRect: r, cornerRadius: filled ? 0 : 6 * c.k), with: .color(theme.accentColor))
         }
-        // A day with no saves: one dot, the outline dots' size at any zoom (Arjun, Nov 30).
+        // A day with no saves: one dot as wide as its slot, so dots sit 16 apart like
+        // saves and columns (Arjun, Nov 30); never under 3pt on screen.
+        let dotR = max(1.5, TimeGridLayout.dotWidth * c.k / 2)
         do {
             let view = c.toWorld(CGRect(origin: .zero, size: s))
             for i in layout.empties(in: view) {
                 let e = layout.empties[i], p = c.toScreen(CGPoint(x: e.rect.midX, y: e.rect.midY))
-                let r: CGFloat = hoverEmpty == i ? 4 * 1.35 : 4
+                let r: CGFloat = hoverEmpty == i ? dotR * 1.35 : dotR
                 ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)),
                          with: .color(theme.textDim.opacity(e.future ? 0.45 : 1)))
             }
@@ -682,7 +688,7 @@ struct TimeGridView: View {
             let label = "\(TimeGridDates.days[TimeGridDates.weekday(d)]) \(TimeGridDates.day(d)) \(TimeGridDates.months[TimeGridDates.month(d)])"
             let t = ctx.resolve(Text(label).font(.karst(size: 11)).foregroundStyle(.white))
             let sz = t.measure(in: CGSize(width: 300, height: 30))
-            let box = CGRect(x: p.x - sz.width / 2 - 8, y: p.y - 10 - 20, width: sz.width + 16, height: 20)
+            let box = CGRect(x: p.x - sz.width / 2 - 8, y: p.y - dotR - 6 - 20, width: sz.width + 16, height: 20)
             ctx.fill(Path(roundedRect: box, cornerRadius: 10), with: .color(.black))
             ctx.draw(t, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
         }
@@ -794,24 +800,6 @@ struct TimeGridView: View {
         }
     }
 
-    private func framePath(_ f: CGRect) -> Path {
-        let l = f.minX + 0.5, t = f.minY + 0.5, r = f.maxX - 0.5, b = f.maxY - 0.5, rad = radius
-        let g0 = gapStart - 6, g1 = pillX - 6 + pillWidth + 12
-        var p = Path()
-        p.move(to: CGPoint(x: g1, y: t))
-        p.addArc(tangent1End: CGPoint(x: r, y: t), tangent2End: CGPoint(x: r, y: b), radius: rad)
-        p.addArc(tangent1End: CGPoint(x: r, y: b), tangent2End: CGPoint(x: l, y: b), radius: rad)
-        p.addArc(tangent1End: CGPoint(x: l, y: b), tangent2End: CGPoint(x: l, y: t), radius: rad)
-        if openCorner {
-            // The left side stops below the window buttons (their radius + 6).
-            p.addLine(to: CGPoint(x: l, y: t + 13))
-            return p
-        }
-        p.addArc(tangent1End: CGPoint(x: l, y: t), tangent2End: CGPoint(x: r, y: t), radius: rad)
-        p.addLine(to: CGPoint(x: g0, y: t))
-        return p
-    }
-
     // MARK: - Top pill + jump menu
 
     private func topPill(_ f: CGRect) -> some View {
@@ -830,18 +818,11 @@ struct TimeGridView: View {
             }
             }
         } label: {
-            HStack(spacing: 6) {
+            glassPill(HStack(spacing: 6) {
                 Text(labelMain.isEmpty ? "Stello" : labelMain)
                 if !labelWeek.isEmpty { Text("· \(labelWeek)").opacity(0.6) }
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(0.7)
-            }
-            .font(.karst(size: 13))
-            .lineLimit(1)
-            .foregroundStyle(live ? theme.accentContrast : .white)
-            .padding(.horizontal, 14)
-            .frame(height: 32)
-            .background(Capsule().fill(live ? theme.accentColor : .black))
-            .contentShape(Capsule())
+            }, accent: live)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
@@ -849,7 +830,7 @@ struct TimeGridView: View {
         .fixedSize()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
         .help("Go to a time")
-        .offset(x: pillX, y: f.minY + 0.5 - 16)   // centred on the 1pt line
+        .offset(x: pillX, y: toolbarTop)
     }
 
     private struct MenuYear: Identifiable {
@@ -864,127 +845,6 @@ struct TimeGridView: View {
             if out.last?.year == m.year { out[out.count - 1].months.append(m) } else { out.append(MenuYear(year: m.year, months: [m])) }
         }
         return out
-    }
-
-    // MARK: - Edge dots
-
-    private struct EdgeDot: Identifiable {
-        let id: String
-        let point: CGPoint
-        let text: String
-        let target: CGPoint?
-        let now: Bool
-        /// Which frame edge it sits on: l, r, t or b (where its label opens).
-        var side: String { now ? nowSide : id }
-        var nowSide = "b"
-    }
-
-    /// A dot on a frame edge sits centred on the 1pt line, which is drawn half a
-    /// point inside the frame rect.
-    private func onLine(_ p: CGPoint, _ f: CGRect) -> CGPoint {
-        var q = p
-        if abs(q.x - f.minX) < 1 { q.x = f.minX + 0.5 } else if abs(q.x - f.maxX) < 1 { q.x = f.maxX - 0.5 }
-        if abs(q.y - f.minY) < 1 { q.y = f.minY + 0.5 } else if abs(q.y - f.maxY) < 1 { q.y = f.maxY - 0.5 }
-        return q
-    }
-
-    private func edgeDotList(_ c: TimeGridCamera, _ s: CGSize, _ f: CGRect) -> [EdgeDot] {
-        let mode = labelMode(c, s)
-        let kind: TimeGridLayout.Kind = mode == .month ? .month : .week
-        let list = layout.groups.filter { $0.kind == kind }
-        var dots: [EdgeDot] = []
-        let probes: [(String, CGPoint)] = [("l", CGPoint(x: f.minX - 8, y: f.midY)), ("r", CGPoint(x: f.maxX + 8, y: f.midY)),
-                                           ("t", CGPoint(x: f.midX, y: f.minY - 8)), ("b", CGPoint(x: f.midX, y: f.maxY + 8))]
-        for (side, probe) in probes where !layout.isConstellation {
-            let w = c.toWorld(probe)
-            var best: (g: TimeGridLayout.Group, x0: CGFloat, x1: CGFloat, y0: CGFloat, y1: CGFloat)?
-            var bs = CGFloat.infinity
-            for g in list {
-                let x0 = g.x * c.k + c.x, x1 = x0 + g.width * c.k
-                let y0 = g.top * c.k + c.y, y1 = g.bottom * c.k + c.y
-                if (side == "l" && x0 >= f.minX) || (side == "r" && x1 <= f.maxX)
-                    || (side == "t" && y0 >= f.minY) || (side == "b" && y1 <= f.maxY) { continue }
-                let dx = max(0, g.x - w.x, w.x - (g.x + g.width)), dy = max(0, g.top - w.y, w.y - g.bottom)
-                let sc = side == "l" || side == "r" ? dx + dy * 3 : dy + dx * 3
-                if sc < bs { bs = sc; best = (g, x0, x1, y0, y1) }
-            }
-            guard let b = best else { continue }
-            let cy = max(f.minY + 40, min(f.maxY - 40, (max(b.y0, f.minY) + min(b.y1, f.maxY)) / 2))
-            let cx = max(f.minX + 80, min(f.maxX - 80, (max(b.x0, f.minX) + min(b.x1, f.maxX)) / 2))
-            let pt: CGPoint
-            let arrow: String
-            switch side {
-            case "l": pt = CGPoint(x: f.minX, y: cy); arrow = "← \(b.g.short)"
-            case "r": pt = CGPoint(x: f.maxX, y: cy); arrow = "\(b.g.short) →"
-            case "t": pt = CGPoint(x: cx, y: f.minY); arrow = "↑ \(b.g.short)"
-            default: pt = CGPoint(x: cx, y: f.maxY); arrow = "↓ \(b.g.short)"
-            }
-            if side == "t", pt.x < pillX + pillWidth + 24 { continue }
-            dots.append(EdgeDot(id: side, point: onLine(pt, f), text: arrow,
-                                target: CGPoint(x: b.g.x + b.g.width / 2, y: (b.g.top + b.g.bottom) / 2), now: false))
-        }
-        // Recent: the Stello card, when it's off screen (or another year is showing).
-        var sx = s.width / 2, sy: CGFloat = -1e6, visible = false
-        if (year == homeYear || layout.isConstellation) && layout.hasStello {
-            let r = c.toScreen(layout.headerRect)
-            sx = r.midX; sy = r.midY
-            visible = r.maxX > 0 && r.minX < s.width && r.maxY > 0 && r.minY < s.height
-        }
-        if !visible {
-            let cx = f.midX, cy = f.midY, dx = sx - cx, dy = sy - cy
-            let kx = (f.width / 2) / max(abs(dx), 1e-6), ky = (f.height / 2) / max(abs(dy), 1e-6), kk = min(kx, ky)
-            var x = cx + dx * kk, y = cy + dy * kk
-            if kx < ky { y = max(f.minY + 24, min(f.maxY - 24, y)) } else { x = max(f.minX + 24, min(f.maxX - 24, x)) }
-            if ky <= kx, dy < 0 { x = max(x, pillX + pillWidth + 24) }
-            let side = kx < ky ? (dx < 0 ? "l" : "r") : (dy < 0 ? "t" : "b")
-            dots.append(EdgeDot(id: "now", point: onLine(CGPoint(x: x, y: y), f), text: "Recent · back to Stello", target: nil, now: true, nowSide: side))
-        }
-        return dots
-    }
-
-    private func edgeDots(_ c: TimeGridCamera, _ s: CGSize, _ f: CGRect) -> some View {
-        let dotColor = live ? theme.accentColor : theme.textDim
-        return ZStack(alignment: .topLeading) {
-            ForEach(edgeDotList(c, s, f)) { d in
-                Button {
-                    if let t = d.target { fly(to: clamped(.centred(on: t, k: cam.k, size: size)), duration: 0.7) } else { goRecent(fill: false) }
-                } label: {
-                    ZStack {
-                        Circle().fill(dotColor).frame(width: 8, height: 8)
-                        if d.now { Circle().stroke(dotColor.opacity(0.5), lineWidth: 1.5).frame(width: 16, height: 16) }
-                    }
-                    .scaleEffect(hoverDot == d.id ? 1.35 : 1)
-                    .animation(.easeOut(duration: 0.15), value: hoverDot == d.id)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                // Prototype: pointing at a dot grows it and shows where it goes, in a black pill.
-                .onHover { inside in if inside { hoverDot = d.id } else if hoverDot == d.id { hoverDot = nil } }
-                .overlay { edgeDotLabel(d).opacity(hoverDot == d.id ? 1 : 0).animation(.easeOut(duration: 0.12), value: hoverDot == d.id) }
-                .accessibilityLabel(d.text)
-                .offset(x: d.point.x - 12, y: d.point.y - 12)
-            }
-        }
-    }
-
-    /// The dot's label: beside it on the left and right edges, under or over it on the top and bottom.
-    private func edgeDotLabel(_ d: EdgeDot) -> some View {
-        let text = Text(d.text).font(.karst(size: 11)).foregroundStyle(.white).lineLimit(1).fixedSize()
-            .padding(.horizontal, 8).frame(height: 20).background(Capsule().fill(.black))
-        let off: CGSize
-        let align: Alignment
-        switch d.side {
-        case "l": off = CGSize(width: 12 + 12, height: 0); align = .leading
-        case "r": off = CGSize(width: -12 - 12, height: 0); align = .trailing
-        case "t": off = CGSize(width: 0, height: 10 + 12 + 10); align = .center
-        default: off = CGSize(width: 0, height: -10 - 12 - 10); align = .center
-        }
-        return text
-            .frame(width: 0, height: 0, alignment: align)
-            .frame(width: 24, height: 24)
-            .offset(off)
-            .allowsHitTesting(false)
     }
 
     // MARK: - Camera motion
@@ -1875,7 +1735,7 @@ extension TimeGridView {
     fileprivate func conChrome<V: View>(_ v: V) -> some View {
         v
             .onChange(of: constellation) { _, on in switchView(on) }
-            .onChange(of: fullImageID) { _, _ in if let i = full { interrupt(); cam = fullCamera(i) } }
+            .onChange(of: DetailPicture.shared.id) { _, _ in if let i = full { interrupt(); cam = fullCamera(i) } }
         .onChange(of: inlineDetails) { _, _ in if let i = full { withAnimation(.smooth(duration: 0.3)) { interrupt(); cam = fullCamera(i) } } }
             .onChange(of: CanvasStore.shared.con) { _, _ in if constellation, conDrag == nil, groupDrag == nil { layout = conLayout(); updateLabel(force: true) } }
             .overlay(alignment: .top) {
@@ -1884,7 +1744,7 @@ extension TimeGridView {
                     .font(.karst(size: 13)).foregroundStyle(.white)
                     .padding(.horizontal, 14).frame(height: 28)
                     .background(Capsule().fill(.black))
-                    .padding(.top, max(frameTop, topInset + 8) + 28)
+                    .padding(.top, toolbarTop + barHeight + 8)
                     .transition(.opacity)
                     .task(id: notice) { try? await Task.sleep(for: .seconds(2.4)); if CanvasStore.shared.notice == notice { CanvasStore.shared.notice = nil } }
             }

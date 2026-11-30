@@ -1353,6 +1353,34 @@
     </div>`;
   }
 
+  // The detail view's pictures, first in the panel (Arjun, Nov 30 2026; they were a
+  // strip under the picture): thumbnails with a cover dot, Add, and Set as cover when
+  // the detail view shows another one. A tap shows that picture in the detail view.
+  function shownPicturePath(item) {
+    const cal = window.StelloCalendar && window.StelloCalendar.shownPath && window.StelloCalendar.shownPath(item.slug);
+    return cal || (panelPreview.slug === item.slug ? panelPreview.path : null);
+  }
+  function picturesCardHTML(item) {
+    const images = (item.images || []).filter(i => i && i.path);
+    const seeded = images.length === 0 && item.image_path
+      ? [{ path: item.image_path, source: 'og', is_primary: true }] : images;
+    const cover = seeded.find(i => i.is_primary) || seeded[0] || null;
+    const sp = shownPicturePath(item);
+    const shown = (sp && seeded.find(i => i.path === sp)) || cover;
+    const thumbs = seeded.map(img => `<button type="button" class="sub-thumb js-preview${shown && img.path === shown.path ? ' is-active' : ''}" data-path="${escAttr(img.path)}" aria-label="${img === cover ? 'Cover picture' : 'Picture'}">
+        <img src="${escAttr(img.path)}" alt="">${img === cover ? '<span class="sub-cover-dot"></span>' : ''}
+      </button>`).join('');
+    const setCover = shown && cover && shown.path !== cover.path
+      ? `<button type="button" class="sub-pics-cover js-set-cover" data-path="${escAttr(shown.path)}">${icon('crosshair')}Set as cover</button>` : '';
+    return `<section class="sub-card sub-pics" aria-label="Pictures">
+      <div class="sub-thumbs">${thumbs}
+        <label class="sub-thumb sub-add-tile" aria-label="Add a picture">${icon('plus')}<span>Add</span>
+          <input type="file" accept="image/*" class="sr-only">
+        </label>
+      </div>${setCover}
+    </section>`;
+  }
+
   function topImagesHTML(item, panel) {
     const typed = panel.isTyped ? imagesWithRoles(item, panel.topRoles) : [];
     const inner = typed.length
@@ -1481,8 +1509,9 @@
   // then Why save? / Tags / Key snippets / Actions.
   function buildPanelBodyHTML(item) {
     const panel = panelLayoutFor(item);
-    // The pictures and their thumbnails show in the full view (its strip), not again here.
+    // The picture itself shows in the detail view; its thumbnails come first here.
     return `<div class="sub-grid">
+      ${picturesCardHTML(item)}
       ${headerCardHTML(panel.header)}
       ${panel.cards.map(c => cardHTML(item, c)).join('')}
       ${enrichmentCardsHTML(item, panel)}
@@ -1519,6 +1548,7 @@
       const preview = t.closest('.js-preview');
       if (preview) {
         panelPreview.slug = slug; panelPreview.path = preview.dataset.path;
+        if (window.StelloCalendar && window.StelloCalendar.showPicture) window.StelloCalendar.showPicture(slug, preview.dataset.path);
         rerenderPanelBody(bodyEl, item);
         return;
       }
@@ -1574,7 +1604,10 @@
       });
       if (updated) {
         const newest = [...updated.images].reverse().find(i => i.source === 'manual');
-        if (newest) { panelPreview.slug = slug; panelPreview.path = newest.path; }
+        if (newest) {
+          panelPreview.slug = slug; panelPreview.path = newest.path;
+          if (window.StelloCalendar && window.StelloCalendar.showPicture) window.StelloCalendar.showPicture(slug, newest.path);
+        }
         rerenderPanelBody(bodyEl, updated);
       }
     });

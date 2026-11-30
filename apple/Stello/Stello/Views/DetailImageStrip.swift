@@ -8,12 +8,23 @@ import AppKit
 import UIKit
 #endif
 
+/// The calendar's detail view and its Details: the picture picked in the Details'
+/// pictures (first in the panel, Arjun Nov 30 2026) shows in the detail view.
+@Observable final class DetailPicture {
+    static let shared = DetailPicture()
+    /// The save the detail view shows; nil while it's closed.
+    var slug: String?
+    /// The picture it shows when that isn't the cover.
+    var id: PersistentIdentifier?
+    var selection: Binding<PersistentIdentifier?> { Binding(get: { self.id }, set: { self.id = $0 }) }
+}
+
 /// Cover image + horizontal thumbnail strip with PhotosPicker add control.
 struct DetailImageStrip: View {
     @Bindable var item: Item
     var bleedsToTop: Bool = false
-    /// The full view's strip (calendar): thumbnails, Set as cover and Add only; the
-    /// picture they pick shows in the full view through `selection`.
+    /// The detail view's pictures (calendar, first in its Details): thumbnails, Add and
+    /// Set as cover only; the picture they pick shows in the detail view through `selection`.
     var stripOnly = false
     var selection: Binding<PersistentIdentifier?>? = nil
     @Environment(\.appTheme) private var theme
@@ -47,8 +58,12 @@ struct DetailImageStrip: View {
             if !stripOnly { mainImage }
             if stripOnly {
                 HStack(spacing: 8) {
-                    ForEach(images, id: \.persistentModelID) { image in thumbnailButton(for: image) }
-                    addImageControl
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(images, id: \.persistentModelID) { image in thumbnailButton(for: image) }
+                            addImageControl
+                        }
+                    }
                     if let displayed = displayedImage, !displayed.isPrimary, displayed.hasRenderableCoverData {
                         Button { setAsCover(displayed) } label: {
                             Label("Set as cover", systemImage: "scope")

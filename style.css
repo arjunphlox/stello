@@ -2568,6 +2568,18 @@ button.sub-ref:hover { border-color: var(--accent); }
 }
 .sub-add-tile svg { width: 16px; height: 16px; }
 .sub-add-tile:hover { color: var(--text); }
+/* The detail view's pictures, first in the panel: thumbnails, Add, Set as cover */
+.sub-pics { flex-direction: row; align-items: center; gap: 8px; }
+.sub-pics .sub-thumbs { flex: 1 1 auto; min-width: 0; padding: 0; }
+.sub-pics-cover {
+  flex: none; display: inline-flex; align-items: center; gap: 4px;
+  height: 32px; padding: 0 12px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--card-bg); color: var(--text);
+  font: inherit; font-size: 0.75rem; cursor: pointer;
+}
+.sub-pics-cover svg { width: 12px; height: 12px; }
+.sub-pics-cover:hover { background: var(--card-hover); }
 .sub-notes h1, .sub-notes h2, .sub-notes h3, .sub-notes h4 {
   font-size: 0.9rem; font-weight: 500; color: var(--text); margin: 0.6em 0 0.2em;
 }

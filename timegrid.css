@@ -24,12 +24,12 @@ html:not(.view-calendar) #tg { display: none; }
 .tg-card .nm { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; text-align: center; font-size: 16px; color: var(--text-secondary); overflow: hidden; }
 .tg-card.miss { opacity: .12; }
 .tg-card.glow { box-shadow: 0 0 0 2px var(--accent); transition: box-shadow .6s; }
-/* A day with no saves: one 8px dot (the outline dots' size), the same size at any zoom; its date on hover */
+/* A day with no saves: one dot as wide as its 24 slot, so dots sit 16 apart like saves (never under 3px on screen); its date on hover */
 #tg { --tg-dot: color-mix(in srgb, var(--text) 40%, var(--bg)); }
-.tg-ef { position: absolute; width: 0; height: 0; }
-.tg-ef::before { content: ''; position: absolute; left: calc(-4px * var(--tg-inv, 1)); top: calc(-4px * var(--tg-inv, 1)); width: calc(8px * var(--tg-inv, 1)); height: calc(8px * var(--tg-inv, 1)); border-radius: 50%; background: var(--tg-dot); transition: transform .15s; }
+.tg-ef { position: absolute; width: 0; height: 0; --d: max(24px, calc(3px * var(--tg-inv, 1))); }
+.tg-ef::before { content: ''; position: absolute; left: calc(var(--d) / -2); top: calc(var(--d) / -2); width: var(--d); height: var(--d); border-radius: 50%; background: var(--tg-dot); transition: transform .15s; }
 .tg-ef.fut::before { opacity: .45; }
-.tg-ef::after { content: attr(data-d); position: absolute; left: 0; bottom: calc(10px * var(--tg-inv, 1)); transform: translateX(-50%) scale(var(--tg-inv, 1)); transform-origin: 50% 100%; white-space: nowrap; font-size: 11px; line-height: 20px; padding: 0 8px; border-radius: 10px; background: #000; color: #fff; pointer-events: none; opacity: 0; transition: opacity .12s; }
+.tg-ef::after { content: attr(data-d); position: absolute; left: 0; bottom: calc(var(--d) / 2 + 6px * var(--tg-inv, 1)); transform: translateX(-50%) scale(var(--tg-inv, 1)); transform-origin: 50% 100%; white-space: nowrap; font-size: 11px; line-height: 20px; padding: 0 8px; border-radius: 10px; background: #000; color: #fff; pointer-events: none; opacity: 0; transition: opacity .12s; }
 .tg-ef:hover::before { transform: scale(1.35); }
 .tg-ef:hover::after { opacity: 1; }
 .tg-ef { pointer-events: auto; }
@@ -67,37 +67,20 @@ html:not(.view-calendar) #tg { display: none; }
 .tg-og.mo span { font-size: 13px; }
 .tg-og.day { border-top: 1px solid color-mix(in srgb, var(--text) 45%, transparent); }
 
-/* frame + the time pill that breaks it */
-#tg-frame { position: absolute; inset: 0; pointer-events: none; z-index: 3; transition: opacity .25s; }
-#tg-frame path { fill: none; stroke: var(--tg-line); stroke-width: 1; transition: stroke .6s, stroke-width .6s; }
-#tg.live #tg-frame path { stroke: var(--accent); stroke-width: 2; transition: stroke .15s, stroke-width .15s; }
-#tg.filled #tg-frame { opacity: 0; }
-#tg-top { position: absolute; z-index: 5; display: flex; gap: 6px; align-items: center; height: 32px; }
-#tg-label { flex: none; height: 32px; padding: 0 14px; border-radius: 16px; border: 0; background: #000; color: #fff; font: inherit; font-size: 13px; line-height: 32px; max-width: min(52vw, 420px); overflow: hidden; white-space: nowrap; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background .6s, color .6s, opacity .25s; }
-#tg.live #tg-label { background: var(--accent); color: var(--accent-contrast); transition: background .15s, color .15s; }
+/* the top toolbar: liquid glass, the bottom bar's 44 height (style.css .bar-btn) */
+#tg-top, #tg-nav { position: absolute; z-index: 5; display: flex; gap: 8px; align-items: center; height: 44px; }
+#tg-nav { display: none; }
+#tg.fc #tg-nav { display: flex; }
+#tg-label, .tg-tb { border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--text); }
+#tg-label { flex: none; height: 44px; padding: 0 16px; border-radius: 22px; font: inherit; font-size: 14px; line-height: 42px; max-width: min(52vw, 420px); overflow: hidden; white-space: nowrap; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background .6s, color .6s, border-color .6s, opacity .25s; }
+#tg-label:hover { background: color-mix(in srgb, var(--card-hover) 85%, transparent); }
+#tg.live #tg-label { background: var(--accent); color: var(--accent-contrast); border-color: transparent; transition: background .15s, color .15s, border-color .15s; }
 #tg-label .w { opacity: .6; }
 #tg-label .ph { display: inline-block; overflow: hidden; text-overflow: ellipsis; transition: opacity .16s, transform .16s; }
 #tg-label .ph.out { opacity: 0; transform: translateY(-5px); }
 #tg-label .ph.in { opacity: 0; transform: translateY(5px); transition: none; }
 #tg-label svg { width: 10px; height: 10px; opacity: .7; flex: none; }
 #tg.filled:not(.fc) #tg-label { opacity: 0; pointer-events: none; }
-
-/* edge dots */
-.tg-em { position: absolute; left: 0; top: 0; z-index: 4; width: 0; height: 0; display: none; }
-.tg-em.on { display: block; }
-#tg.filled .tg-em { display: none !important; }
-.tg-em b { position: absolute; left: -12px; top: -12px; width: 24px; height: 24px; border-radius: 12px; cursor: pointer; }
-.tg-em i { position: absolute; left: -4px; top: -4px; width: 8px; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--text) 40%, var(--bg)); pointer-events: none; transition: background .6s, transform .15s; }
-.tg-em.now i::after { content: ''; position: absolute; left: -5px; top: -5px; width: 16px; height: 16px; border-radius: 9px; box-sizing: border-box; border: 1.5px solid color-mix(in srgb, var(--text) 40%, var(--bg)); opacity: .5; transition: border-color .6s; }
-#tg.live .tg-em i { background: var(--accent); transition: background .15s, transform .15s; }
-#tg.live .tg-em.now i::after { border-color: var(--accent); transition: border-color .15s; }
-.tg-em:hover i { transform: scale(1.35); }
-.tg-em span { position: absolute; white-space: nowrap; font-size: 11px; line-height: 20px; padding: 0 8px; border-radius: 10px; background: #000; color: #fff; pointer-events: none; opacity: 0; transition: opacity .12s; }
-.tg-em:hover span { opacity: 1; }
-.tg-em.l span { left: 12px; top: -10px; }
-.tg-em.r span { right: 12px; top: -10px; }
-.tg-em.t span { top: 10px; left: 0; transform: translateX(-50%); }
-.tg-em.b span { bottom: 10px; left: 0; transform: translateX(-50%); }
 
 /* jump menu */
 #tg-menu { position: absolute; z-index: 6; min-width: 220px; max-height: min(60vh, 440px); overflow: auto; padding: 6px; border-radius: 12px; background: var(--bg-secondary); border: 1px solid var(--tg-line); box-shadow: 0 12px 32px rgba(0,0,0,.35); opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity .16s, transform .16s; }
@@ -115,15 +98,16 @@ html:not(.view-calendar) #tg { display: none; }
 #tg-world .tg-hdr:focus-visible, #tg-world .tg-card:focus-visible { outline: none; box-shadow: 0 0 0 calc(2px * var(--tg-inv, 1)) var(--accent); }
 #tg-world .tg-hdr:focus:not(:focus-visible) { outline: none; }
 
-/* full view of a save (chunk 2): it fills the inside of the frame */
+/* the detail view of a save: it fills the box below the toolbar */
 #tg-world .tg-card.zoomed { z-index: 5; border-radius: 0; cursor: default; contain: layout paint; }
 @media (hover: hover) { #tg-world .tg-card.zoomed:hover img, #tg-world .tg-card.zoomed:hover .card-glyph-tile { filter: none; } }
 .tg-op.filled .card-url-pill { right: 16px; bottom: 16px; }
-.tg-tb { display: none; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 16px; background: #000; color: #fff; place-items: center; cursor: pointer; }
-.tg-tb svg { width: 16px; height: 16px; }
-.tg-tb:hover { background: #222; }
+.tg-tb { display: none; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; place-items: center; cursor: pointer; }
+.tg-tb svg { width: 18px; height: 18px; }
+.tg-tb:hover { background: color-mix(in srgb, var(--card-hover) 85%, transparent); }
 #tg.fc .tg-tb { display: grid; }
-#tg.fc #tg-label { max-width: min(46vw, 420px); }
+#tg.fc #tg-label { max-width: calc(100% - 52px); }
+#tg.fc #tg-top { max-width: calc(100% - 2 * var(--gutter, 24px) - 112px); }
 #tg-menu [aria-current] { background: color-mix(in srgb, var(--text) 6%, transparent); }
 /* the bottom bar: the search bar's place holds the save's actions */
 #tg-acts { display: none; flex: 1 1 0; min-width: 0; align-items: center; justify-content: center; gap: 8px; }
@@ -163,9 +147,8 @@ html.view-calendar .panels-container:has(> .panel-tool) { position: fixed; z-ind
 html.view-calendar .panels-container:has(> .panel-tool[data-tool="import"]) { left: auto; right: var(--gap-right); }
 html.view-calendar .panel.panel-tool { height: auto; max-height: calc(100dvh - var(--gap-bottom) - 56px - 64px); width: min(400px, calc(100vw - 2 * var(--gap-left))); min-width: 0; border-radius: 16px; box-shadow: 0 16px 40px rgba(0,0,0,.35); }
 html.view-calendar .panel.panel-tool .panel-body { overflow-y: auto; }
-/* the details panel lines up with the frame's top line */
-html.view-calendar .panels-container { padding-top: 30px; }
-@media (max-width: 768px) { html.view-calendar .panels-container { padding-top: var(--gutter); } }
+/* the details panel lines up with the top toolbar */
+html.view-calendar .panels-container { padding-top: var(--gutter); }
 html.view-calendar .main-layout:has(.panel-tool) .content-inner { padding-right: var(--gap-right); }
 /* the calendar zooms freely: no grid columns setting */
 html.view-calendar .panel-tool[data-tool="settings"] fieldset:has(#grid-columns) { display: none; }
@@ -179,7 +162,6 @@ html.view-calendar .panel-tool[data-tool="settings"] fieldset:has(#grid-columns)
 /* Constellation on the calendar's stage (prototype): saves glide between views */
 #tg-world.morph .tg-card { transition: left .7s cubic-bezier(.3,.7,.2,1), top .7s cubic-bezier(.3,.7,.2,1), opacity .35s; }
 #tg-world .tg-card.leaving { pointer-events: none; transition: opacity .35s; }
-#tg.con .tg-em:not(.now) { display: none !important; }
 #tg.con .tg-card { cursor: grab; }
 #tg-world .tg-card.lifted { contain: layout size; box-shadow: 0 16px 40px rgba(0,0,0,.45); z-index: 2; cursor: grabbing; }
 #tg-menu form.tg-save { display: flex; gap: 6px; padding: 4px; }
@@ -198,14 +180,4 @@ html.view-calendar .panel-tool[data-tool="settings"] fieldset:has(#grid-columns)
 .tg-cp.tr i { width: 6px; height: 6px; border-radius: 3px; }
 .tg-cp.mb { border-style: dashed; cursor: pointer; }
 .tg-cp.mx { width: 24px; justify-content: center; padding: 0; cursor: pointer; }
-/* Full view: the thumbnail strip between the picture and the bar */
-#tg-strip { position: absolute; z-index: 7; height: 48px; display: none; gap: 8px; align-items: center; justify-content: center; overflow-x: auto; scrollbar-width: none; }
-#tg.fc #tg-strip.on { display: flex; }
-#tg-strip .tg-th { position: relative; flex: none; width: 64px; height: 44px; padding: 0; border: 1px solid var(--tg-line); border-radius: 8px; overflow: hidden; background: var(--bg-secondary); cursor: pointer; opacity: .7; transition: opacity .15s; }
-#tg-strip .tg-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
-#tg-strip .tg-th.on { opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
-#tg-strip .tg-th:hover { opacity: 1; }
-#tg-strip .tg-th i { position: absolute; right: 4px; bottom: 4px; width: 6px; height: 6px; border-radius: 3px; background: var(--accent); }
-#tg-strip .tg-th.add { display: grid; place-items: center; color: var(--text-secondary); font-size: 20px; border-style: dashed; }
-#tg-strip .tg-setcover { flex: none; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--tg-line); background: var(--bg-secondary); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
 .tg-ot .card-kind-line { color: rgba(238,238,236,.65); }
