@@ -60,7 +60,8 @@ html:not(.view-calendar) #tg { display: none; }
 .tg-og { position: absolute; left: 0; top: 0; box-sizing: border-box; font-size: 11px; line-height: 14px; color: var(--text-dim); white-space: nowrap; opacity: .5; }
 .tg-og span { position: absolute; left: 0; bottom: calc(100% + 1px); max-width: 100%; padding-bottom: 4px; overflow: hidden; text-overflow: ellipsis; }
 /* zoomed out: each week or month's columns sit in one rounded box (same line colour), its label above it */
-.tg-og.wk, .tg-og.mo { border: 1px solid color-mix(in srgb, var(--text) 45%, transparent); border-radius: 12px; }
+.tg-og.wk, .tg-og.mo { border: 1px solid transparent; border-radius: 12px; }
+.tg-og.wk.boxed, .tg-og.mo.boxed { border-color: color-mix(in srgb, var(--text) 45%, transparent); }
 .tg-og span.lb { bottom: auto; top: calc(100% + 1px); padding-bottom: 0; padding-top: 4px; }
 .tg-og.wk span, .tg-og.mo span { left: 12px; font-size: 12px; line-height: 16px; color: var(--text); background: var(--bg); padding: 0 6px 4px; border-radius: 3px; }
 .tg-og.mo span { font-size: 13px; }

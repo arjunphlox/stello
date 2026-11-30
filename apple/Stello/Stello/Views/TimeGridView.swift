@@ -749,7 +749,10 @@ struct TimeGridView: View {
             if g.kind == .day { y0 -= 8; y1 = y0 } else { let px = max(0, min(10, TimeGridLayout.gap * c.k / 2 - 3)); y0 -= mode == .day ? 26 : 10; y1 += 10; p.x -= px; w += 2 * px }
             guard p.x < s.width, p.x + w > 0, y0 - 20 < s.height, y1 > 0 else { continue }
             if g.kind == .day { ctx.fill(Path(CGRect(x: p.x, y: y0, width: w, height: 1)), with: .color(line)) }
-            else { ctx.stroke(Path(roundedRect: CGRect(x: p.x + 0.5, y: y0 + 0.5, width: w - 1, height: y1 - y0 - 1), cornerRadius: 12), with: .color(line), lineWidth: 1) }
+            // only a week or month wholly inside the frame gets its rounded box (less clutter)
+            else if p.x >= f.minX, p.x + w <= f.maxX, y0 >= f.minY, y1 <= f.maxY {
+                ctx.stroke(Path(roundedRect: CGRect(x: p.x + 0.5, y: y0 + 0.5, width: w - 1, height: y1 - y0 - 1), cornerRadius: 12), with: .color(line), lineWidth: 1)
+            }
             guard w >= 44 else { continue }
             let size: CGFloat = g.kind == .day ? 11 : g.kind == .week ? 12 : 13
             let color = g.kind == .day ? theme.textDim.opacity(0.5) : theme.textPrimary.opacity(0.5)

@@ -434,6 +434,8 @@
       }
       if (!vis) { if (el.style.display !== 'none') el.style.display = 'none'; continue; }
       el.style.display = ''; el.style.width = w + 'px'; el.style.height = (y1 - y0) + 'px'; el.style.transform = `translate(${x}px,${y0}px)`;
+      // only a week or month that is wholly inside the frame gets its rounded box (fewer lines, less clutter)
+      if (g.k !== 'day') el.classList.toggle('boxed', x >= F.l && x + w <= F.r && y0 >= F.t && y1 <= F.b);
       const lv = w >= 44 ? '' : 'hidden', st = el.children[0], sb = el.children[1];
       if (!sb) { st.style.visibility = lv; continue; }
       const topIn = y0 - 18 >= F.t && y0 <= F.b, botIn = y1 >= F.t && y1 + 18 <= F.b;
