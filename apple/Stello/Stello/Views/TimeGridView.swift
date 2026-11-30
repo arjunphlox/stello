@@ -6,22 +6,6 @@ import ImageIO
 import AppKit
 #endif
 
-/// The calendar is the main screen (Time grid option 2, web `timegrid.js`). The old
-/// grid stays reachable for reference: launch with `-oldGrid`, or
-/// `defaults write com.arjunphlox.Stello stello.oldGrid -bool YES`. Screenshot and
-/// scale-check runs keep the old grid they were written for.
-enum TimeGridSwitch {
-    static var isOn: Bool {
-        let args = ProcessInfo.processInfo.arguments
-        if args.contains("-screenshotCalendar") { return true }
-        if args.contains("-oldGrid") || UserDefaults.standard.bool(forKey: "stello.oldGrid") { return false }
-        if args.contains(where: { $0.hasPrefix("-screenshot") }) { return false }
-        #if DEBUG
-        if ScaleCheck.isEnabled { return false }
-        #endif
-        return true
-    }
-}
 
 /// World point `p` shows at screen `p * k + (x, y)` (the canvas's convention).
 struct TimeGridCamera: Equatable {
@@ -1117,7 +1101,7 @@ struct TimeGridView: View {
         var tints: [Int: Color] = [:]
         for (i, item) in items.enumerated() where TimeGridDates.isoWeek(item.addedAt).year == year {
             let aspect = item.coverAspect
-            let h = aspect > 0 ? (Self.col / CGFloat(aspect)).rounded() : VirtualMasonryModel.fallbackCardHeight
+            let h = aspect > 0 ? (Self.col / CGFloat(aspect)).rounded() : 140   // a card with no cover aspect (the old grid's fallback)
             entries.append(.init(index: i, date: item.addedAt, height: h))
             if let tag = item.tags.filter({ $0.category == "color" }).max(by: { $0.weight < $1.weight }),
                let color = ItemCardView.namedColor(tag.name) { tints[i] = color }

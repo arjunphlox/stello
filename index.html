@@ -77,17 +77,6 @@
         <div class="accent-swatches" id="accent-swatches"></div>
       </div>
     </fieldset>
-    <fieldset class="settings-theme settings-grid">
-      <legend>Grid</legend>
-      <div class="settings-theme-row grid-columns" id="grid-columns">
-        <span class="settings-theme-label grid-columns-label">Auto</span>
-        <div class="grid-columns-stepper">
-          <button type="button" data-step="-1" aria-label="Fewer columns">&minus;</button>
-          <button type="button" data-step="1" aria-label="More columns">+</button>
-        </div>
-      </div>
-      <p class="settings-hint">Pinch the grid to zoom, or set columns here.</p>
-    </fieldset>
     <div class="settings-card">
       <div class="settings-field">
         <label>API key profile</label>
@@ -160,12 +149,6 @@
         <div class="active-filters" id="active-filters"></div>
 
         <main class="grid-container">
-          <!-- Week timeline: one bar per week in the left gutter. Hover shows
-               the week, click filters the grid to it (Mac app parity). -->
-          <div class="timeline" id="timeline">
-            <div class="timeline-bars" id="timeline-bars"></div>
-            <div class="timeline-label" id="timeline-label" hidden></div>
-          </div>
           <div id="masonry-grid"></div>
           <div class="grid-sentinel" id="grid-sentinel" aria-hidden="true"></div>
         </main>
