@@ -19,7 +19,7 @@
   const OLD = new URLSearchParams(location.search).get('grid') === 'old' || localStorage.getItem('stello.oldGrid') === '1';
   if (OLD) return;
 
-  const DAY = 864e5, COL = 200, GAP = 16, ROWGAP = 240, PHH = 150, CELL = 800, DOT_W = 24, WEEK_GAP = 48;
+  const DAY = 864e5, COL = 200, GAP = 16, ROWGAP = 240, PHH = 150, CELL = 800, WEEK_GAP = 48;
   const PAINT_COL = 36;        // a column narrower than this on screen: paint colour blocks
   const DOM_CAP = 450;         // more cards than this in view: paint
   const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -69,6 +69,7 @@
   // Spacing (Arjun, Nov 30 2026, same as the Mac): one gutter (24 / 16 / 12) from the
   // sides, above the bottom bar and above the top toolbar. measure() refreshes these.
   let INSET = 24, TOP = 24;
+  const R = 12, BAR_H = 44;   // corner radius of a filled save; the toolbar's pill height
   function frameGaps() {
     const g = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gutter')) || 24;
     INSET = g; TOP = g;
@@ -105,34 +106,39 @@
   }
   function layout() {
     const [hy, pw] = homeWeek(), isHome = YEAR === hy, now = today();
-    const fw = VW - 2 * INSET, fh = VH - TOP - botGap();
-    const HW = COL, HH = Math.round(HW * Math.max(.3, fh / Math.max(1, fw)));
+    const fw = VW - 2 * INSET, fh = VH - (TOP + BAR_H + INSET) - botGap();   // the Stello card's shape: the box it fills
+    const HW = COL, HH = HW * Math.max(.3, fh / Math.max(1, fw));   // not rounded: it fills its box exactly
     const byDay = new Map();
     for (const e of itemsOfYear(YEAR)) { const k = dayKey(e.d); let l = byDay.get(k); if (!l) byDay.set(k, l = []); l.push(e); }
     for (const l of byDay.values()) l.sort((a, b) => b.d - a.d);
     const stackH = list => list.reduce((s, e) => s + hOf(e.it), 0) + GAP * (list.length - 1);
     const ROWS = rowsFor(YEAR);
-    const rc = isHome ? Math.max(0, ROWS.findIndex(([a, b]) => pw >= a && pw <= b)) : 3;
-    const rows = ROWS.map(([a, b]) => {
+    // Only days with saves get a column; empty days, weeks and rows take no room (Arjun, Nov 30 2026).
+    // The Stello day (this week's Thursday) keeps its column.
+    let sc = null;
+    let rows = ROWS.map(([a, b]) => {
       const cols = [], weeks = []; let x = 0;
       for (let w = a; w <= b; w++) {
-        const mon = mondayOf(YEAR, w), x0 = x;
+        const mon = mondayOf(YEAR, w), x0 = x, c0 = cols.length;
         for (let d = 0; d < 7; d++) {
           const day = new Date(mon); day.setDate(mon.getDate() + d);
-          if (d > 0 && day.getDate() === 1) x += WEEK_GAP - GAP;   // a new month mid-week: room for both months' boxes
-          const list = byDay.get(dayKey(day)) || null;
-          // A day with no saves is only its dot: no column, no label (Arjun, Nov 30). The Stello day keeps its column.
-          const cw = list || (isHome && w === pw && d === 3) ? COL : DOT_W;
-          cols.push({ x, w: cw, day, list, n: list ? list.length : 0, h: list ? stackH(list) : DOT_W });
-          x += cw + (d < 6 ? GAP : 0);
+          const list = byDay.get(dayKey(day)) || null, home = isHome && w === pw && d === 3;
+          if (!list && !home) continue;
+          const prev = cols.length > c0 ? cols[cols.length - 1] : null;
+          if (prev && prev.day.getMonth() !== day.getMonth()) x += WEEK_GAP - GAP;   // a new month mid-week: room for both months' boxes
+          const c = { x, w: COL, day, list, n: list ? list.length : 0, h: list ? stackH(list) : 0 };
+          if (home) { c.stello = true; sc = c; }
+          cols.push(c); x += COL + GAP;
         }
+        if (cols.length === c0) continue;   // a week with no saves takes no room
         const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
-        weeks.push({ w, mon, sun, x0, x1: x, c0: cols.length - 7 }); x += WEEK_GAP;   // room for each week's box
+        weeks.push({ w, mon, sun, x0, x1: x - GAP, c0, c1: cols.length }); x += WEEK_GAP - GAP;   // room for each week's box
       }
-      return { cols, weeks, width: x - WEEK_GAP };
+      return { cols, weeks, width: Math.max(0, x - WEEK_GAP), home: !!(sc && cols.includes(sc)) };
     });
-    let sc = null;
-    if (isHome) { const R = rows[rc], wk = R.weeks.find(w => w.w === pw); if (wk) { sc = R.cols[wk.c0 + 3]; sc.stello = true; } }
+    rows = rows.filter(r => r.cols.length);
+    if (!rows.length) rows = [{ cols: [], weeks: [], width: 0 }];
+    const rc = sc ? rows.findIndex(r => r.home) : Math.floor((rows.length - 1) / 2);
     rows.forEach((row, r) => { const dx = r === rc && sc ? -(sc.x + sc.w / 2) : -row.width / 2; row.cols.forEach(c => c.x += dx); row.weeks.forEach(w => { w.x0 += dx; w.x1 += dx; }); });
     // vertical: each column centred on its row's line; a row is as tall as its busiest day
     rows.forEach(row => {
@@ -151,7 +157,7 @@
     for (let r = rc - 1; r >= 0; r--) rows[r].y = rows[r + 1].y - rows[r + 1].up - ROWGAP - rows[r].down;
     for (let r = rc + 1; r < rows.length; r++) rows[r].y = rows[r - 1].y + rows[r - 1].down + ROWGAP + rows[r].up;
 
-    const cards = [], empties = [], groups = [];
+    const cards = [], groups = [];
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
     const put = (list, x, y) => { for (const e of list) { const h = hOf(e.it); cards.push({ it: e.it, d: e.d, x, y, w: COL, h }); y += h + GAP; } };
     rows.forEach(row => {
@@ -159,14 +165,12 @@
         c.top = row.y - c.up; c.bot = row.y + c.down;
         if (c.stello) { put(c.above, c.x, c.top); put(c.below, c.x, row.y + HH / 2 + GAP); }
         else if (c.list) put(c.list, c.x, c.top);
-        else empties.push({ x: c.x, y: c.top, w: c.w, h: c.h, fut: c.day > now, t: `${DAYS[c.day.getDay()]} ${c.day.getDate()} ${MONTHS[c.day.getMonth()]}` });
-        if (c.list || c.stello) groups.push({ k: 'day', x: c.x, w: c.w, top: c.top, bot: c.bot, t: `${DAYS[c.day.getDay()]} ${c.day.getDate()}` + (c.list ? ` · ${c.n}` : '') });
+        groups.push({ k: 'day', x: c.x, w: c.w, top: c.top, bot: c.bot, t: `${DAYS[c.day.getDay()]} ${c.day.getDate()}` + (c.list ? ` · ${c.n}` : '') });
         minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x + c.w); minY = Math.min(minY, c.top); maxY = Math.max(maxY, c.bot);
       });
       const [, tw] = isoWeekYear(now);
       row.weeks.forEach(wk => {
-        const cs = row.cols.slice(wk.c0, wk.c0 + 7), top = Math.min(...cs.map(c => c.top)), bot = Math.max(...cs.map(c => c.bot));
-        if (!cs.some(c => c.list || c.stello)) return;   // a week with no saves: only its dots, no label or box
+        const cs = row.cols.slice(wk.c0, wk.c1), top = Math.min(...cs.map(c => c.top)), bot = Math.max(...cs.map(c => c.bot));
         const m0 = MON3[wk.mon.getMonth()], m1 = MON3[wk.sun.getMonth()];
         const range = m0 === m1 ? `${m0} ${wk.mon.getDate()}–${wk.sun.getDate()}` : `${m0} ${wk.mon.getDate()} – ${m1} ${wk.sun.getDate()}`;
         groups.push({ k: 'wk', x: wk.x0, w: wk.x1 - wk.x0, top, bot, t: `${range} • Week ${wk.w}` + (isoWeekYear(now)[0] === YEAR && wk.w === tw ? ' • this week' : '') });
@@ -180,15 +184,13 @@
       });
       close();
     });
-    // spatial hash over cards + empty days
+    // spatial hash over cards
     const hash = spatial(cards);
-    const ehash = new Map();
-    empties.forEach((e, i) => { const k = Math.floor(e.x / CELL) + ',' + Math.floor(e.y / CELL); let a = ehash.get(k); if (!a) ehash.set(k, a = []); a.push(i); });
     const bySlug = new Map(cards.map((c, i) => [c.it.slug, i]));
     const hdr = world.querySelector('.tg-hdr');
     hdr.style.cssText = sc ? `left:${-HW / 2}px;top:${-HH / 2}px;width:${HW}px;height:${HH}px` : 'display:none';
     hdr.setAttribute('aria-label', `Stello, ${App.items().length} saves`);
-    L = { HW, HH, stello: !!sc, cards, empties, groups, hash, ehash, bySlug, bounds: { minX, maxX, minY, maxY }, count: App.items().length };
+    L = { HW, HH, stello: !!sc, cards, groups, hash, bySlug, bounds: { minX, maxX, minY, maxY }, count: App.items().length };
     Lcal = L;
     if (VIEW === 'con') L = conLayout();
   }
@@ -208,15 +210,6 @@
       for (let gy = Math.floor(r.y0 / CELL); gy <= Math.floor(r.y1 / CELL); gy++) {
         const a = L.hash.get(gx + ',' + gy); if (!a) continue;
         for (const i of a) { const c = L.cards[i]; if (c.x < r.x1 && c.x + c.w > r.x0 && c.y < r.y1 && c.y + c.h > r.y0) out.add(i); }
-      }
-    return out;
-  }
-  function queryEmpty(r) {
-    const out = [];
-    for (let gx = Math.floor((r.x0 - COL) / CELL); gx <= Math.floor(r.x1 / CELL); gx++)
-      for (let gy = Math.floor((r.y0 - 4000) / CELL); gy <= Math.floor(r.y1 / CELL); gy++) {
-        const a = L.ehash.get(gx + ',' + gy); if (!a) continue;
-        for (const i of a) { const e = L.empties[i]; if (e.x < r.x1 && e.x + e.w > r.x0 && e.y < r.y1 && e.y + e.h > r.y0) out.push(i); }
       }
     return out;
   }
@@ -296,21 +289,11 @@
     ov.querySelector('.tg-pills').appendChild(pill);
     return { el, pill };
   }
-  let emptyEls = new Map();
   function render() {
     if (!L) return;
     const vr = viewRect(200), want = query(vr);
     painting = !(zoomed && zoomed.i >= 0) && (COL * cam.s < PAINT_COL || want.size > DOM_CAP);
     root.classList.toggle('painting', painting);
-    // empty days are cheap DOM boxes (a year has at most 371)
-    const ew = new Set(queryEmpty(vr));
-    emptyEls.forEach((el, i) => { if (!ew.has(i) || painting) { el.remove(); emptyEls.delete(i); } });
-    if (!painting) ew.forEach(i => {
-      if (emptyEls.has(i)) return; const e = L.empties[i], el = document.createElement('div');
-      // A day with no saves: one dot as wide as its 24 slot (16 to the next, like saves), its date on hover
-      el.className = 'tg-ef' + (e.fut ? ' fut' : ''); el.style.cssText = `left:${e.x + e.w / 2}px;top:${e.y + e.h / 2}px`; el.dataset.d = e.t;
-      world.appendChild(el); emptyEls.set(i, el);
-    });
     if (painting) { clearCards(); paint(want); }
     else {
       ictx.clearRect(0, 0, ink.width, ink.height);
@@ -346,9 +329,7 @@
   function paint(want) {
     const dpr = devicePixelRatio || 1;
     ictx.setTransform(dpr, 0, 0, dpr, 0, 0); ictx.clearRect(0, 0, VW, VH);
-    const css = getComputedStyle(root), card = css.getPropertyValue('--tg-card').trim() || '#222', empty = css.getPropertyValue('--tg-dot').trim() || 'rgba(128,128,128,.4)';
-    ictx.fillStyle = empty;
-    for (const i of queryEmpty(viewRect(0))) { const e = L.empties[i], [x, y] = toScreen(e.x + e.w / 2, e.y + e.h / 2); ictx.beginPath(); ictx.arc(x, y, Math.max(1.5, DOT_W * cam.s / 2), 0, 7); ictx.fill(); }   // as wide as its slot: 16 between dots, like between saves
+    const css = getComputedStyle(root), card = css.getPropertyValue('--tg-card').trim() || '#222';
     loadQ.forEach(it => loading.delete(it.slug)); loadQ = [];   // only what is in view now
     for (const i of want) {
       const c = L.cards[i], [x, y] = toScreen(c.x, c.y), w = Math.max(1, c.w * cam.s), h = Math.max(1, c.h * cam.s - .5);
@@ -381,15 +362,18 @@
       const [hx, hy] = toScreen(-L.HW / 2, -L.HH / 2), hs = cam.s;
       const onH = hx < VW && hx + L.HW * hs > 0 && hy < VH && hy + L.HH * hs > 0;
       oh.style.display = onH ? '' : 'none';
+      // Stello card text in card units (200 across its longer side, so a tall phone card
+      // keeps the wide card's proportions): title 11, count 3, padding 4; the tagline
+      // shows once the title is 30 px, never under 11 px.
+      const u = hs * Math.max(1, L.HH / L.HW);
       if (onH) {
-        // Stello card text in world units (the card is 200 wide): title 11, count 3, padding 4
-        oh.style.fontSize = (11 * hs) + 'px';
-        const sup = oh.firstElementChild; sup.textContent = L.count; sup.style.fontSize = (3 * hs) + 'px'; sup.style.top = (-1 * hs) + 'px'; sup.style.paddingLeft = (0.75 * hs) + 'px';
-        oh.style.transform = `translate(${hx + 4 * hs}px,${hy + (L.HH - 4) * hs}px) translateY(-100%)`;
+        oh.style.fontSize = (11 * u) + 'px';
+        const sup = oh.firstElementChild; sup.textContent = L.count; sup.style.fontSize = (11 * u >= 30 ? Math.max(10, 3 * u) : 3 * u) + 'px'; sup.style.top = (-1 * u) + 'px'; sup.style.paddingLeft = (0.75 * u) + 'px';
+        oh.style.transform = `translate(${hx + 4 * u}px,${hy + L.HH * hs - 4 * u}px) translateY(-100%)`;
       }
-      const tgOn = onH && 3 * hs >= 9;
+      const tgOn = onH && 11 * u >= 30;
       otg.style.display = tgOn ? '' : 'none';
-      if (tgOn) { otg.style.fontSize = (3 * hs) + 'px'; otg.style.transform = `translate(${hx + (L.HW - 4) * hs}px,${hy + (L.HH - 4) * hs}px) translate(-100%,-100%)`; }
+      if (tgOn) { otg.style.fontSize = Math.max(11, 3 * u) + 'px'; otg.style.transform = `translate(${hx + L.HW * hs - 4 * u}px,${hy + L.HH * hs - 4 * u}px) translate(-100%,-100%)`; }
     } else { oh.style.display = 'none'; otg.style.display = 'none'; }
     // domain pills on cards wide enough to hold one
     const zi = zoomed && zoomed.i >= 0 ? zoomed.i : null, FB = zi != null && frameBox();
@@ -416,8 +400,9 @@
     drawCon();
   }
   // The box saves fill (no line drawn since Nov 30): one gutter from the sides and above
-  // the bar. The detail view starts below the top toolbar, the same gutter under it.
-  function frameBox() { return { l: INSET, t: zoomed && zoomed.i >= 0 ? TOP + BAR_H + INSET : TOP, r: VW - INSET, b: VH - botGap() }; }
+  // the bar. A save's detail view and the Stello card's fill start below the top
+  // toolbar, the same gutter under it.
+  function frameBox() { return { l: INSET, t: zoomed ? TOP + BAR_H + INSET : TOP, r: VW - INSET, b: VH - botGap() }; }
   function drawGroups() {
     const weeks = VW / ((7 * COL + 7 * GAP) * cam.s);
     const mode = weeks <= 1.15 ? 'day' : weeks <= 4.6 ? 'wk' : 'mo';
@@ -450,7 +435,6 @@
   // ---------- top toolbar ----------
   // Glass pills the bottom bar's height, one gutter from the top and the left;
   // the detail view's older / newer at the top right, on the same line.
-  const R = 12, BAR_H = 44;
   function placeFrame() {
     const dpr = devicePixelRatio || 1;
     ink.width = VW * dpr; ink.height = VH * dpr; ink.style.width = VW + 'px'; ink.style.height = VH + 'px';
@@ -584,7 +568,7 @@
     zoomed = { i, slug: c.it.slug };   // so the box starts below the toolbar
     const t = fillTarget(i), wasFull = !!wasFullFlag;
     zoomed = { i, slug: c.it.slug, cx: t.x, yTop: t.y, yMax: Math.max(t.y, t.yMax) };
-    root.classList.add('filled', 'fc'); html.classList.add('tg-fc'); clipTo(t.B);
+    root.classList.add('filled', 'fc'); html.classList.add('tg-fc'); clipTo(t.B); poke();
     setZoomEl(i, true); itemTop(); writeURL(c.it.slug, !wasFull);
     if (App.openSlug && App.openSlug() && App.openSlug() !== c.it.slug) App.openItem(c.it.slug);   // the details panel follows
     syncActs();
@@ -597,8 +581,18 @@
     const y = Math.min(zoomed.yMax, Math.max(t.y, topWorld + (VH / 2 - t.B.t) / t.s));
     if (ms) flyTo(t.x, y, t.s, ms); else { cam.x = t.x; cam.y = y; cam.s = t.s; apply(); }
   }
+  // Detail view: the toolbar and the bottom bar hide after 4 s with no pointer movement,
+  // touch or key (Arjun, Nov 30 2026); any of those brings them back.
+  let idleT = null;
+  function poke() {
+    if (!zoomed || zoomed.i < 0) return;
+    html.classList.remove('tg-idle'); clearTimeout(idleT);
+    idleT = setTimeout(() => { if (zoomed && zoomed.i >= 0 && !menu.classList.contains('open')) html.classList.add('tg-idle'); }, 4000);
+  }
+  function stopIdle() { clearTimeout(idleT); html.classList.remove('tg-idle'); }
   function leaveItem() {   // back to the calendar, the camera where it is
     if (!zoomed || zoomed.i < 0) return;
+    stopIdle();
     setZoomEl(zoomed.i, false);
     zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); clipTo(null); shown = '';
     if (App.openSlug && App.openSlug()) App.closeItem();
@@ -830,12 +824,15 @@
     pl.addEventListener('mouseover', e => { const p = e.target.closest('.tg-op'); if (p) { hovered = +p.dataset.i; drawOverlay(); } });
     pl.addEventListener('mouseout', e => { if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest('.tg-op, .tg-card')) { hovered = null; drawOverlay(); } });
     bindSearch();
+    for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown']) document.addEventListener(ev, poke, { passive: true });
     label.addEventListener('click', e => { e.stopPropagation(); if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.i >= 0) openItemMenu(); else if (VIEW === 'con') openConMenu(); else openMenu(); });
     bindActs();
     bindConGroups();
     root.querySelector('#tg-list').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) fillItem(+b.dataset.i); });
     menu.addEventListener('click', onMenu);
-    document.addEventListener('pointerdown', e => { if (!e.target.closest('#tg-menu, #tg-label')) closeMenu(); });
+    menu.addEventListener('mouseover', e => { const b = e.target.closest('button'); if (!b || b.closest('form')) return; if (b.dataset.yr) openSub(b); else closeSub(); });
+    menu.addEventListener('keydown', e => { const b = e.target.closest && e.target.closest('[data-yr]'); if (b && e.key === 'ArrowRight') { e.preventDefault(); openSub(b, true); } });
+    document.addEventListener('pointerdown', e => { if (!e.target.closest('#tg-menu, #tg-sub, #tg-label')) closeMenu(); });
     addEventListener('keydown', onKey);
   }
   function onKey(e) {
@@ -872,18 +869,37 @@
   function buildMenu() {
     let res = null; try { res = JSON.parse(localStorage.getItem(RES_KEY)); } catch { /* none */ }
     const thisYear = today().getFullYear();
-    let h = (res ? `<button type="button" role="menuitem" data-resume="1">Resume<span>${esc(res.t)}</span></button>` : '') + `<button type="button" role="menuitem" data-recent="1">Recent<span>${App.items().length} saves</span></button>`, lastY = null;
-    for (const g of yearsWithItems()) {
-      if (g.y !== lastY) { h += `<div class="yr">${g.y === thisYear ? 'This year' : g.y}</div>`; lastY = g.y; }
-      h += `<button type="button" role="menuitem" data-slug="${esc(g.slug)}">${MONTHS[g.m]}<span>${g.n}</span></button>`;
-    }
-    menu.innerHTML = h;
+    let h = (res ? `<button type="button" role="menuitem" data-resume="1">Resume<span>${esc(res.t)}</span></button>` : '') + `<button type="button" role="menuitem" data-recent="1">Recent<span>${App.items().length} saves</span></button>`;
+    // each year is a sub-menu of its months (Arjun, Nov 30 2026): hover, click or → opens it
+    const years = new Map();
+    for (const g of yearsWithItems()) { let y = years.get(g.y); if (!y) years.set(g.y, y = { n: 0, months: [] }); y.n += g.n; y.months.push(g); }
+    menuYears = years;
+    for (const [y, v] of years) h += `<button type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-yr="${y}">${y === thisYear ? 'This year' : y}<span>${v.n}<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>`;
+    menu.innerHTML = h; closeSub();
   }
+  let menuYears = new Map(), subEl = null;
+  function openSub(b, focus) {
+    const v = menuYears.get(+b.dataset.yr); if (!v) return;
+    if (!subEl) {
+      subEl = document.createElement('div'); subEl.id = 'tg-sub'; subEl.setAttribute('role', 'menu'); root.appendChild(subEl);
+      subEl.addEventListener('click', e => { closeSub(); onMenu(e); });
+      subEl.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'Escape') { e.stopPropagation(); const yb = menu.querySelector('[aria-expanded="true"]'); closeSub(); if (yb) yb.focus(); } });
+    }
+    menu.querySelectorAll('[data-yr]').forEach(x => x.setAttribute('aria-expanded', x === b ? 'true' : 'false'));
+    subEl.setAttribute('aria-label', b.dataset.yr);
+    subEl.innerHTML = v.months.map(g => `<button type="button" role="menuitem" data-slug="${esc(g.slug)}">${MONTHS[g.m]}<span>${g.n}</span></button>`).join('');
+    const m = menu.getBoundingClientRect(), r = b.getBoundingClientRect(), rr = root.getBoundingClientRect();
+    subEl.style.left = (m.right - rr.left + 4) + 'px'; subEl.style.top = Math.max(8, r.top - rr.top - 6) + 'px';
+    subEl.classList.add('open');
+    if (focus) { const f = subEl.querySelector('button'); if (f) f.focus({ preventScroll: true }); }
+  }
+  function closeSub() { if (subEl) subEl.classList.remove('open'); if (menu) menu.querySelectorAll('[data-yr]').forEach(x => x.setAttribute('aria-expanded', 'false')); }
   function openMenu() { buildMenu(); menu.classList.add('open'); label.setAttribute('aria-expanded', 'true'); const b = menu.querySelector('button'); if (b) b.focus({ preventScroll: true }); }
-  function closeMenu() { if (!menu || !menu.classList.contains('open')) return; menu.classList.remove('open'); label.setAttribute('aria-expanded', 'false'); }
+  function closeMenu() { closeSub(); if (!menu || !menu.classList.contains('open')) return; menu.classList.remove('open'); label.setAttribute('aria-expanded', 'false'); }
   function onMenu(e) {
     const b = e.target.closest('button'); if (!b || b.closest('form')) return;
     if (b.dataset.con) { closeMenu(); conMenuAct(b); return; }
+    if (b.dataset.yr) { openSub(b, e.detail === 0); return; }
     closeMenu();
     if (b.dataset.z != null) { const j = +b.dataset.z; if (!zoomed || j !== zoomed.i) fillItem(j); return; }
     if (b.dataset.recent) { goRecent(); return; }
@@ -906,7 +922,7 @@
     const r = hdrRect(); flyTo(0, 0, Math.min(cam.s, outS(r)) || outS(r), 700);
   }
   function setYear(y) {
-    YEAR = y; clearCards(); emptyEls.forEach(el => el.remove()); emptyEls.clear();
+    YEAR = y; clearCards();
     layout(); renderGroups();
     const [hy] = homeWeek();
     if (y !== hy) { cam.x = 0; cam.y = 0; cam.s = Math.max(minS(), cam.s); }
@@ -1016,7 +1032,7 @@
     // a filled save stays filled when more saves stream in (or a new one lands)
     const keep = zoomed && zoomed.i >= 0 ? zoomed.slug : null;
     if (keep) { zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); clipTo(null); }
-    clearCards(); emptyEls.forEach(el => el.remove()); emptyEls.clear();
+    clearCards();
     layout(); renderGroups();
     if (pendingURL && !keep) { lastSig = sig; if (openFromURL(true)) return; }
     const ki = keep != null ? L.bySlug.get(keep) : null;
@@ -1107,7 +1123,7 @@
     cards.forEach(c => { minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x + c.w); minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y + c.h); });
     const hdr = world.querySelector('.tg-hdr');
     hdr.style.cssText = `left:${-HW / 2}px;top:${-HH / 2}px;width:${HW}px;height:${HH}px`;
-    return { HW, HH, stello: true, cards, empties: [], groups: [], hash: spatial(cards), ehash: new Map(), bySlug: new Map(cards.map((c, i) => [c.it.slug, i])),
+    return { HW, HH, stello: true, cards, groups: [], hash: spatial(cards), bySlug: new Map(cards.map((c, i) => [c.it.slug, i])),
       bounds: { minX: minX - 1200, maxX: maxX + 1200, minY: minY - 1200, maxY: maxY + 1200 }, members: { minX, maxX, minY, maxY }, count: base.count, con: true };
   }
   function fitCon(instant, ms = 700) {
@@ -1120,7 +1136,7 @@
     const from = new Map(); rendered.forEach((r, i) => from.set(L.cards[i].it.slug, { x: L.cards[i].x, y: L.cards[i].y, r }));
     rendered.clear();
     build();
-    emptyEls.forEach(el => el.remove()); emptyEls.clear();
+   
     renderGroups(); render();
     const moving = [];
     rendered.forEach((r, i) => {

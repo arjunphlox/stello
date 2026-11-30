@@ -355,6 +355,9 @@ struct MasonryGridView: View {
                     onAdd: { onImport?() ?? (showCapture = true) },
                     onSettings: { onSettings?() ?? (showSettings = true) }
                 )
+                // hidden with the detail view's toolbar after 4 s idle (DetailViewState)
+                .opacity(DetailViewState.shared.chromeHidden ? 0 : 1)
+                .allowsHitTesting(!DetailViewState.shared.chromeHidden)
                 .transition(.opacity)
             } else {
                 bottomBar(screenshotHoverFilters: screenshotHoverFilters)

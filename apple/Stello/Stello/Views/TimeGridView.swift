@@ -134,15 +134,13 @@ struct TimeGridView: View {
     /// The full view: the card (index into layout.cards) that fills the frame.
     @State private var full: Int?
     /// The picture the detail view shows when it isn't the cover (picked in the Details panel's pictures).
-    private var fullImageID: PersistentIdentifier? { DetailPicture.shared.id }
+    private var fullImageID: PersistentIdentifier? { DetailViewState.shared.id }
     // Constellation (TimeGridConstellation.swift): the calendar's layout kept while the
     // canvas shows, the save being dragged, the one under the pointer, the drop-to-group box.
     @State private var calLayout = TimeGridLayout()
     @State private var slugIndex: [String: Int] = [:]
     @State private var conDrag: (i: Int, origin: CGPoint)?
     @State private var hoverCard: Int?
-    /// The empty day whose dot is under the pointer (its date shows above it).
-    @State private var hoverEmpty: Int?
     @State private var conSuggest: ConSuggest?
     @State private var conFeatures = ConFeatures()
     @State private var savePrompt = false
@@ -167,8 +165,13 @@ struct TimeGridView: View {
 
     /// The box saves fill (no line drawn since Nov 30). The detail view starts below the
     /// top toolbar, one inset under it, as its bottom sits one inset above the bar.
-    private func frameRect(_ s: CGSize) -> CGRect {
-        let t = full != nil ? toolbarTop + barHeight + inset : toolbarTop
+    /// The Stello card's fill uses the same box as a save's detail view (Arjun, Nov 30).
+    private func frameRect(_ s: CGSize) -> CGRect { full != nil || filled ? detailRect(s) : calendarRect(s) }
+    private func calendarRect(_ s: CGSize) -> CGRect {
+        CGRect(x: inset, y: toolbarTop, width: max(0, s.width - 2 * inset), height: max(0, s.height - bottomReserve - toolbarTop))
+    }
+    private func detailRect(_ s: CGSize) -> CGRect {
+        let t = toolbarTop + barHeight + inset
         var h = max(0, s.height - bottomReserve - t)
         if full != nil && inlineDetails { h = max(160, (h * 0.42).rounded()) }   // the details take the rest
         return CGRect(x: inset, y: t, width: max(0, s.width - 2 * inset), height: h)
@@ -270,9 +273,10 @@ struct TimeGridView: View {
         guard i < layout.cards.count, layout.cards[i].index < items.count else { return }
         filled = false
         let first = full == nil
-        if full != i { DetailPicture.shared.id = nil }
+        if full != i { DetailViewState.shared.id = nil }
         full = i
-        DetailPicture.shared.slug = items[layout.cards[i].index].slug
+        DetailViewState.shared.slug = items[layout.cards[i].index].slug
+        DetailViewState.shared.startIdle()
         onFullView(items[layout.cards[i].index])
         let target = fullCamera(i)
         // the open details panel follows the save
@@ -286,7 +290,8 @@ struct TimeGridView: View {
         guard full != nil else { return }
         if let item = fullItem, detailsSlug == item.slug { onOpen(item) }   // closes its details panel
         full = nil
-        DetailPicture.shared.slug = nil; DetailPicture.shared.id = nil
+        DetailViewState.shared.slug = nil; DetailViewState.shared.id = nil
+        DetailViewState.shared.stopIdle()
         onFullView(nil)
         updateLabel(force: true)
     }
@@ -400,10 +405,7 @@ struct TimeGridView: View {
                     Section(layout.isConstellation ? "Near it on this canvas" : "Saved the same day") {
                         ForEach(sameDay, id: \.self) { j in
                             let idx = layout.cards[j].index
-                            Button { if j != full { openFull(j, animated: false) } } label: {
-                                Text(Self.shortTitle(items[idx].title.isEmpty ? items[idx].displayLink : items[idx].title))
-                                Text(j == full ? "open" : Self.clock(layout.cards[j].date))
-                            }
+                            Button("\(Self.shortTitle(items[idx].title.isEmpty ? items[idx].displayLink : items[idx].title)) · \(j == full ? "open" : Self.clock(layout.cards[j].date))") { if j != full { openFull(j, animated: false) } }
                         }
                     }
                 } label: {
@@ -500,7 +502,13 @@ struct TimeGridView: View {
         .clipShape(TimeGridClip(rect: full != nil ? fullClip(f) : filled ? f : CGRect(origin: .zero, size: s),
                                  radius: filled || full != nil ? radius : 0))
         // the detail view's toolbar, above its picture and outside its clip
-        .overlay(alignment: .topLeading) { if full != nil { fullPill(f) } }
+        .overlay(alignment: .topLeading) {
+            if full != nil {
+                fullPill(f)
+                    .opacity(DetailViewState.shared.chromeHidden ? 0 : 1)
+                    .allowsHitTesting(!DetailViewState.shared.chromeHidden)
+            }
+        }
         // iPhone: the details under the picture, in their own rounded box (its pictures first)
         .overlay(alignment: .topLeading) {
             if full != nil, inlineDetails, let item = fullItem {
@@ -514,35 +522,17 @@ struct TimeGridView: View {
                     .transition(.opacity.combined(with: .move(edge: .bottom)))
             }
         }
-        // Mac detail view: a glass pill behind the window buttons, like the pills beside them.
-        .overlay(alignment: .topLeading) {
-            if full != nil, openCorner {
-                Capsule().fill(theme.surfaceRaised.opacity(StelloLayout.controlBarGlassFillOpacity))
-                    .overlay(Capsule().stroke(theme.border, lineWidth: 1))
-                    .glassEffect(.regular, in: .capsule)
-                    .frame(width: windowButtons + 16, height: barHeight)
-                    .offset(x: gapStart - 8, y: toolbarTop)
-                    .allowsHitTesting(false)
-            }
-        }
         .contentShape(Rectangle())
         .onContinuousHover { phase in
-            if !layout.isConstellation {   // an empty day's dot shows its date
-                var hit: Int?
-                if case .active(let p) = phase, full == nil, !filled {
-                    let reach = max(10, TimeGridLayout.dotWidth * cam.k / 2), w = cam.toWorld(p), pad = reach / cam.k
-                    hit = layout.empties(in: CGRect(x: w.x - pad, y: w.y - pad, width: 2 * pad, height: 2 * pad)).first { i in
-                        let e = layout.empties[i]; return hypot((e.rect.midX - w.x) * cam.k, (e.rect.midY - w.y) * cam.k) <= reach
-                    }
-                }
-                if hit != hoverEmpty { hoverEmpty = hit }
-            }
+            if full != nil, case .active = phase { DetailViewState.shared.poke() }
             guard layout.isConstellation, conDrag == nil else { if hoverCard != nil { hoverCard = nil }; return }
             if case .active(let p) = phase { let i = layout.card(at: cam.toWorld(p)); if i != hoverCard { hoverCard = i } } else if hoverCard != nil { hoverCard = nil }
         }
         .gesture(panGesture)
         .simultaneousGesture(pinchGesture)
         .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { doubleTap(at: $0.location) })
+        // touch: a tap brings the hidden detail-view chrome back
+        .simultaneousGesture(SpatialTapGesture(count: 1).onEnded { _ in if full != nil { DetailViewState.shared.poke() } })
         #if os(macOS)
         .background { CanvasScrollMonitor { e, p in scroll(e, at: p) } }
         #endif
@@ -670,28 +660,6 @@ struct TimeGridView: View {
             let r = c.toScreen(layout.headerRect)
             ctx.fill(Path(roundedRect: r, cornerRadius: filled ? 0 : 6 * c.k), with: .color(theme.accentColor))
         }
-        // A day with no saves: one dot as wide as its slot, so dots sit 16 apart like
-        // saves and columns (Arjun, Nov 30); never under 3pt on screen.
-        let dotR = max(1.5, TimeGridLayout.dotWidth * c.k / 2)
-        do {
-            let view = c.toWorld(CGRect(origin: .zero, size: s))
-            for i in layout.empties(in: view) {
-                let e = layout.empties[i], p = c.toScreen(CGPoint(x: e.rect.midX, y: e.rect.midY))
-                let r: CGFloat = hoverEmpty == i ? dotR * 1.35 : dotR
-                ctx.fill(Path(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)),
-                         with: .color(theme.textDim.opacity(e.future ? 0.45 : 1)))
-            }
-        }
-        if let h = hoverEmpty, h < layout.empties.count {
-            let e = layout.empties[h], p = c.toScreen(CGPoint(x: e.rect.midX, y: e.rect.midY))
-            let d = e.day
-            let label = "\(TimeGridDates.days[TimeGridDates.weekday(d)]) \(TimeGridDates.day(d)) \(TimeGridDates.months[TimeGridDates.month(d)])"
-            let t = ctx.resolve(Text(label).font(.karst(size: 11)).foregroundStyle(.white))
-            let sz = t.measure(in: CGSize(width: 300, height: 30))
-            let box = CGRect(x: p.x - sz.width / 2 - 8, y: p.y - dotR - 6 - 20, width: sz.width + 16, height: 20)
-            ctx.fill(Path(roundedRect: box, cornerRadius: 10), with: .color(.black))
-            ctx.draw(t, at: CGPoint(x: box.midX, y: box.midY), anchor: .center)
-        }
         if !painting {
             for i in inView {
                 let card = layout.cards[i]
@@ -786,17 +754,20 @@ struct TimeGridView: View {
         let r = c.toScreen(layout.headerRect), k = c.k
         guard r.maxX > 0, r.minX < s.width, r.maxY > 0, r.minY < s.height else { return }
         let ink = theme.accentContrast
-        // World units (the card is 200 wide), same as web: title 11, count 3, padding 4.
-        let title = ctx.resolve(Text("Stello").font(.karst(size: 11 * k)).tracking(-0.03 * 11 * k).foregroundStyle(ink))
+        // Card units, same as web: 200 across the card's longer side (a tall iPhone card keeps
+        // the wide card's proportions); title 11, count 3, padding 4. The tagline shows once
+        // the title is 30pt, never under 11pt.
+        let u = k * max(1, layout.headerRect.height / max(1, layout.headerRect.width))
+        let title = ctx.resolve(Text("Stello").font(.karst(size: 11 * u)).tracking(-0.03 * 11 * u).foregroundStyle(ink))
         let ts = title.measure(in: CGSize(width: CGFloat.infinity, height: .infinity))
-        let base = CGPoint(x: r.minX + 4 * k, y: r.maxY - 4 * k + ts.height * 0.12)
+        let base = CGPoint(x: r.minX + 4 * u, y: r.maxY - 4 * u + ts.height * 0.12)
         ctx.draw(title, at: base, anchor: .bottomLeading)
-        let count = ctx.resolve(Text("\(libraryCount)").font(.karst(size: 3 * k)).foregroundStyle(ink.opacity(0.55)))
-        ctx.draw(count, at: CGPoint(x: base.x + ts.width + 0.75 * k, y: base.y - ts.height * 0.82), anchor: .topLeading)
-        if 3 * k >= 9 {
+        let count = ctx.resolve(Text("\(libraryCount)").font(.karst(size: 11 * u >= 30 ? max(10, 3 * u) : 3 * u)).foregroundStyle(ink.opacity(0.55)))
+        ctx.draw(count, at: CGPoint(x: base.x + ts.width + 0.75 * u, y: base.y - ts.height * 0.82), anchor: .topLeading)
+        if 11 * u >= 30 {
             let tag = ctx.resolve(Text(Self.taglines[tagIndex % Self.taglines.count])
-                .font(.karst(size: 3 * k)).foregroundStyle(ink.opacity(0.55)))
-            ctx.draw(tag, at: CGPoint(x: r.maxX - 4 * k, y: r.maxY - 4 * k), anchor: .bottomTrailing)
+                .font(.karst(size: max(11, 3 * u))).foregroundStyle(ink.opacity(0.55)))
+            ctx.draw(tag, at: CGPoint(x: r.maxX - 4 * u, y: r.maxY - 4 * u), anchor: .bottomTrailing)
         }
     }
 
@@ -805,14 +776,16 @@ struct TimeGridView: View {
     private func topPill(_ f: CGRect) -> some View {
         Menu {
             if layout.isConstellation { conMenu() } else {
+            // One line per item, its count beside the label; each year is a sub-menu of
+            // its months (Arjun, Nov 30 2026), so the menu stays short.
             if let r = TimeGridResume.load() {
-                Button { goResume(r) } label: { Text("Resume"); Text(r.title) }
+                Button("Resume · \(r.title)") { goResume(r) }
             }
-            Button { goRecent(fill: false) } label: { Text("Recent"); Text("\(libraryCount) saves") }
+            Button("Recent · \(libraryCount) saves") { goRecent(fill: false) }
             ForEach(menuYears) { y in
-                Section(y.year == TimeGridDates.year(.now) ? "This year" : String(y.year)) {
+                Menu("\(y.year == TimeGridDates.year(.now) ? "This year" : String(y.year)) · \(y.months.reduce(0) { $0 + $1.count })") {
                     ForEach(y.months) { m in
-                        Button { jump(to: m) } label: { Text(TimeGridDates.months[m.month]); Text("\(m.count)") }
+                        Button("\(TimeGridDates.months[m.month]) · \(m.count)") { jump(to: m) }
                     }
                 }
             }
@@ -965,6 +938,7 @@ struct TimeGridView: View {
     private var panGesture: some Gesture {
         DragGesture(minimumDistance: 4)
             .onChanged { v in
+                if full != nil { DetailViewState.shared.poke() }
                 if pinchStart != nil { return }
                 if conDrag != nil || (panStart == nil && conBeginDrag(at: v.startLocation)) { conDragMove(v.translation); return }
                 if panStart == nil {
@@ -1022,6 +996,7 @@ struct TimeGridView: View {
     /// Trackpad two-finger scroll and the mouse wheel pan; ⌘ or ⌃ + scroll zooms at the pointer.
     private func scroll(_ e: NSEvent, at p: CGPoint) {
         interrupt()
+        if full != nil { DetailViewState.shared.poke() }
         var c = cam
         if full != nil, !(e.modifierFlags.contains(.command) || e.modifierFlags.contains(.control)) {
             let m: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 10
@@ -1053,6 +1028,7 @@ struct TimeGridView: View {
     #endif
 
     private func key(_ press: KeyPress) -> KeyPress.Result {
+        if full != nil { DetailViewState.shared.poke() }
         let step: CGFloat = 240
         let centre = CGPoint(x: size.width / 2, y: size.height / 2)
         func move(_ dx: CGFloat, _ dy: CGFloat) {
@@ -1121,7 +1097,7 @@ struct TimeGridView: View {
             if let tag = item.tags.filter({ $0.category == "color" }).max(by: { $0.weight < $1.weight }),
                let color = ItemCardView.namedColor(tag.name) { tints[i] = color }
         }
-        let f = frameRect(size)
+        let f = detailRect(size)   // the Stello card's shape: the box it fills
         #if DEBUG
         let started = Date()
         defer {
@@ -1735,7 +1711,18 @@ extension TimeGridView {
     fileprivate func conChrome<V: View>(_ v: V) -> some View {
         v
             .onChange(of: constellation) { _, on in switchView(on) }
-            .onChange(of: DetailPicture.shared.id) { _, _ in if let i = full { interrupt(); cam = fullCamera(i) } }
+            #if os(macOS)
+            // the window buttons are part of the toolbar: they hide with it
+            .onChange(of: DetailViewState.shared.chromeHidden) { _, hidden in
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = hidden ? 0.3 : 0.2
+                    for w in NSApp.windows where w.isVisible && w.standardWindowButton(.closeButton) != nil {
+                        for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { w.standardWindowButton(b)?.animator().alphaValue = hidden ? 0 : 1 }
+                    }
+                }
+            }
+            #endif
+            .onChange(of: DetailViewState.shared.id) { _, _ in if let i = full { interrupt(); cam = fullCamera(i) } }
         .onChange(of: inlineDetails) { _, _ in if let i = full { withAnimation(.smooth(duration: 0.3)) { interrupt(); cam = fullCamera(i) } } }
             .onChange(of: CanvasStore.shared.con) { _, _ in if constellation, conDrag == nil, groupDrag == nil { layout = conLayout(); updateLabel(force: true) } }
             .overlay(alignment: .top) {
