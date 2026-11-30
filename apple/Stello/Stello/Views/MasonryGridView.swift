@@ -110,6 +110,8 @@ struct MasonryGridView: View {
     /// The calendar's full view: the open save (the bar shows its actions) and the bar's step presses.
     @State private var fullItem: Item?
     @State private var fullStep: TimeGridStep?
+    /// iPhone full view: Details shows under the picture.
+    @State private var inlineDetails = UserDefaults.standard.bool(forKey: "screenshotInlineDetails")
     /// The calendar (Mac/iPad): account and add open as popovers; search shows tag pills.
     @State private var settingsPopover = false
     @State private var addPopover = false
@@ -125,6 +127,7 @@ struct MasonryGridView: View {
     /// Ring headroom for the 4pt outset selection ring. Applied vertically inside the
     /// card stack; horizontally it lives in the HorizontalOutsetClip boundaries so the
     /// outer card edges stay flush with the header edges.
+    private static let phoneBarSide: CGFloat = 28
     private static let selectionOutlineInset: CGFloat = StelloLayout.gridRingClipOutset
 
     private func refreshFilterCaches() {
@@ -258,9 +261,11 @@ struct MasonryGridView: View {
                 onOpen: { item in
                     if let onCardTap { onCardTap(item) } else { screenshotDetailItem = item }
                 },
-                onFullView: { fullItem = $0 },
+                onFullView: { fullItem = $0; if $0 == nil { inlineDetails = false } },
                 fullStep: fullStep,
-                detailsSlug: panelContent == .itemDetail ? selectedItem?.slug : nil
+                detailsSlug: panelContent == .itemDetail ? selectedItem?.slug : nil,
+                constellation: CanvasStore.shared.viewMode == .canvas,
+                inlineDetails: isCompactPhone && inlineDetails
             )
             .frame(width: viewport.size.width, height: viewport.size.height)
             .overlay(alignment: .bottom) {
@@ -278,7 +283,7 @@ struct MasonryGridView: View {
                 bottomControlOverlay(safeBottom: viewport.safeAreaInsets.bottom, edge: Self.calendarBarEdge)
                     // With no panel open the calendar spans the whole window (ContentView),
                     // so the bar needs its own trailing window inset.
-                    .padding(.trailing, Self.calendarBarEdge == nil && embedInPanelLayout && panelContent == .none && CanvasStore.shared.viewMode == .grid ? StelloLayout.windowInset : 0)
+                    .padding(.trailing, Self.calendarBarEdge == nil && embedInPanelLayout && panelContent == .none ? StelloLayout.windowInset : 0)
             }
         }
         .onAppear { LaunchClock.gridAppeared(loaded: allItems.count) }
@@ -344,8 +349,9 @@ struct MasonryGridView: View {
                     compactPhone: isCompactPhone,
                     isSettingsPanelOpen: panelContent == .settings,
                     isImportPanelOpen: panelContent == .import,
-                    detailsOpen: panelContent == .itemDetail && selectedItem?.persistentModelID == item.persistentModelID,
-                    onDetails: { if let onCardTap { onCardTap(item) } else { screenshotDetailItem = item } },
+                    detailsOpen: isCompactPhone ? inlineDetails : panelContent == .itemDetail && selectedItem?.persistentModelID == item.persistentModelID,
+                    // iPhone: the details open under the picture, in their own box (not a sheet)
+                    onDetails: { if isCompactPhone { withAnimation(.smooth(duration: 0.3)) { inlineDetails.toggle() } } else if let onCardTap { onCardTap(item) } else { screenshotDetailItem = item } },
                     onAdd: { onImport?() ?? (showCapture = true) },
                     onSettings: { onSettings?() ?? (showSettings = true) }
                 )
@@ -360,8 +366,9 @@ struct MasonryGridView: View {
         // Embed: leading pad compensates the gutter now included in the grid column
         // (see gridScrollContent); trailing sits flush with the column. iPhone: the
         // grid's own 12pt gutter on both sides, so the bar lines up with the cards.
-        .padding(.leading, edge ?? StelloLayout.windowInset)
-        .padding(.trailing, edge ?? (embedInPanelLayout ? 0 : StelloLayout.windowInset))
+        // iPhone: its own wider side gaps (not matched to the frame's width), Arjun Nov 30.
+        .padding(.leading, edge ?? (isCompactPhone ? Self.phoneBarSide : StelloLayout.windowInset))
+        .padding(.trailing, edge ?? (embedInPanelLayout ? 0 : isCompactPhone ? Self.phoneBarSide : StelloLayout.windowInset))
         .padding(.bottom, bottomPadding)
         .frame(maxWidth: .infinity, alignment: .bottom)
     }

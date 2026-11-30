@@ -163,7 +163,11 @@
       layers.ins = Object.assign(layers.ins, doc.layers.ins || {});
     }
   }
-  function saveDoc() { doc.layers = layers; localStorage.setItem(docKey(), JSON.stringify(doc)); queuePush(); }
+  let changedT = 0;
+  function saveDoc() {
+    doc.layers = layers; localStorage.setItem(docKey(), JSON.stringify(doc)); queuePush();
+    clearTimeout(changedT); changedT = setTimeout(() => document.dispatchEvent(new CustomEvent('stello:canvas')), 60);   // Constellation follows
+  }
 
   // ---------- Sync with D1 (/api/projects/library) ----------
   // The server keeps marks, links, notes and the grouping; this device keeps
@@ -225,7 +229,7 @@
   function afterLoad() {
     if (upgraded) { upgraded = false; queuePush(); }
     renderDocName(); rememberCanvas(curId, doc.name);
-    if (mode !== 'grid') { markGrid(); emptyState(); }
+    document.dispatchEvent(new CustomEvent('stello:canvas'));
   }
   function queuePush() {
     if (!canSync()) return;
@@ -1433,45 +1437,20 @@
   const MODES = ['grid', 'canvas'];
   let gridScroll = 0;
   const mainEl = () => document.querySelector('.main-content');
-  function setMode(m, opts) {
-    // Split view is gone (calendar integration, chunk 4): an old saved 'split' opens Constellation.
-    let next = m === 'split' ? 'canvas' : MODES.includes(m) ? m : 'grid';
-    const prev = mode;
-    const mc = mainEl();
-    if (prev === 'grid' && mc) gridScroll = mc.scrollTop;
-    mode = next;
+  // Constellation is drawn by the calendar (timegrid.js) on its own stage; this
+  // file keeps the canvases (D1 /api/projects + local copies) and their docs.
+  // The old canvas screen, its layer menus and its bar pills no longer show.
+  function setMode(m) {
+    mode = m === 'split' || m === 'canvas' ? 'canvas' : 'grid';   // an old saved Split opens Constellation
     localStorage.setItem(VIEW_KEY, mode);
     const html = document.documentElement;
-    html.classList.toggle('view-canvas', mode === 'canvas');
-    html.classList.remove('view-split');   // an older page may still carry it
-    if (els.root.parentElement !== mc) mc.appendChild(els.root);
-    els.root.hidden = mode === 'grid';
-    // Zoom sits in the bottom bar.
-    {
-      const bar0 = els.switch.parentElement;
-      if (bar0 && bar0.lastElementChild !== els.zoom) bar0.appendChild(els.zoom);
-      // Canvas view: the canvas name follows the view switch.
-      const bar = document.querySelector('.bottom-bar');
-      if (bar && els.docbox.previousElementSibling !== els.switch) els.switch.after(els.docbox);
-    }
+    html.classList.toggle('view-con', mode === 'canvas');
+    html.classList.remove('view-split', 'view-canvas');
+    els.root.hidden = true;
+    if (els.zoom.parentElement) els.zoom.remove();
+    if (els.docbox.parentElement) els.docbox.remove();
     closeDocMenu();
-    els.switch.querySelectorAll('button').forEach(b => b.classList.toggle('is-on', b.dataset.view === mode));
-    stageBox = null;
-    if (mode === 'grid') {
-      rendered.forEach(el => el.remove()); rendered.clear();
-      sel = null; connect = null; pinFor = null; stopTween();
-      if (mc && prev === 'canvas') mc.scrollTop = gridScroll;
-      return;
-    }
-    readTheme();
-    // Animated switch from the calendar.
-    if (prev === 'grid' && !(opts && opts.carry) && !matchMedia('(prefers-reduced-motion: reduce)').matches && els.root.animate)
-      els.root.animate([{ opacity: 0, transform: 'scale(1.04)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
-    layout();
-    rendered.forEach(el => el.remove()); rendered.clear();
-    // Keep the camera where you left it; fit only the first time there is something to show.
-    requestAnimationFrame(() => { stageBox = null; if (!camSet) { fitHome(false); camSet = nodes.size > 0; } render(); markGrid(); });
-    if (!(opts && opts.quiet)) els.stage.focus({ preventScroll: true });
+    els.switch.querySelectorAll('button').forEach(b => { b.classList.toggle('is-on', b.dataset.view === mode); b.setAttribute('aria-pressed', b.dataset.view === mode); });
   }
   // Grid cards already on the canvas carry a small mark (split view).
   function markGrid() {
@@ -1926,7 +1905,7 @@
   }
   // "Add to canvas" from the card menu: next to the item most like it.
   function addAuto(slug) {
-    if (cardRec(slug)) { if (mode === 'grid') setMode('canvas'); requestAnimationFrame(() => { focusOn(slug); sel = slug; schedule(true); }); return; }
+    if (cardRec(slug)) { document.dispatchEvent(new CustomEvent('stello:canvas-focus', { detail: { slug } })); return; }
     if (mode === 'grid') { layout(); }
     const it = App.item(slug); if (!it) return;
     let best = null;
@@ -1936,7 +1915,7 @@
     else if (nodes.size) at = { x: worldBox.x + worldBox.w + W / 2 + 80, y: worldBox.y + TITLE_H + 120 };
     else at = { x: W / 2, y: 160 };
     addToCanvas([slug], at);
-    if (mode === 'grid') actionToast(`Added to ${doc.name || 'canvas'}`, [{ label: 'Undo', run: () => { undo(); markGrid(); } }, { label: 'Open canvas', run: () => { setMode('canvas'); requestAnimationFrame(() => { focusOn(slug); }); } }]);
+    if (mode === 'grid') actionToast(`Added to ${doc.name || 'canvas'}`, [{ label: 'Undo', run: () => { undo(); markGrid(); } }, { label: 'Open canvas', run: () => document.dispatchEvent(new CustomEvent('stello:canvas-focus', { detail: { slug } })) }]);
   }
 
   // Several items at once (grid selection → Add to Canvas): a small block of
@@ -1982,7 +1961,7 @@
     const where = doc.name || 'canvas';
     actionToast(`Added ${slugs.length === 1 ? '1 item' : slugs.length + ' items'} to ${where}`, [
       { label: 'Undo', run: () => { undo(); markGrid(); } },
-      ...(mode !== 'grid' ? [] : [{ label: 'Open canvas', run: () => { setMode('canvas'); requestAnimationFrame(() => focusOn(slugs[0])); } }]),
+      ...(mode !== 'grid' ? [] : [{ label: 'Open canvas', run: () => document.dispatchEvent(new CustomEvent('stello:canvas-focus', { detail: { slug: slugs[0] } })) }]),
     ]);
     return slugs.length;
   }
@@ -2075,7 +2054,7 @@
           const where = doc.name || 'canvas';
           actionToast(dropped === 'have' ? 'Already on the canvas' : typeof dropped === 'string' ? `Added to ${dropped} in ${where}` : `Added to ${where}`, [
             ...(dropped === 'have' ? [] : [{ label: 'Undo', run: () => { undo(); markGrid(); } }]),
-            { label: 'Open canvas', run: () => { setMode('canvas'); requestAnimationFrame(() => focusOn(slug)); } },
+            { label: 'Open canvas', run: () => document.dispatchEvent(new CustomEvent('stello:canvas-focus', { detail: { slug } })) },
           ]);
         }, 650);
       };
@@ -2737,7 +2716,45 @@
     setMode(start, { quiet: true });
     pullDoc();
     window.addEventListener('focus', () => { if (!dirty && !pushing) pullDoc(); });
-    window.StelloCanvas = { setMode, addAuto, addMany, ownsTouchHold: () => mode === 'grid' && isPhone(), addAt: (slugs, sx, sy) => addToCanvas(slugs, screenToWorld(sx, sy)), has: (s) => !!cardRec(s), setReturn: (v) => localStorage.setItem(RETURN_KEY, v), focusOn, centerOn: (sx, sy, k) => { const w = screenToWorld(sx, sy); const r = stageRect(); view.k = k; view.x = r.width / 2 - w.x * k; view.y = r.height / 2 - w.y * k; schedule(); }, fit: () => fit(true), get view() { return view; }, zoomAt, stepZoom, flyTo, select: (s) => { sel = s; schedule(true); } };
+    // What the calendar's Constellation reads and writes. Positions are in this
+    // file's world units (cards 274 wide); the calendar scales them to its own.
+    const store = {
+      W,
+      id: () => curId,
+      name: () => doc.name || 'Untitled canvas',
+      cards: () => doc.cards.filter(c => Number.isFinite(c.x) && App.item(c.slug)),
+      groups: () => (doc.groups || []).map(g => ({ id: g.id, name: g.name, slugs: (g.slugs || []).slice() })),
+      setMany(list) { change(() => list.forEach(p => { const c = cardRecMake(p.slug); c.x = Math.round(p.x); c.y = Math.round(p.y); c.by = doc.groupBy in GROUPS ? doc.groupBy : 'kind'; })); },
+      remove(slug) { change(() => { doc.cards = doc.cards.filter(c => c.slug !== slug); (doc.groups || []).forEach(g => { g.slugs = (g.slugs || []).filter(x => x !== slug); }); doc.groups = (doc.groups || []).filter(g => g.slugs.length >= 2); }); },
+      setGroups(groups) { change(() => { doc.groups = groups.filter(g => g.slugs.length >= 2).map(g => ({ id: g.id || uid(), name: g.name, slugs: g.slugs.slice() })); }); },
+      list: () => listCanvases(),
+      known: () => { const l = knownCanvases(); if (!l.some(c => c.id === 'library')) l.push({ id: 'library', name: curId === 'library' ? doc.name : 'Library canvas' }); if (!l.some(c => c.id === curId)) l.unshift({ id: curId, name: doc.name }); return l; },
+      open: async (id) => { await switchCanvas(id); document.dispatchEvent(new CustomEvent('stello:canvas')); },
+      rename: (name) => { const v = String(name || '').trim(); if (!v || v === doc.name) return; change(() => { doc.name = v; }); rememberCanvas(curId, v); },
+      remove_: () => deleteCanvas().then(() => document.dispatchEvent(new CustomEvent('stello:canvas'))),
+      // A new canvas named `name` holding `cards` (and `groups`), opened.
+      async saveAs(name, cards, groups) {
+        await flushPush();
+        const fresh = blankDoc();
+        fresh.name = String(name).trim() || 'Untitled canvas';
+        fresh.cards = cards.map(p => ({ slug: p.slug, x: Math.round(p.x), y: Math.round(p.y), by: 'kind' }));
+        fresh.groups = (groups || []).filter(g => g.slugs.length >= 2).map(g => ({ id: g.id || uid(), name: g.name, slugs: g.slugs.slice() }));
+        let id = 'local-' + uid();
+        if (window.Stello && Stello.getUserId && Stello.getUserId()) {
+          try {
+            const res = await Stello.apiFetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc: toServer(fresh) }) });
+            const body = await res.json().catch(() => null);
+            if (res.ok && body && body.project) { id = body.project.id; localStorage.setItem('stello.canvas.rev.' + id, String(body.project.rev || 0)); }
+          } catch { /* offline: a device-only canvas */ }
+        }
+        localStorage.setItem(id === 'library' ? 'stello.canvas.v1' : 'stello.canvas.doc.' + id, JSON.stringify(fresh));
+        rememberCanvas(id, fresh.name);
+        await switchCanvas(id);
+        document.dispatchEvent(new CustomEvent('stello:canvas'));
+        return id;
+      },
+    };
+    window.StelloCanvas = { store, setMode, addAuto, addMany, ownsTouchHold: () => mode === 'grid' && isPhone(), addAt: (slugs, sx, sy) => addToCanvas(slugs, screenToWorld(sx, sy)), has: (s) => !!cardRec(s), setReturn: (v) => localStorage.setItem(RETURN_KEY, v), focusOn, centerOn: (sx, sy, k) => { const w = screenToWorld(sx, sy); const r = stageRect(); view.k = k; view.x = r.width / 2 - w.x * k; view.y = r.height / 2 - w.y * k; schedule(); }, fit: () => fit(true), get view() { return view; }, zoomAt, stepZoom, flyTo, select: (s) => { sel = s; schedule(true); } };
   }
   if (window.StelloApp) init();
   else document.addEventListener('stello:ready', init, { once: true });

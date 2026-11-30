@@ -242,6 +242,7 @@
             { "path": "MasonryLayout.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "TimeGridLayout.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "TimeGridView.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "TimeGridConstellation.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "PanelDedupe.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "SettingsView.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "SidePanelContent.swift", "target-membership": [ "Stello/compile-sources" ] },

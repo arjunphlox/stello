@@ -67,6 +67,10 @@ struct TimeGridView: View {
     var fullStep: TimeGridStep? = nil
     /// The save the details panel shows, if it's open: it follows the full view's steps.
     var detailsSlug: String? = nil
+    /// Constellation: the canvas on this same stage (the view switch's second side).
+    var constellation = false
+    /// iPhone full view: the details sit under the picture in their own rounded box.
+    var inlineDetails = false
 
     static let col = TimeGridLayout.column
     static let inset: CGFloat = 16
@@ -120,6 +124,8 @@ struct TimeGridView: View {
     @State private var labelWeek = ""
     @State private var lastLabelAt = Date.distantPast
     @State private var pillWidth: CGFloat = 120
+    /// `-screenshotEdgeHover l` (or r, t, b, now) shows that dot as pointed at, for screenshots.
+    @State private var hoverDot: String? = UserDefaults.standard.string(forKey: "screenshotEdgeHover")
     @State private var months: [TimeGridMonth] = []
     @State private var tagIndex = 0
     @State private var thumbs = TimeGridThumbs()
@@ -129,6 +135,27 @@ struct TimeGridView: View {
     @State private var pendingSlug: String?
     /// The full view: the card (index into layout.cards) that fills the frame.
     @State private var full: Int?
+    /// The picture the full view shows when it isn't the cover (picked in the strip).
+    @State private var fullImageID: PersistentIdentifier?
+    // Constellation (TimeGridConstellation.swift): the calendar's layout kept while the
+    // canvas shows, the save being dragged, the one under the pointer, the drop-to-group box.
+    @State private var calLayout = TimeGridLayout()
+    @State private var slugIndex: [String: Int] = [:]
+    @State private var conDrag: (i: Int, origin: CGPoint)?
+    @State private var hoverCard: Int?
+    @State private var conSuggest: ConSuggest?
+    @State private var conFeatures = ConFeatures()
+    @State private var savePrompt = false
+    @State private var saveName = ""
+    @State private var renameGroup: String?
+    @State private var renameText = ""
+    @State private var groupDrag: (id: String, from: [String: CGPoint])?
+    @State private var newestSeen: UUID?
+    /// "Not related" on a group's + Maybe, by group id.
+    @State private var conNo: [String: Set<String>] = [:]
+    #if DEBUG
+    @State private var conShotToken = 0
+    #endif
     #if DEBUG
     @State private var shotFull = UserDefaults.standard.integer(forKey: "screenshotCalendarFull") > 0
     #endif
@@ -140,8 +167,23 @@ struct TimeGridView: View {
 
     private func frameRect(_ s: CGSize) -> CGRect {
         let t = max(frameTop, topInset + 8)
-        return CGRect(x: inset, y: t, width: max(0, s.width - 2 * inset),
-                      height: max(0, s.height - bottomReserve - t))
+        // Full view: the thumbnail strip sits between the picture and the bar.
+        let strip: CGFloat = full != nil ? Self.stripHeight + 8 : 0
+        var h = max(0, s.height - bottomReserve - t - strip)
+        if full != nil && inlineDetails { h = max(160, (h * 0.42).rounded()) }   // the details take the rest
+        return CGRect(x: inset, y: t, width: max(0, s.width - 2 * inset), height: h)
+    }
+    static let stripHeight: CGFloat = 56
+
+    /// The full view's picture: the cover, or the one picked in the strip (its own shape).
+    private var fullShownImage: ItemImage? {
+        guard let id = fullImageID, let item = fullItem else { return nil }
+        return (item.images ?? []).first { $0.persistentModelID == id }
+    }
+    private func fullRect(_ i: Int) -> CGRect {
+        let r = layout.cards[i].rect
+        guard i == full, let img = fullShownImage, let w = img.width, let h = img.height, w > 0, h > 0 else { return r }
+        return CGRect(x: r.minX, y: r.minY, width: r.width, height: (r.width * CGFloat(h) / CGFloat(w)).rounded())
     }
 
     /// Prototype option 2: the frame line breaks 10pt past its rounded corner; the
@@ -180,7 +222,7 @@ struct TimeGridView: View {
     // MARK: - Full view (a save fills the inside of the frame; web fillItem)
 
     private func fullCamera(_ i: Int) -> TimeGridCamera {
-        let f = frameRect(size), r = layout.cards[i].rect, s = f.width / max(1, r.width)
+        let f = frameRect(size), r = fullRect(i), s = f.width / max(1, r.width)
         return TimeGridCamera(x: f.minX - r.minX * s, y: f.minY + fullPad(f, r) - r.minY * s, k: s)
     }
 
@@ -193,21 +235,21 @@ struct TimeGridView: View {
     /// What shows of the full view: the frame, or less when the image is shorter.
     private func fullClip(_ f: CGRect) -> CGRect {
         guard let i = full, i < layout.cards.count else { return f }
-        let r = layout.cards[i].rect, h = r.height * f.width / max(1, r.width)
+        let r = fullRect(i), h = r.height * f.width / max(1, r.width)
         return CGRect(x: f.minX, y: f.minY + fullPad(f, r), width: f.width, height: min(f.height, h.rounded()))
     }
 
     /// A long image scrolls: the camera moves only up and down, between its top and bottom.
     private func clampedFull(_ c: TimeGridCamera) -> TimeGridCamera {
         guard let i = full, i < layout.cards.count else { return c }
-        let t = fullCamera(i), r = layout.cards[i].rect, clip = fullClip(frameRect(size))
+        let t = fullCamera(i), r = fullRect(i), clip = fullClip(frameRect(size))
         let yBottom = clip.maxY - r.maxY * t.k
         return TimeGridCamera(x: t.x, y: min(t.y, max(min(yBottom, t.y), c.y)), k: t.k)
     }
 
     private var fullScrolls: Bool {
         guard let i = full, i < layout.cards.count else { return false }
-        let f = frameRect(size), r = layout.cards[i].rect
+        let f = frameRect(size), r = fullRect(i)
         return r.height * f.width / max(1, r.width) > f.height + 1
     }
 
@@ -220,6 +262,7 @@ struct TimeGridView: View {
         guard i < layout.cards.count, layout.cards[i].index < items.count else { return }
         filled = false
         let first = full == nil
+        if full != i { fullImageID = nil }
         full = i
         onFullView(items[layout.cards[i].index])
         let target = fullCamera(i)
@@ -273,6 +316,12 @@ struct TimeGridView: View {
 
     private var sameDay: [Int] {
         guard let i = full, i < layout.cards.count else { return [] }
+        if layout.isConstellation {   // Near it on this canvas
+            let c = layout.cards[i].rect
+            let others = layout.cards.indices.filter { $0 != i && !layout.ghosts.contains($0) }
+                .sorted { hypot(layout.cards[$0].rect.minX - c.minX, layout.cards[$0].rect.minY - c.minY) < hypot(layout.cards[$1].rect.minX - c.minX, layout.cards[$1].rect.minY - c.minY) }
+            return [i] + others.prefix(10)
+        }
         let cal = Calendar.current, day = layout.cards[i].date
         return fullOrder.filter { cal.isDate(layout.cards[$0].date, inSameDayAs: day) }
     }
@@ -301,9 +350,9 @@ struct TimeGridView: View {
     @ViewBuilder
     private func fullLayer(_ c: TimeGridCamera) -> some View {
         if let i = full, i < layout.cards.count, let item = fullItem {
-            let r = c.toScreen(layout.cards[i].rect)
+            let r = c.toScreen(fullRect(i))
             ItemCardView(item: item, resolvedColumns: gridColumns, columnWidth: r.width, coverDrawWidth: r.width,
-                         fullView: true, onOpen: nil)
+                         fullView: true, shownImage: fullShownImage, onOpen: nil)
                 .frame(width: r.width, height: r.height, alignment: .top)
                 .offset(x: r.minX, y: r.minY)
         }
@@ -324,7 +373,7 @@ struct TimeGridView: View {
         return HStack(spacing: 6) {
             round("chevron.left", "Back (Esc)") { closeFull() }
             Menu {
-                Section("Saved the same day") {
+                Section(layout.isConstellation ? "Near it on this canvas" : "Saved the same day") {
                     ForEach(sameDay, id: \.self) { j in
                         let idx = layout.cards[j].index
                         Button { if j != full { openFull(j, animated: false) } } label: {
@@ -366,7 +415,11 @@ struct TimeGridView: View {
 
     // MARK: - Body
 
-    var body: some View {
+    // Constellation's and the full view's hooks wrap the body (conChrome): a function on
+    // this view, so their @State reads stay live (a separate ViewModifier would read defaults).
+    var body: some View { conChrome(baseBody) }
+
+    private var baseBody: some View {
         GeometryReader { geo in
             TimelineView(.animation(minimumInterval: nil, paused: motion == nil)) { tl in
                 stage(cam: currentCam(at: tl.date), size: geo.size)
@@ -380,7 +433,7 @@ struct TimeGridView: View {
         // save re-checks the dates (relayout skips when nothing moved). Not in body:
         // folding 10k dates on every body pass slowed panning (10k check p95 63 ms).
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).debounce(for: .milliseconds(300), scheduler: RunLoop.main)) { _ in relayout() }
-        .onChange(of: matches) { _, _ in matchVersion &+= 1; updateLabel(force: true) }
+        .onChange(of: matches) { _, _ in matchVersion &+= 1; if constellation { layout = conLayout() }; updateLabel(force: true) }
         .onChange(of: fullStep) { _, st in
             guard let st else { return }
             if st.delta == 0 { closeFull() } else { stepFull(st.delta) }
@@ -390,6 +443,10 @@ struct TimeGridView: View {
         .onAppear { installScaleCheck() }
         #endif
         .task { await rotateTaglines() }
+        #if DEBUG
+        .task { await conScreenshotState() }
+        .onChange(of: conShotToken) { _, _ in conShot() }
+        #endif
     }
 
     @ViewBuilder
@@ -410,7 +467,12 @@ struct TimeGridView: View {
             }
             .allowsHitTesting(false)
             if !painting { cardsLayer(inView, c) } else { a11yList(inView) }
+            if layout.isConstellation && full == nil {
+                Canvas { ctx, _ in drawCon(ctx, c, s) }.allowsHitTesting(false)
+                conGroupPills(c, f)
+            }
             if full != nil { fullLayer(c) }
+
             if !filled && full == nil {
                 framePath(f)
                     .stroke(live ? theme.accentColor : theme.textPrimary.opacity(0.16), lineWidth: live ? 2 : 1)
@@ -426,6 +488,27 @@ struct TimeGridView: View {
                                  radius: filled || full != nil ? radius : 0))
         // the full view's pill sits on the frame line, half outside the clip
         .overlay(alignment: .topLeading) { if full != nil { fullPill(f) } }
+        // iPhone: the details under the strip, in their own rounded box
+        .overlay(alignment: .topLeading) {
+            if full != nil, inlineDetails, let item = fullItem {
+                let top = f.maxY + 8 + Self.stripHeight + 8
+                ScrollView { CardSubcards(item: item).padding(12) }
+                    .frame(width: f.width, height: max(0, s.height - bottomReserve - top - 4))
+                    .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(theme.surfaceRaised))
+                    .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(theme.border, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                    .offset(x: f.minX, y: top)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
+        // the save's pictures, under the picture and outside its clip: a tap shows one; Set as cover and Add beside them
+        .overlay(alignment: .topLeading) {
+            if full != nil, let item = fullItem {
+                DetailImageStrip(item: item, stripOnly: true, selection: $fullImageID)
+                    .frame(width: f.width, height: Self.stripHeight)
+                    .offset(x: f.minX, y: f.maxY + 8)
+            }
+        }
         // Mac full view: a black pill behind the window buttons, like the pills beside
         // them, so they read over a white picture.
         .overlay(alignment: .topLeading) {
@@ -437,6 +520,10 @@ struct TimeGridView: View {
             }
         }
         .contentShape(Rectangle())
+        .onContinuousHover { phase in
+            guard layout.isConstellation, conDrag == nil else { if hoverCard != nil { hoverCard = nil }; return }
+            if case .active(let p) = phase { let i = layout.card(at: cam.toWorld(p)); if i != hoverCard { hoverCard = i } } else if hoverCard != nil { hoverCard = nil }
+        }
         .gesture(panGesture)
         .simultaneousGesture(pinchGesture)
         .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { doubleTap(at: $0.location) })
@@ -498,6 +585,7 @@ struct TimeGridView: View {
         let k0 = Self.layoutZoom(c.k)
         var shown: [Int] = []
         var placed: [TimeGridPlaced] = []
+        var spots = 0
         for i in vis {
             let card = layout.cards[i]
             guard card.index < items.count else { continue }
@@ -507,15 +595,16 @@ struct TimeGridView: View {
             guard let id = itemID(card.index), covers.ready(id, width: drawWidth) else { continue }
             shown.append(i)
             let r = card.rect
+            if layout.isConstellation { spots = spots &* 31 &+ Int(r.minX) &* 7 &+ Int(r.minY) &+ (layout.ghosts.contains(i) ? 1 : 0) }
             placed.append(TimeGridPlaced(item: item, rect: CGRect(x: r.minX * k0, y: r.minY * k0, width: r.width * k0, height: r.height * k0),
                                          miss: matches.map { !$0.contains(item.slug) } ?? false,
-                                         glow: glowSlug == item.slug))
+                                         glow: glowSlug == item.slug, ghost: layout.ghosts.contains(i)))
         }
         return TimeGridCards(
             placed: placed,
             token: TimeGridCards.Token(ids: shown, bucket: bucket, k0: k0, drawWidth: drawWidth, overlays: overlays,
                                        matchVersion: matchVersion,
-                                       glow: glowSlug, year: year, count: items.count),
+                                       glow: glowSlug, year: year, count: items.count, spots: spots),
             columnWidth: Self.col * k0,
             drawWidth: drawWidth,
             overlays: overlays,
@@ -626,13 +715,14 @@ struct TimeGridView: View {
             case .month: on = mode == .month
             }
             guard on else { continue }
-            let p = c.toScreen(CGPoint(x: g.x, y: g.top))
-            let w = g.width * c.k
+            var p = c.toScreen(CGPoint(x: g.x, y: g.top))
+            var w = g.width * c.k
             var y0 = p.y, y1 = c.toScreen(CGPoint(x: g.x, y: g.bottom)).y
-            if g.kind == .day { y0 -= 4; y1 = y0 } else { y0 -= mode == .day ? 26 : 6; y1 += 6 }
+            // Zoomed out, a week or month's columns sit in one rounded box (same line colour) that clears them.
+            if g.kind == .day { y0 -= 4; y1 = y0 } else { let px = max(0, min(10, TimeGridLayout.gap * c.k / 2 - 3)); y0 -= mode == .day ? 26 : 10; y1 += 10; p.x -= px; w += 2 * px }
             guard p.x < s.width, p.x + w > 0, y0 - 20 < s.height, y1 > 0 else { continue }
-            ctx.fill(Path(CGRect(x: p.x, y: y0, width: w, height: 1)), with: .color(line))
-            if g.kind != .day { ctx.fill(Path(CGRect(x: p.x, y: y1, width: w, height: 1)), with: .color(line)) }
+            if g.kind == .day { ctx.fill(Path(CGRect(x: p.x, y: y0, width: w, height: 1)), with: .color(line)) }
+            else { ctx.stroke(Path(roundedRect: CGRect(x: p.x + 0.5, y: y0 + 0.5, width: w - 1, height: y1 - y0 - 1), cornerRadius: 12), with: .color(line), lineWidth: 1) }
             guard w >= 44 else { continue }
             let size: CGFloat = g.kind == .day ? 11 : g.kind == .week ? 12 : 13
             let color = g.kind == .day ? theme.textDim.opacity(0.5) : theme.textPrimary.opacity(0.5)
@@ -641,8 +731,9 @@ struct TimeGridView: View {
             let botIn = y1 >= f.minY && y1 + 18 <= f.maxY
             let at: CGPoint?
             let anchor: UnitPoint
-            if g.kind == .day || topIn { at = CGPoint(x: p.x, y: y0 - 5); anchor = .bottomLeading }
-            else if botIn { at = CGPoint(x: p.x, y: y1 + 5); anchor = .topLeading }
+            let lx = g.kind == .day ? p.x : p.x + 12
+            if g.kind == .day || topIn { at = CGPoint(x: lx, y: y0 - 5); anchor = .bottomLeading }
+            else if botIn { at = CGPoint(x: lx, y: y1 + 5); anchor = .topLeading }
             else { at = nil; anchor = .topLeading }
             guard let at else { continue }
             var g2 = ctx
@@ -692,6 +783,7 @@ struct TimeGridView: View {
 
     private func topPill(_ f: CGRect) -> some View {
         Menu {
+            if layout.isConstellation { conMenu() } else {
             if let r = TimeGridResume.load() {
                 Button { goResume(r) } label: { Text("Resume"); Text(r.title) }
             }
@@ -702,6 +794,7 @@ struct TimeGridView: View {
                         Button { jump(to: m) } label: { Text(TimeGridDates.months[m.month]); Text("\(m.count)") }
                     }
                 }
+            }
             }
         } label: {
             HStack(spacing: 6) {
@@ -748,6 +841,9 @@ struct TimeGridView: View {
         let text: String
         let target: CGPoint?
         let now: Bool
+        /// Which frame edge it sits on: l, r, t or b (where its label opens).
+        var side: String { now ? nowSide : id }
+        var nowSide = "b"
     }
 
     /// A dot on a frame edge sits centred on the 1pt line, which is drawn half a
@@ -766,7 +862,7 @@ struct TimeGridView: View {
         var dots: [EdgeDot] = []
         let probes: [(String, CGPoint)] = [("l", CGPoint(x: f.minX - 8, y: f.midY)), ("r", CGPoint(x: f.maxX + 8, y: f.midY)),
                                            ("t", CGPoint(x: f.midX, y: f.minY - 8)), ("b", CGPoint(x: f.midX, y: f.maxY + 8))]
-        for (side, probe) in probes {
+        for (side, probe) in probes where !layout.isConstellation {
             let w = c.toWorld(probe)
             var best: (g: TimeGridLayout.Group, x0: CGFloat, x1: CGFloat, y0: CGFloat, y1: CGFloat)?
             var bs = CGFloat.infinity
@@ -796,7 +892,7 @@ struct TimeGridView: View {
         }
         // Recent: the Stello card, when it's off screen (or another year is showing).
         var sx = s.width / 2, sy: CGFloat = -1e6, visible = false
-        if year == homeYear && layout.hasStello {
+        if (year == homeYear || layout.isConstellation) && layout.hasStello {
             let r = c.toScreen(layout.headerRect)
             sx = r.midX; sy = r.midY
             visible = r.maxX > 0 && r.minX < s.width && r.maxY > 0 && r.minY < s.height
@@ -807,7 +903,8 @@ struct TimeGridView: View {
             var x = cx + dx * kk, y = cy + dy * kk
             if kx < ky { y = max(f.minY + 24, min(f.maxY - 24, y)) } else { x = max(f.minX + 24, min(f.maxX - 24, x)) }
             if ky <= kx, dy < 0 { x = max(x, pillX + pillWidth + 24) }
-            dots.append(EdgeDot(id: "now", point: onLine(CGPoint(x: x, y: y), f), text: "Recent · back to Stello", target: nil, now: true))
+            let side = kx < ky ? (dx < 0 ? "l" : "r") : (dy < 0 ? "t" : "b")
+            dots.append(EdgeDot(id: "now", point: onLine(CGPoint(x: x, y: y), f), text: "Recent · back to Stello", target: nil, now: true, nowSide: side))
         }
         return dots
     }
@@ -823,15 +920,38 @@ struct TimeGridView: View {
                         Circle().fill(dotColor).frame(width: 8, height: 8)
                         if d.now { Circle().stroke(dotColor.opacity(0.5), lineWidth: 1.5).frame(width: 16, height: 16) }
                     }
+                    .scaleEffect(hoverDot == d.id ? 1.35 : 1)
+                    .animation(.easeOut(duration: 0.15), value: hoverDot == d.id)
                     .frame(width: 24, height: 24)
                     .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .help(d.text)
+                // Prototype: pointing at a dot grows it and shows where it goes, in a black pill.
+                .onHover { inside in if inside { hoverDot = d.id } else if hoverDot == d.id { hoverDot = nil } }
+                .overlay { edgeDotLabel(d).opacity(hoverDot == d.id ? 1 : 0).animation(.easeOut(duration: 0.12), value: hoverDot == d.id) }
                 .accessibilityLabel(d.text)
                 .offset(x: d.point.x - 12, y: d.point.y - 12)
             }
         }
+    }
+
+    /// The dot's label: beside it on the left and right edges, under or over it on the top and bottom.
+    private func edgeDotLabel(_ d: EdgeDot) -> some View {
+        let text = Text(d.text).font(.karst(size: 11)).foregroundStyle(.white).lineLimit(1).fixedSize()
+            .padding(.horizontal, 8).frame(height: 20).background(Capsule().fill(.black))
+        let off: CGSize
+        let align: Alignment
+        switch d.side {
+        case "l": off = CGSize(width: 12 + 12, height: 0); align = .leading
+        case "r": off = CGSize(width: -12 - 12, height: 0); align = .trailing
+        case "t": off = CGSize(width: 0, height: 10 + 12 + 10); align = .center
+        default: off = CGSize(width: 0, height: -10 - 12 - 10); align = .center
+        }
+        return text
+            .frame(width: 0, height: 0, alignment: align)
+            .frame(width: 24, height: 24)
+            .offset(off)
+            .allowsHitTesting(false)
     }
 
     // MARK: - Camera motion
@@ -953,6 +1073,7 @@ struct TimeGridView: View {
         DragGesture(minimumDistance: 4)
             .onChanged { v in
                 if pinchStart != nil { return }
+                if conDrag != nil || (panStart == nil && conBeginDrag(at: v.startLocation)) { conDragMove(v.translation); return }
                 if panStart == nil {
                     interrupt(); panStart = cam; filled = false; focused = true
                     // a long save scrolls up and down; a sideways drag goes back to the calendar
@@ -967,6 +1088,7 @@ struct TimeGridView: View {
                 pulse()
             }
             .onEnded { v in
+                if conDrag != nil { conDrop(); return }
                 guard panStart != nil else { return }
                 panStart = nil
                 if full != nil { return }
@@ -1116,15 +1238,25 @@ struct TimeGridView: View {
         }
         #endif
         layout = TimeGridLayout(entries: entries, year: year, now: .now, frameSize: f.size)
+        calLayout = layout
         colors = tints
         ids = items.map(\.id)
+        var bySlug: [String: Int] = [:]
+        for (i, item) in items.enumerated() { bySlug[item.slug] = i }
+        slugIndex = bySlug
+        if constellation { conNoteNewSave(); layout = conLayout() }
         if !placed {
             placed = true
-            if layout.hasStello { fill(animated: false) } else { filled = false; cam = .centred(on: .zero, k: minK(size), size: size) }
+            if constellation {
+                interrupt(); filled = false; cam = conFitCamera()
+            }
+            else if layout.hasStello { fill(animated: false) } else { filled = false; cam = .centred(on: .zero, k: minK(size), size: size) }
             #if DEBUG
             // Screenshot runs: `-screenshotCalendarZoom 0.6` starts zoomed out around Stello.
             let shotZoom = UserDefaults.standard.double(forKey: "screenshotCalendarZoom")
-            if shotZoom > 0 { filled = false; cam = .centred(on: .zero, k: CGFloat(shotZoom), size: size) }
+            // `-screenshotCalendarPanY 1500`: and that far down from it (world points).
+            let panY = CGFloat(UserDefaults.standard.double(forKey: "screenshotCalendarPanY"))
+            if shotZoom > 0 { filled = false; cam = .centred(on: CGPoint(x: 0, y: panY), k: CGFloat(shotZoom), size: size) }
             #endif
             updateLabel(force: true)
         } else if let keepFull {
@@ -1233,6 +1365,14 @@ struct TimeGridView: View {
             return
         }
         lastLabelAt = .now
+        if layout.isConstellation, let con = CanvasStore.shared.con {   // the pill names the canvas
+            let n = con.pos.count
+            let sub = "\(n) save\(n == 1 ? "" : "s")" + (con.edited && con.id == nil ? " · not saved" : "")
+            if con.name != labelMain || sub != labelWeek {
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { labelMain = con.name; labelWeek = sub }
+            }
+            return
+        }
         let c = currentCam(at: .now)
         let view = c.toWorld(CGRect(origin: .zero, size: size))
         var n = 0
@@ -1322,6 +1462,7 @@ struct TimeGridPlaced {
     let rect: CGRect
     let miss: Bool
     let glow: Bool
+    var ghost = false
 }
 
 /// The cards near the screen, laid out at about screen size (TimeGridView.layoutZoom);
@@ -1338,6 +1479,8 @@ struct TimeGridCards: View, Equatable {
         let glow: String?
         let year: Int
         let count: Int
+        /// Where the shown cards sit: Constellation moves cards without changing which ones show.
+        var spots = 0
     }
 
     let placed: [TimeGridPlaced]
@@ -1364,7 +1507,13 @@ struct TimeGridCards: View, Equatable {
                             RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(theme.accentColor, lineWidth: 2)
                         }
                     }
-                    .opacity(p.miss ? 0.12 : 1)
+                    .overlay {
+                        if p.ghost {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous).inset(by: -3)
+                                .stroke(theme.textDim, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        }
+                    }
+                    .opacity(p.miss ? 0.12 : p.ghost ? 0.5 : 1)
                     .offset(x: p.rect.minX, y: p.rect.minY)
             }
         }
@@ -1677,3 +1826,477 @@ struct TimeGridResume: Codable {
         if let d = try? JSONEncoder().encode(self) { UserDefaults.standard.set(d, forKey: Self.key) }
     }
 }
+
+// MARK: - Constellation (the canvas on the calendar's stage)
+
+/// Where a dragged save would group if you let go now (web `suggestOf`).
+struct ConSuggest: Equatable {
+    var slugs: [String]
+    var name: String
+    var join: String?
+    var with: String
+}
+
+extension TimeGridView {
+    /// Constellation's and the full view's hooks on the body (split out so the body type-checks quickly).
+    fileprivate func conChrome<V: View>(_ v: V) -> some View {
+        v
+            .onChange(of: constellation) { _, on in switchView(on) }
+            .onChange(of: fullImageID) { _, _ in if let i = full { interrupt(); cam = fullCamera(i) } }
+        .onChange(of: inlineDetails) { _, _ in if let i = full { withAnimation(.smooth(duration: 0.3)) { interrupt(); cam = fullCamera(i) } } }
+            .onChange(of: CanvasStore.shared.con) { _, _ in if constellation, conDrag == nil, groupDrag == nil { layout = conLayout(); updateLabel(force: true) } }
+            .overlay(alignment: .top) {
+            if let notice = CanvasStore.shared.notice {
+                Text(notice)
+                    .font(.karst(size: 13)).foregroundStyle(.white)
+                    .padding(.horizontal, 14).frame(height: 28)
+                    .background(Capsule().fill(.black))
+                    .padding(.top, max(frameTop, topInset + 8) + 28)
+                    .transition(.opacity)
+                    .task(id: notice) { try? await Task.sleep(for: .seconds(2.4)); if CanvasStore.shared.notice == notice { CanvasStore.shared.notice = nil } }
+            }
+        }
+            .onChange(of: CanvasStore.shared.currentID) { _, _ in if constellation { conReload(animated: true) } }
+            .onChange(of: CanvasStore.shared.doc.cards.count) { _, _ in if constellation, conDrag == nil { conReload(animated: false) } }
+            .alert("Name this canvas", isPresented: $savePrompt) {
+            TextField("Canvas name", text: $saveName)
+            Button("Save") { let n = saveName; Task { await CanvasStore.shared.conSaveAs(n); updateLabel(force: true) } }
+            Button("Cancel", role: .cancel) {}
+        }
+            .alert("Rename group", isPresented: Binding(get: { renameGroup != nil }, set: { if !$0 { renameGroup = nil } })) {
+            TextField("Group name", text: $renameText)
+            Button("Rename") { if let id = renameGroup { conRenameGroup(id, renameText) }; renameGroup = nil }
+            Button("Cancel", role: .cancel) { renameGroup = nil }
+        }
+    }
+
+    static func cardHeight(_ item: Item) -> CGFloat {
+        let aspect = item.coverAspect
+        return aspect > 0 ? (col / CGFloat(aspect)).rounded() : 140
+    }
+
+    private var store: CanvasStore { .shared }
+
+    private func heightOf(_ slug: String) -> CGFloat? {
+        guard let i = slugIndex[slug], i < items.count else { return nil }
+        return Self.cardHeight(items[i])
+    }
+
+    /// This week (or the last 7 days when the week has just begun), newest first, loosely round Stello.
+    private func conFresh() -> ConstellationCanvas {
+        let (ty, tw) = TimeGridDates.isoWeek(.now)
+        var list = items.filter { let w = TimeGridDates.isoWeek($0.addedAt); return w.year == ty && w.week == tw }
+        if list.count < 6 { let since = Date.now.addingTimeInterval(-7 * 86_400); list = items.filter { $0.addedAt >= since } }
+        list = Array(list.sorted { $0.addedAt > $1.addedAt }.prefix(60))
+        let hb = calLayout.headerRect.insetBy(dx: -40, dy: -40)
+        let f = frameRect(size)
+        let pos = TimeGridCon.loosePlace(list.map { ($0.slug, Self.cardHeight($0)) }, avoid: [hb], seed: 45, aspect: f.width / max(1, f.height))
+        return ConstellationCanvas(id: nil, name: "This week", pos: pos, groups: [], edited: false)
+    }
+
+    private func conEnsure() {
+        if store.con == nil || (store.con?.id != nil && store.con?.id != store.currentID) {
+            store.con = store.conFromDoc(header: calLayout.headerRect, height: heightOf) ?? conFresh()
+        }
+    }
+
+    func conLayout() -> TimeGridLayout {
+        conEnsure()
+        guard let con = store.con else { return calLayout }
+        var placed: [(index: Int, rect: CGRect, date: Date, ghost: Bool)] = []
+        var occupied: [CGRect] = [calLayout.headerRect.insetBy(dx: -40, dy: -40)]
+        for (slug, p) in con.pos {
+            guard let i = slugIndex[slug], i < items.count else { continue }
+            let r = CGRect(x: p.x, y: p.y, width: Self.col, height: Self.cardHeight(items[i]))
+            placed.append((i, r, items[i].addedAt, false)); occupied.append(r)
+        }
+        // Searching: matches that aren't on the canvas show faintly around it; drag one in to keep it.
+        if let m = matches {
+            var list: [Item] = []
+            for item in items where m.contains(item.slug) && con.pos[item.slug] == nil { list.append(item); if list.count >= 24 { break } }
+            let box = occupied.reduce(CGRect.null) { $0.union($1) }
+            let f = frameRect(size)
+            let spots = TimeGridCon.loosePlace(list.map { ($0.slug, Self.cardHeight($0)) }, avoid: occupied, seed: 7,
+                                               r0: max(abs(box.minY), abs(box.maxY)) + 160, aspect: f.width / max(1, f.height))
+            for item in list {
+                guard let p = spots[item.slug], let i = slugIndex[item.slug] else { continue }
+                placed.append((i, CGRect(x: p.x, y: p.y, width: Self.col, height: Self.cardHeight(item)), item.addedAt, true))
+            }
+        }
+        return TimeGridLayout(constellation: placed, header: calLayout.header)
+    }
+
+    func conFitCamera() -> TimeGridCamera {
+        let b = layout.members.isEmpty ? calLayout.headerRect : layout.members
+        let f = frameRect(size)
+        let k = max(minK(size), min(maxK(size), f.width * 0.8 / max(1, b.width), f.height * 0.85 / max(1, b.height)))
+        return .centred(on: CGPoint(x: b.midX, y: b.midY), k: k, size: size)
+    }
+
+    /// Calendar ↔ Constellation: each save glides to its spot in the other view, the camera with it.
+    func switchView(_ on: Bool) {
+        // Not laid out yet (the switch came before the first layout): relayout places it.
+        guard size.width > 0, placed else { return }
+        leaveFull()
+        filled = false
+        hoverCard = nil
+        let next = on ? conLayout() : calLayout
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.7)) { layout = next }
+        if on {
+            newestSeen = items.first?.id
+            fly(to: conFitCamera(), duration: 0.7)
+        } else {
+            let k = min(cam.k, outK(calLayout.headerRect, size))
+            fly(to: clamped(.centred(on: .zero, k: max(minK(size), k), size: size)), duration: 0.7)
+        }
+        labelMain = ""
+        updateLabel(force: true)
+    }
+
+    /// The open canvas changed (switched, or changed elsewhere): show it as it is now.
+    func conReload(animated: Bool) {
+        if let c = store.con, c.id == nil, store.doc.cards.isEmpty { return }   // still the unsaved "This week"
+        store.con = store.conFromDoc(header: calLayout.headerRect, height: heightOf) ?? conFresh()
+        let next = conLayout()
+        if animated { withAnimation(.smooth(duration: 0.6)) { layout = next }; fly(to: conFitCamera(), duration: 0.6) } else { layout = next }
+        updateLabel(force: true)
+    }
+
+    /// A new save while Constellation shows lands in the middle of the view.
+    func conNoteNewSave() {
+        guard let first = items.first else { return }
+        defer { newestSeen = first.id }
+        guard let seen = newestSeen, seen != first.id, Date.now.timeIntervalSince(first.addedAt) < 120,
+              var con = store.con, con.pos[first.slug] == nil else { return }
+        let w = cam.toWorld(CGPoint(x: size.width / 2, y: size.height / 2))
+        con.pos[first.slug] = CGPoint(x: (w.x - Self.col / 2).rounded(), y: (w.y - Self.cardHeight(first) / 2).rounded())
+        con.edited = true
+        store.con = con
+        store.conPersist([first.slug])
+    }
+
+    @ViewBuilder func conMenu() -> some View {
+        let con = store.con
+        if con?.id == nil {
+            Button(con?.edited == true ? "Save…" : "Change something, then save") { saveName = ""; savePrompt = true }
+                .disabled(con?.edited != true)
+        } else {
+            Text("Saved as you go")
+        }
+        Section("Your canvases") {
+            ForEach(store.canvases) { c in
+                Button { Task { await store.switchTo(c.id) } } label: {
+                    if c.id == con?.id { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
+                }
+            }
+        }
+        Section("Start") {
+            Button { conStartFresh() } label: { Text("This week, laid out loosely") }
+        }
+        if let id = con?.id, id != CanvasStore.libraryID {
+            Button("Delete “\(con?.name ?? "")”", role: .destructive) { Task { await store.deleteCurrent(); conReload(animated: true) } }
+        }
+    }
+
+    private func conStartFresh() {
+        store.con = conFresh()
+        let next = conLayout()
+        withAnimation(.smooth(duration: 0.6)) { layout = next }
+        fly(to: conFitCamera(), duration: 0.6)
+        updateLabel(force: true)
+    }
+
+    // MARK: Drag a save: lines to what it shares, a dotted box when it would group
+
+    func conBeginDrag(at p: CGPoint) -> Bool {
+        guard layout.isConstellation, full == nil, let i = layout.card(at: cam.toWorld(p)) else { return false }
+        interrupt(); focused = true
+        conDrag = (i, layout.cards[i].rect.origin)
+        hoverCard = nil
+        return true
+    }
+
+    func conDragMove(_ t: CGSize) {
+        guard let d = conDrag else { return }
+        let o = CGPoint(x: (d.origin.x + t.width / cam.k).rounded(), y: (d.origin.y + t.height / cam.k).rounded())
+        layout.move(card: d.i, to: o)
+        conSuggest = suggest(for: d.i)
+    }
+
+    func conDrop() {
+        guard let d = conDrag, var con = store.con, d.i < layout.cards.count else { conDrag = nil; return }
+        conDrag = nil
+        let card = layout.cards[d.i], slug = items[card.index].slug
+        con.pos[slug] = card.rect.origin
+        con.edited = true
+        // Dropped next to a save: they group. Dropped clear of its group: it leaves it.
+        let cur = con.groups.firstIndex { $0.slugs.contains(slug) }
+        if let sg = conSuggest {
+            if let cur, con.groups[cur].id != sg.join { con.groups[cur].slugs.removeAll { $0 == slug } }
+            if let j = sg.join, let gi = con.groups.firstIndex(where: { $0.id == j }) {
+                if !con.groups[gi].slugs.contains(slug) { con.groups[gi].slugs.append(slug) }
+            } else {
+                for gi in con.groups.indices { con.groups[gi].slugs.removeAll { $0 == sg.with } }
+                con.groups.append(.init(id: CanvasDoc.newID(), name: sg.name, slugs: [sg.with, slug]))
+            }
+        } else if let cur {
+            let rest = con.groups[cur].slugs.filter { $0 != slug }
+            let box = rest.compactMap { s in layout.cardOfItem[slugIndex[s] ?? -1].map { layout.cards[$0].rect } }.reduce(CGRect.null) { $0.union($1) }
+            if box.isNull || !box.insetBy(dx: -60, dy: -60).contains(CGPoint(x: card.rect.midX, y: card.rect.midY)) { con.groups[cur].slugs = rest }
+        }
+        con.groups.removeAll { $0.slugs.count < 2 }
+        conSuggest = nil
+        store.con = con
+        store.conPersist([slug])
+        layout = conLayout()
+        updateLabel(force: true)
+    }
+
+    private func suggest(for i: Int) -> ConSuggest? {
+        let c = layout.cards[i].rect, slug = items[layout.cards[i].index].slug
+        var best: (j: Int, g: CGFloat)?
+        for j in layout.cards.indices where j != i && !layout.ghosts.contains(j) {
+            let m = layout.cards[j].rect
+            let gx = max(0, m.minX - c.maxX, c.minX - m.maxX), gy = max(0, m.minY - c.maxY, c.minY - m.maxY), g = hypot(gx, gy)
+            if g <= TimeGridCon.snap, best == nil || g < best!.g { best = (j, g) }
+        }
+        guard let b = best, let con = store.con else { return nil }
+        let other = items[layout.cards[b.j].index]
+        let mine = con.groups.first { $0.slugs.contains(slug) }, theirs = con.groups.first { $0.slugs.contains(other.slug) }
+        if let theirs, theirs.id == mine?.id { return nil }
+        let slugs = theirs.map { $0.slugs.filter { $0 != slug } + [slug] } ?? [other.slug, slug]
+        var name = theirs?.name
+        if name == nil { conFeatures.prepare(items); name = conFeatures.rel(items[layout.cards[i].index], other).best.map { TimeGridCon.nice($0.tag) } ?? "New group" }
+        return ConSuggest(slugs: slugs, name: name ?? "New group", join: theirs?.id, with: other.slug)
+    }
+
+    private func groupBox(_ slugs: [String]) -> CGRect? {
+        let r = slugs.compactMap { s -> CGRect? in
+            guard let i = slugIndex[s], let ci = layout.cardOfItem[i] else { return nil }
+            return layout.cards[ci].rect
+        }.reduce(CGRect.null) { $0.union($1) }
+        return r.isNull ? nil : r
+    }
+
+    // MARK: Drawing: group tints, the drop box, lines (screen space, thin at any zoom)
+
+    func drawCon(_ ctx: GraphicsContext, _ c: TimeGridCamera, _ s: CGSize) {
+        guard let con = store.con else { return }
+        let accent = theme.accentColor
+        for g in con.groups {
+            guard let b = groupBox(g.slugs) else { continue }
+            let r = c.toScreen(b.insetBy(dx: -16, dy: -16))
+            ctx.fill(Path(roundedRect: r, cornerRadius: 14), with: .color(accent.opacity(0.07)))
+        }
+        if let sg = conSuggest, let b = groupBox(sg.slugs) {
+            let r = c.toScreen(b.insetBy(dx: -16, dy: -16)), p = Path(roundedRect: r, cornerRadius: 14)
+            ctx.fill(p, with: .color(accent.opacity(0.06)))
+            ctx.stroke(p, with: .color(accent), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+            tag(ctx, at: CGPoint(x: r.midX, y: r.minY - 14), (sg.join != nil ? "Drop to add to " : "Drop to group · ") + sg.name, bg: accent, fg: theme.accentContrast)
+        }
+        // lines: while dragging, to nearby saves that share something; otherwise for the save under the pointer
+        conFeatures.prepare(items)
+        var lines: [(a: Int, b: Int, kind: ConKind, tag: String, alpha: Double, label: Bool)] = []
+        if let d = conDrag {
+            let a = layout.cards[d.i]
+            var near: [(Int, CGFloat, ConFeature)] = []
+            for j in layout.cards.indices where j != d.i && !layout.ghosts.contains(j) {
+                let b = layout.cards[j], dist = hypot(b.rect.midX - a.rect.midX, b.rect.midY - a.rect.midY)
+                guard dist <= TimeGridCon.near else { continue }
+                let r = conFeatures.rel(items[a.index], items[b.index])
+                if r.score >= 1.8, let best = r.best { near.append((j, dist, best)) }
+            }
+            for (j, dist, f) in near.sorted(by: { $0.1 < $1.1 }).prefix(8) {
+                lines.append((d.i, j, f.kind, f.tag, max(0.3, 1 - Double(dist / TimeGridCon.near)), dist < TimeGridCon.near * 0.65))
+            }
+        } else if let h = hoverCard, h < layout.cards.count, !layout.ghosts.contains(h) {
+            let a = items[layout.cards[h].index]
+            var all: [(Int, Double, ConFeature)] = []
+            for j in layout.cards.indices where j != h && !layout.ghosts.contains(j) {
+                let r = conFeatures.rel(a, items[layout.cards[j].index])
+                if r.score >= 1.8, let best = r.best { all.append((j, r.score, best)) }
+            }
+            for (j, _, f) in all.sorted(by: { $0.1 > $1.1 }).prefix(6) { lines.append((h, j, f.kind, f.tag, 0.95, true)) }
+        }
+        for l in lines {
+            let ra = c.toScreen(layout.cards[l.a].rect), rb = c.toScreen(layout.cards[l.b].rect)
+            let pa = edge(ra, toward: CGPoint(x: rb.midX, y: rb.midY)), pb = edge(rb, toward: CGPoint(x: ra.midX, y: ra.midY))
+            let col = (l.kind.color ?? theme.textPrimary).opacity(l.alpha)
+            var p = Path(); p.move(to: pa); p.addLine(to: pb)
+            ctx.stroke(p, with: .color(col), style: StrokeStyle(lineWidth: 1.6, dash: l.kind.dashed ? [6, 5] : []))
+            for q in [pa, pb] { ctx.fill(Path(ellipseIn: CGRect(x: q.x - 3, y: q.y - 3, width: 6, height: 6)), with: .color(col)) }
+            if l.label, hypot(pb.x - pa.x, pb.y - pa.y) > 90 {
+                tag(ctx, at: CGPoint(x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2), TimeGridCon.nice(l.tag), bg: l.kind.color ?? theme.textPrimary, fg: .white)
+            }
+        }
+    }
+
+    private func edge(_ r: CGRect, toward p: CGPoint) -> CGPoint {
+        let dx = p.x - r.midX, dy = p.y - r.midY
+        let k = min(abs((r.width / 2) / (dx == 0 ? 1e-6 : dx)), abs((r.height / 2) / (dy == 0 ? 1e-6 : dy)), 1)
+        return CGPoint(x: r.midX + dx * k, y: r.midY + dy * k)
+    }
+
+    private func tag(_ ctx: GraphicsContext, at p: CGPoint, _ text: String, bg: Color, fg: Color) {
+        let t = ctx.resolve(Text(text).font(.karst(size: 11, weight: .medium)).foregroundStyle(fg))
+        let sz = t.measure(in: CGSize(width: 400, height: 40))
+        let r = CGRect(x: p.x - sz.width / 2 - 8, y: p.y - 10, width: sz.width + 16, height: 20)
+        ctx.fill(Path(roundedRect: r, cornerRadius: 10), with: .color(bg))
+        ctx.draw(t, at: p, anchor: .center)
+    }
+
+    // MARK: Group pills: the name (drag to move the group, tap to rename), shared traits, + Maybe
+
+    @ViewBuilder func conGroupPills(_ c: TimeGridCamera, _ f: CGRect) -> some View {
+        if let con = store.con {
+            ZStack(alignment: .topLeading) {
+                ForEach(con.groups, id: \.id) { g in
+                    if let b = groupBox(g.slugs) {
+                        let r = c.toScreen(b.insetBy(dx: -16, dy: -16))
+                        groupRow(g)
+                            .fixedSize()
+                            .offset(x: max(r.minX, f.minX + 12), y: max(r.minY - 32, f.minY + 12))
+                    }
+                }
+            }
+        }
+    }
+
+    private func groupMeta(_ g: CanvasDoc.Group) -> (traits: [ConFeature], maybe: Item?) {
+        conFeatures.prepare(items)
+        var common: [String: ConFeature]?
+        for s in g.slugs {
+            guard let i = slugIndex[s] else { continue }
+            let m = Dictionary(conFeatures.feats(items[i]).map { ($0.f, $0) }, uniquingKeysWith: { a, _ in a })
+            common = common.map { $0.filter { m[$0.key] != nil } } ?? m
+        }
+        let traits = Array((common.map { Array($0.values) } ?? []).sorted { $0.kind.weight > $1.kind.weight }.filter { $0.tag.lowercased() != g.name.lowercased() }.prefix(2))
+        let on = Set(store.con?.pos.keys.map { $0 } ?? []).union(conNo[g.id] ?? [])
+        return (traits, conFeatures.maybe(for: g, onCanvas: on, items: items))
+    }
+
+    private func groupRow(_ g: CanvasDoc.Group) -> some View {
+        let meta = groupMeta(g)
+        return HStack(spacing: 6) {
+            Text(g.name)
+                .font(.karst(size: 12))
+                .foregroundStyle(theme.accentColor)
+                .padding(.horizontal, 10).frame(height: 24)
+                .background(Capsule().fill(theme.surfaceRaised.opacity(0.85)))
+                .overlay(Capsule().stroke(theme.border, lineWidth: 1))
+                .contentShape(Capsule())
+                .onTapGesture { renameText = g.name; renameGroup = g.id }
+                .gesture(DragGesture(minimumDistance: 4)
+                    .onChanged { v in conMoveGroup(g, by: v.translation) }
+                    .onEnded { _ in conEndGroupMove(g) })
+                .help("Drag to move the group, click to rename")
+            ForEach(meta.traits, id: \.f) { t in
+                HStack(spacing: 6) {
+                    Circle().fill(t.kind.color ?? theme.textSecondary).frame(width: 6, height: 6)
+                    Text(TimeGridCon.nice(t.tag)).font(.karst(size: 12)).foregroundStyle(theme.textSecondary)
+                }
+                .padding(.horizontal, 10).frame(height: 24)
+                .background(Capsule().fill(theme.surfaceRaised.opacity(0.85)))
+                .overlay(Capsule().stroke(theme.border, lineWidth: 1))
+            }
+            if let m = meta.maybe {
+                Button { conAcceptMaybe(m, into: g) } label: {
+                    Text("+ Maybe: " + Self.shortTitle(m.title.isEmpty ? (m.domain ?? "") : m.title))
+                        .font(.karst(size: 12)).foregroundStyle(theme.textSecondary)
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .overlay(Capsule().stroke(theme.border, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+                }
+                .buttonStyle(.plain)
+                .help("Shares a few things with this group. Click to add it.")
+                Button { conNo[g.id, default: []].insert(m.slug) } label: {
+                    Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(theme.textSecondary)
+                        .frame(width: 24, height: 24).overlay(Circle().stroke(theme.border, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Not related")
+            }
+        }
+    }
+
+    private func conAcceptMaybe(_ it: Item, into g: CanvasDoc.Group) {
+        guard var con = store.con, let b = groupBox(g.slugs), let gi = con.groups.firstIndex(where: { $0.id == g.id }) else { return }
+        let h = Self.cardHeight(it)
+        var p = CGPoint(x: (b.maxX + 24).rounded(), y: b.minY.rounded())
+        let r = CGRect(origin: p, size: CGSize(width: Self.col, height: h))
+        if layout.cards.contains(where: { $0.rect.intersects(r) }) {
+            let f = frameRect(size)
+            p = TimeGridCon.loosePlace([(it.slug, h)], avoid: [calLayout.headerRect] + layout.cards.map(\.rect), seed: 3, r0: 0, aspect: f.width / max(1, f.height))[it.slug] ?? p
+        }
+        con.pos[it.slug] = p
+        con.groups[gi].slugs.append(it.slug)
+        con.edited = true
+        store.con = con
+        store.conPersist([it.slug])
+        layout = conLayout()
+        updateLabel(force: true)
+    }
+
+    private func conMoveGroup(_ g: CanvasDoc.Group, by t: CGSize) {
+        guard let con = store.con else { return }
+        if groupDrag?.id != g.id { groupDrag = (g.id, con.pos.filter { g.slugs.contains($0.key) }) }
+        guard let from = groupDrag?.from else { return }
+        for (slug, p) in from {
+            guard let i = slugIndex[slug], let ci = layout.cardOfItem[i] else { continue }
+            layout.move(card: ci, to: CGPoint(x: (p.x + t.width / cam.k).rounded(), y: (p.y + t.height / cam.k).rounded()))
+        }
+    }
+
+    private func conEndGroupMove(_ g: CanvasDoc.Group) {
+        guard var con = store.con else { return }
+        groupDrag = nil
+        for slug in g.slugs { if let i = slugIndex[slug], let ci = layout.cardOfItem[i] { con.pos[slug] = layout.cards[ci].rect.origin } }
+        con.edited = true
+        store.con = con
+        store.conPersist(g.slugs)
+        layout = conLayout()
+        updateLabel(force: true)
+    }
+
+    func conRenameGroup(_ id: String, _ name: String) {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty, var con = store.con, let gi = con.groups.firstIndex(where: { $0.id == id }) else { return }
+        con.groups[gi].name = n; con.edited = true
+        store.con = con
+        store.conPersist([])
+    }
+}
+
+#if DEBUG
+extension TimeGridView {
+    /// `-screenshotConGroup`: the first two saves grouped; `-screenshotConHover`: lines for the save with the most.
+    /// The task only waits (it holds an old copy of the view); `conShot` runs on the live one.
+    func conScreenshotState() async {
+        let args = ProcessInfo.processInfo.arguments
+        guard args.contains("-screenshotConGroup") || args.contains("-screenshotConHover") else { return }
+        try? await Task.sleep(for: .seconds(2.5))
+        conShotToken += 1
+    }
+
+    func conShot() {
+        let args = ProcessInfo.processInfo.arguments
+        guard constellation, layout.cards.count >= 3 else { print("con shot: no cards"); return }
+        if args.contains("-screenshotConGroup"), var con = CanvasStore.shared.con {
+            let a = items[layout.cards[0].index].slug, b = items[layout.cards[1].index].slug
+            con.groups = [.init(id: "shot", name: "Typographic", slugs: [a, b])]
+            if var p = con.pos[a] { p.x += 216; con.pos[b] = p }
+            CanvasStore.shared.con = con
+        }
+        if args.contains("-screenshotConHover") {
+            conFeatures.prepare(items)
+            var best = (0, 0)
+            for i in layout.cards.indices {
+                var n = 0
+                for j in layout.cards.indices where j != i { if conFeatures.rel(items[layout.cards[i].index], items[layout.cards[j].index]).score >= 1.8 { n += 1 } }
+                if n > best.1 { best = (i, n) }
+            }
+            print("con shot: hover \(best.0) lines \(best.1)")
+            hoverCard = best.0
+        }
+    }
+}
+#endif

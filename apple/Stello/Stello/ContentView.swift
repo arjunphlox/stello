@@ -291,11 +291,12 @@ struct ContentView: View {
             let canvasFullBleed = mode == .canvas && !panelOpen
             // The calendar draws its own frame inset on both sides, so it takes the
             // whole window width (else its right margin gets an extra window inset).
-            let calendarFullBleed = mode == .grid && !panelOpen
+            let calendarFullBleed = !panelOpen
             let gridColumnFrame = calendarFullBleed ? geo.size.width : shownGridWidth + StelloLayout.windowInset
 
             HStack(alignment: .top, spacing: StelloLayout.columnGap) {
-                if mode != .canvas {
+                // Constellation is the calendar's own stage now (prototype): the same view, switched.
+                if true {
                 ZStack(alignment: .topTrailing) {
                     MasonryGridView(
                         embedInPanelLayout: true,
@@ -322,27 +323,6 @@ struct ContentView: View {
                 // which sit flush with the header edges (ring slack, not card inset).
                 .clipShape(HorizontalOutsetClip(outset: StelloLayout.gridRingClipOutset))
                 .layoutPriority(0)
-                }
-
-                if mode == .canvas {
-                    CanvasView(showsZoom: false, onOpen: openFromCanvas)
-                        .overlay(alignment: .bottom) {
-                            CanvasBottomBar(
-                                onAdd: { togglePanel(.import) },
-                                onSettings: { togglePanel(.settings) }
-                            )
-                            .padding(.leading, StelloLayout.windowInset)
-                            .padding(.trailing, canvasFullBleed ? StelloLayout.windowInset : 0)
-                            .padding(.bottom, StelloLayout.bottomEdgeGap())
-                        }
-                        // Canvas mode keeps the header as a small chip (web view-canvas).
-                        .overlay(alignment: .topLeading) {
-                            StelloHeaderView(itemCount: libraryCount, integratesMacTitleBar: isMac, chip: true)
-                                .padding(.leading, StelloLayout.windowInset)
-                                .padding(.top, StelloLayout.windowInset)
-                        }
-                        .frame(width: canvasFullBleed ? geo.size.width : gridColumnWidth)
-                        .transition(.opacity)
                 }
 
                 if panelOpen {
@@ -390,7 +370,7 @@ struct ContentView: View {
         .background(MacWindowConfigurator())
         // The calendar's frame line carries the window buttons (Grid and Split show it).
         .onChange(of: canvasStore.viewMode, initial: true) { _, mode in
-            WindowChromeController.shared.calendarChrome = mode != .canvas
+            WindowChromeController.shared.calendarChrome = true
         }
         #endif
     }
@@ -401,8 +381,8 @@ struct ContentView: View {
         NavigationStack {
             // Phones keep the 12pt gutter and card gap (web, under 500px).
             let _ = StelloLayout.applyWidth(0)
-            // Phones: Grid or Canvas (Split falls back to Canvas, web #97).
-            if canvasStore.viewMode == .grid {
+            // Phones: the calendar, and Constellation on its same stage (prototype).
+            if true {
                 MasonryGridView(
                     catalogItems: allItems,
                     selectedTagNames: $selectedTagNames,

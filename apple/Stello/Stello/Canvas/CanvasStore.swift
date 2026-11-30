@@ -17,6 +17,8 @@ final class CanvasStore {
     private(set) var rev = 0
     /// Set when another device's copy replaced ours; the view shows it once.
     var notice: String?
+    /// What Constellation shows on the calendar's stage (TimeGridConstellation.swift).
+    var con: ConstellationCanvas?
 
     /// Grid, Split or Canvas (web `stello.view`). Phones treat Split as Canvas.
     var viewMode: CanvasViewMode {
@@ -678,7 +680,7 @@ final class CanvasStore {
         if let data = try? JSONEncoder().encode(Array(slim)) { UserDefaults.standard.set(data, forKey: Self.listKey) }
     }
 
-    private func remember(_ id: String, _ name: String?, drop: Bool = false) {
+    func remember(_ id: String, _ name: String?, drop: Bool = false) {
         var list = known.filter { $0.id != id }
         if !drop { list.insert(.init(id: id, name: name ?? "Untitled canvas"), at: 0) }
         saveKnown(list)

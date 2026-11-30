@@ -50,7 +50,11 @@
   let sugg = null;
   let root, stage, world, ov, ink, ictx, frameSvg, fp, topEl, label, ph, menu, edgeEls, nowEl;
   let active = false, YEAR = null, VW = 0, VH = 0, VX = 0, VY = 0;
-  let L = null;                 // the year's layout
+  let L = null;                 // what the stage shows: the year's calendar, or the Constellation canvas
+  let Lcal = null;              // the year's calendar layout (kept while Constellation shows)
+  let VIEW = 'cal';             // 'cal' | 'con'
+  let CON = null;               // the canvas Constellation shows: { id, name, pos: Map slug → [x, y], groups, edited, off }
+  let GHOSTS = new Map();       // Constellation while searching: matches not on the canvas, slug → [x, y]
   const cam = { x: 0, y: 0, s: 1 };
   let zoomed = null;            // what fills the frame: { i: -1 } = Stello, { i, slug, cx, yTop, yMax } = a save (full view)
   let matchSet = null;          // slugs that pass search + filters, null = everything
@@ -174,14 +178,7 @@
       close();
     });
     // spatial hash over cards + empty days
-    const hash = new Map();
-    const add = (o, i) => {
-      for (let gx = Math.floor(o.x / CELL); gx <= Math.floor((o.x + o.w) / CELL); gx++)
-        for (let gy = Math.floor(o.y / CELL); gy <= Math.floor((o.y + o.h) / CELL); gy++) {
-          const k = gx + ',' + gy; let a = hash.get(k); if (!a) hash.set(k, a = []); a.push(i);
-        }
-    };
-    cards.forEach((c, i) => add(c, i));
+    const hash = spatial(cards);
     const ehash = new Map();
     empties.forEach((e, i) => { const k = Math.floor(e.x / CELL) + ',' + Math.floor(e.y / CELL); let a = ehash.get(k); if (!a) ehash.set(k, a = []); a.push(i); });
     const bySlug = new Map(cards.map((c, i) => [c.it.slug, i]));
@@ -189,6 +186,18 @@
     hdr.style.cssText = sc ? `left:${-HW / 2}px;top:${-HH / 2}px;width:${HW}px;height:${HH}px` : 'display:none';
     hdr.setAttribute('aria-label', `Stello, ${App.items().length} saves`);
     L = { HW, HH, stello: !!sc, cards, empties, groups, hash, ehash, bySlug, bounds: { minX, maxX, minY, maxY }, count: App.items().length };
+    Lcal = L;
+    if (VIEW === 'con') L = conLayout();
+  }
+  function spatial(cards) {
+    const hash = new Map();
+    cards.forEach((o, i) => {
+      for (let gx = Math.floor(o.x / CELL); gx <= Math.floor((o.x + o.w) / CELL); gx++)
+        for (let gy = Math.floor(o.y / CELL); gy <= Math.floor((o.y + o.h) / CELL); gy++) {
+          const k = gx + ',' + gy; let a = hash.get(k); if (!a) hash.set(k, a = []); a.push(i);
+        }
+    });
+    return hash;
   }
   function query(r) {
     const out = new Set();
@@ -218,8 +227,8 @@
     root.id = 'tg';
     root.innerHTML = `
       <div id="tg-stage" aria-label="Your saves as a calendar: one column per day, weeks in rows" tabindex="-1"><div id="tg-world"><div class="tg-hdr" data-hdr="1" role="button" tabindex="0" aria-label="Stello"></div></div></div>
-      <canvas id="tg-ink" aria-hidden="true"></canvas>
-      <div id="tg-ov"><div class="tg-oh">Stello<sup></sup></div><div class="tg-otg">${TAGS[0]}</div><div class="tg-ot"></div><div class="tg-groups"></div><div class="tg-pills"></div></div>
+      <canvas id="tg-ink" aria-hidden="true"></canvas><canvas id="tg-lines" aria-hidden="true"></canvas>
+      <div id="tg-ov"><div class="tg-oh">Stello<sup></sup></div><div class="tg-otg">${TAGS[0]}</div><div class="tg-ot"></div><div class="tg-groups"></div><div class="tg-pills"></div><div class="tg-cgs"></div></div>
       <svg id="tg-frame" aria-hidden="true"><path id="tg-fp"/></svg>
       <div id="tg-top"><button id="tg-back" class="tg-tb" type="button" aria-label="Back to all saves" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="tg-label" type="button" aria-haspopup="menu" aria-expanded="false" title="Go to a time"><span class="ph"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="tg-prev" class="tg-tb" type="button" aria-label="Older save" title="Older (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><button id="tg-next" class="tg-tb" type="button" aria-label="Newer save" title="Newer (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div>
       <div id="tg-edges" aria-hidden="true">${['l', 'r', 't', 'b'].map(k => `<div class="tg-em ${k}" data-k="${k}"><b></b><i></i><span></span></div>`).join('')}<div class="tg-em now"><b></b><i></i><span>Recent · back to Stello</span></div></div>
@@ -268,13 +277,14 @@
   const glyph = it => (A().glyphTileHTML ? A().glyphTileHTML(it) : `<span class="nm">${esc(it.title || it.domain || '')}</span>`);
   function cardEl(c, i) {
     const el = document.createElement('div');
-    el.className = 'tg-card'; el.dataset.i = i; el.tabIndex = -1;
+    el.className = 'tg-card' + (c.ghost ? ' ghost' : ''); el.dataset.i = i; el.tabIndex = -1;
     el.style.cssText = `left:${c.x}px;top:${c.y}px;width:${c.w}px;height:${c.h}px`;
     if (zoomed && zoomed.i === i) { el.classList.add('zoomed'); el.style.height = trueH(c) + 'px'; }
     el.setAttribute('aria-label', c.it.title || c.it.domain || 'Save');
     if (c.it.has_image && c.it.image_path) {
       const img = document.createElement('img');
-      img.alt = ''; img.decoding = 'async'; img.draggable = false; img.src = c.it.image_path;
+      img.alt = ''; img.decoding = 'async'; img.draggable = false;
+      img.src = zoomed && zoomed.i === i && shownImg.get(c.it.slug) ? shownImg.get(c.it.slug).path : c.it.image_path;
       img.onload = () => { const k = c.it.slug; if (bitmaps.has(k) || loading.has(k) || !window.createImageBitmap) return; loading.add(k); createImageBitmap(img, { resizeWidth: BM_W, resizeQuality: 'low' }).then(bm => keepBitmap(k, bm)).catch(() => {}).finally(() => loading.delete(k)); };
       img.onerror = () => { img.remove(); el.insertAdjacentHTML('beforeend', glyph(c.it)); };
       el.appendChild(img);
@@ -399,11 +409,13 @@
       const c = L.cards[hovered], [x0, y0] = toScreen(c.x, c.y), w = c.w * cam.s, h = c.h * cam.s;
       const kl = A().kindLine ? A().kindLine(c.it) : '';
       ot.innerHTML = esc(c.it.title || '') + (kl ? `<span class="card-kind-line">${esc(kl)}</span>` : ''); ot.style.width = Math.max(0, w - 24) + 'px'; ot.style.maxHeight = Math.max(0, h - 52) + 'px';
-      ot.style.transform = `translate(${x0 + 12}px,${y0 + 12}px)`; ot.classList.toggle('on', w >= 96);
+      ot.style.transform = `translate(${x0 + 12}px,${y0 + 12}px)`; ot.classList.toggle('on', w >= 140 && h - 52 >= 36);   // too small: only the URL pill
     } else ot.classList.remove('on');
     drawNow();
+    drawCon();
   }
-  function frameBox() { return { l: INSET, t: TOP, r: VW - INSET, b: VH - botGap() }; }
+  const STRIP = 64;   // the full view's thumbnail strip, between the picture and the bar
+  function frameBox() { return { l: INSET, t: TOP, r: VW - INSET, b: VH - botGap() - (zoomed && zoomed.i >= 0 && stripOn ? STRIP : 0) }; }
   function drawGroups() {
     const weeks = VW / ((7 * COL + 7 * GAP) * cam.s);
     const mode = weeks <= 1.15 ? 'day' : weeks <= 4.6 ? 'wk' : 'mo';
@@ -415,7 +427,7 @@
       let vis = false, x, y0, y1, w;
       if (on) {
         [x, y0] = toScreen(g.x, g.top); y1 = toScreen(g.x, g.bot)[1]; w = g.w * cam.s;
-        if (g.k === 'day') { y0 -= 4; y1 = y0; } else { y0 -= mode === 'day' ? 26 : 6; y1 += 6; }
+        if (g.k === 'day') { y0 -= 4; y1 = y0; } else { const px = Math.max(0, Math.min(10, GAP * cam.s / 2 - 3)); y0 -= mode === 'day' ? 26 : 10; y1 += 10; x -= px; w += 2 * px; }   // the box clears its columns, never its neighbour's
         vis = x < VW && x + w > 0 && y0 - 20 < VH && y1 > 0;
       }
       if (!vis) { if (el.style.display !== 'none') el.style.display = 'none'; continue; }
@@ -428,7 +440,7 @@
     drawEdges(mode);
   }
   function drawEdges(mode) {
-    const F = frameBox(), kind = mode === 'mo' ? 'mo' : 'wk', on = !zoomed;
+    const F = frameBox(), kind = mode === 'mo' ? 'mo' : 'wk', on = !zoomed && VIEW === 'cal';   // Constellation: only Recent
     const list = on ? L.groups.filter(g => g.k === kind) : [];
     const short = g => kind === 'mo' ? g.t : g.t.split(' • ')[0];
     const probe = { l: [F.l - 8, (F.t + F.b) / 2], r: [F.r + 8, (F.t + F.b) / 2], t: [(F.l + F.r) / 2, F.t - 8], b: [(F.l + F.r) / 2, F.b + 8] };
@@ -454,7 +466,7 @@
   function drawNow() {
     const [hy] = homeWeek(), F = frameBox();
     let visible = false, sx = 0, sy = 0;
-    if (YEAR === hy && L.stello) {
+    if ((YEAR === hy || VIEW === 'con') && L.stello) {
       [sx, sy] = toScreen(0, 0); const hw = L.HW * cam.s / 2, hh = L.HH * cam.s / 2;
       visible = sx + hw > 0 && sx - hw < VW && sy + hh > 0 && sy - hh < VH;
     } else { sx = VW / 2; sy = -1e6; }   // another year: Recent sits on the top edge
@@ -534,6 +546,10 @@
   function scheduleLabel() { if (labelRAF || zoomed) return; labelRAF = requestAnimationFrame(() => { labelRAF = null; updateLabel(); }); }
   function updateLabel(force) {
     if (zoomed || !L) return;
+    if (VIEW === 'con') {   // Constellation: the pill names the canvas
+      const n = CON.pos.size, sub = `${n} save${n === 1 ? '' : 's'}` + (CON.edited && !CON.id ? ' · not saved' : '');
+      const key = 'con|' + CON.name + sub; if (key !== shown) swapLabel(CON.name, sub, key); return;
+    }
     const fast = glideId && Math.hypot(vel.x, vel.y) > 1400;
     let n = 0; const vr = viewRect(0);
     for (const i of query(vr)) { if (matchSet && !matchSet.has(L.cards[i].it.slug)) continue; n++; }
@@ -591,7 +607,8 @@
   // ---------- full view: a save fills the inside of the frame ----------
   // Its width fills the frame (an open details panel narrows the frame); a long image
   // scrolls, a short one sits in the middle of the frame.
-  const trueH = c => { const w = c.it.image_width, h = c.it.image_height; return c.it.has_image && w && h ? Math.round(c.w * h / w) : c.h; };
+  const shownImg = new Map();   // slug → the picture the full view shows { path, width, height }
+  const trueH = c => { const p = shownImg.get(c.it.slug); const w = p && p.width || c.it.image_width, h = p && p.height || c.it.image_height; return c.it.has_image && w && h ? Math.round(c.w * h / w) : c.h; };
   function fillTarget(i) {
     const c = L.cards[i], B = frameBox(), cw = B.r - B.l, h = trueH(c), s = cw / c.w;
     const pad = Math.max(0, Math.round((B.b - B.t - h * s) / 2));
@@ -601,13 +618,20 @@
   function setZoomEl(i, on) {
     const r = rendered.get(i); if (!r) return; const c = L.cards[i];
     r.el.classList.toggle('zoomed', on); r.el.style.height = (on ? trueH(c) : c.h) + 'px';
+    const img = r.el.querySelector('img'), p = shownImg.get(c.it.slug);
+    if (img) img.src = on && p ? p.path : c.it.image_path;
   }
   function fillItem(i, instant) {
     const c = L && L.cards[i]; if (!c) return;
+    const wasFullFlag = zoomed && zoomed.i >= 0;
     if (zoomed && zoomed.i >= 0 && zoomed.i !== i) setZoomEl(zoomed.i, false);
     closeMenu(); hovered = null;
-    const t = fillTarget(i), wasFull = !!(zoomed && zoomed.i >= 0);
+    if (!zoomed || zoomed.i !== i) shownImg.delete(c.it.slug);
+    stripOn = pictures(c.it).length > 0;
+    zoomed = { i, slug: c.it.slug };   // so the frame leaves room for the strip
+    const t = fillTarget(i), wasFull = !!wasFullFlag;
     zoomed = { i, slug: c.it.slug, cx: t.x, yTop: t.y, yMax: Math.max(t.y, t.yMax) };
+    renderStrip();
     root.classList.add('filled', 'fc'); html.classList.add('tg-fc'); clipTo(t.B);
     setZoomEl(i, true); itemTop(); writeURL(c.it.slug, !wasFull);
     if (App.openSlug && App.openSlug() && App.openSlug() !== c.it.slug) App.openItem(c.it.slug);   // the details panel follows
@@ -617,7 +641,7 @@
   function refit(ms = 0) {   // the frame changed size (window, details panel): keep the same part of the image at the top
     if (!zoomed || zoomed.i < 0) return;
     const t = fillTarget(zoomed.i), B = clipBox || frameBox(), topWorld = cam.y - (VH / 2 - B.t) / cam.s;
-    zoomed.cx = t.x; zoomed.yTop = t.y; zoomed.yMax = Math.max(t.y, t.yMax); clipTo(t.B);
+    zoomed.cx = t.x; zoomed.yTop = t.y; zoomed.yMax = Math.max(t.y, t.yMax); clipTo(t.B); renderStrip();
     const y = Math.min(zoomed.yMax, Math.max(t.y, topWorld + (VH / 2 - t.B.t) / t.s));
     if (ms) flyTo(t.x, y, t.s, ms); else { cam.x = t.x; cam.y = y; cam.s = t.s; apply(); }
   }
@@ -625,6 +649,7 @@
     if (!zoomed || zoomed.i < 0) return;
     setZoomEl(zoomed.i, false);
     zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); clipTo(null); shown = '';
+    renderStrip();
     if (App.openSlug && App.openSlug()) App.closeItem();
     writeURL(null);
     requestAnimationFrame(gapNow);
@@ -664,7 +689,7 @@
     const it = L.cards[zoomed.i].it, a = document.getElementById('tg-aopen');
     if (!a) return;
     a.href = it.source_url || '#'; a.style.display = it.source_url ? '' : 'none';
-    const onC = !!(window.StelloCanvas && window.StelloCanvas.has && window.StelloCanvas.has(it.slug));
+    const onC = VIEW === 'con' ? CON.pos.has(it.slug) : !!(window.StelloCanvas && window.StelloCanvas.has && window.StelloCanvas.has(it.slug));
     const ac = document.getElementById('tg-acan'); ac.querySelector('span').textContent = onC ? 'On canvas' : 'Add to canvas'; ac.setAttribute('aria-pressed', onC);
     document.getElementById('tg-adet').setAttribute('aria-pressed', !!(App.openSlug && App.openSlug() === it.slug));
     document.getElementById('tg-ashare').style.display = it.source_url ? '' : 'none';
@@ -677,10 +702,12 @@
     if (j == null) { App.toast && App.toast(d > 0 ? 'This is the newest save' : 'This is the oldest save this year'); return; }
     fillItem(j);
   }
-  function openItemMenu() {   // same-day saves
+  function openItemMenu() {   // same-day saves (Constellation: the saves nearest it on the canvas)
     const c = L.cards[zoomed.i], k = dayKey(c.d), tm = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-    const list = itemOrder().filter(j => dayKey(L.cards[j].d) === k);
-    menu.innerHTML = '<div class="yr">Saved the same day</div>' + list.map(j => `<button type="button" role="menuitem" data-z="${j}"${j === zoomed.i ? ' aria-current="true"' : ''}>${esc(shortTitle(L.cards[j].it.title || L.cards[j].it.domain || 'Save'))}<span>${j === zoomed.i ? 'open' : tm(L.cards[j].d)}</span></button>`).join('');
+    const con = VIEW === 'con';
+    const list = con ? [zoomed.i, ...L.cards.map((o, j) => j).filter(j => j !== zoomed.i && !L.cards[j].ghost).sort((a, b) => Math.hypot(L.cards[a].x - c.x, L.cards[a].y - c.y) - Math.hypot(L.cards[b].x - c.x, L.cards[b].y - c.y)).slice(0, 10)]
+      : itemOrder().filter(j => dayKey(L.cards[j].d) === k);
+    menu.innerHTML = `<div class="yr">${con ? 'Near it on this canvas' : 'Saved the same day'}</div>` + list.map(j => `<button type="button" role="menuitem" data-z="${j}"${j === zoomed.i ? ' aria-current="true"' : ''}>${esc(shortTitle(L.cards[j].it.title || L.cards[j].it.domain || 'Save'))}<span>${j === zoomed.i ? 'open' : con ? esc(L.cards[j].it.domain || '') : tm(L.cards[j].d)}</span></button>`).join('');
     menu.classList.add('open'); label.setAttribute('aria-expanded', 'true');
     const b = menu.querySelector('[aria-current]') || menu.querySelector('button'); if (b) b.focus({ preventScroll: true });
   }
@@ -691,7 +718,7 @@
     const cur = () => zoomed && zoomed.i >= 0 ? L.cards[zoomed.i].it : null;
     const on = (id, f) => { const el = document.getElementById(id); if (el) el.addEventListener('click', f); };
     on('tg-adet', () => { const it = cur(); if (!it) return; if (App.openSlug() === it.slug) App.closeItem(); else App.openItem(it.slug); setTimeout(syncActs, 0); });
-    on('tg-acan', () => { const it = cur(); if (!it || !window.StelloCanvas) return; if (!window.StelloCanvas.has(it.slug)) { window.StelloCanvas.addAuto(it.slug); App.toast && App.toast('Added to the canvas'); } setTimeout(syncActs, 0); });
+    on('tg-acan', () => { const it = cur(); if (!it) return; if (VIEW === 'con') { toggleOnCon(it); setTimeout(syncActs, 0); return; } if (!window.StelloCanvas) return; if (!window.StelloCanvas.has(it.slug)) { window.StelloCanvas.addAuto(it.slug); App.toast && App.toast('Added to the canvas'); } setTimeout(syncActs, 0); });
     on('tg-ashare', async () => {
       const it = cur(); if (!it || !it.source_url) return;
       try { if (navigator.share) { await navigator.share({ title: it.title || '', url: it.source_url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -762,6 +789,9 @@
       clearTimeout(pressT);
       if (ptrs.size === 1) {
         drag = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, t: e.target }; samples = [];
+        // Constellation: a save moves with the pointer (a tap still opens it)
+        const cc = VIEW === 'con' && !zoomed && e.target.closest('.tg-card');
+        if (cc) { const i = +cc.dataset.i, c = L.cards[i]; drag.card = { i, x0: c.x, y0: c.y }; }
         if (e.pointerType !== 'mouse') {   // press and hold: the card menu
           const t = e.target, x = e.clientX, y = e.clientY;
           pressT = setTimeout(() => { if (drag && !drag.moved) { const c = t.closest('.tg-card'); if (c) { drag = null; ptrs.clear(); App.openCardMenu(L.cards[+c.dataset.i].it.slug, x, y); } } }, 520);
@@ -780,6 +810,7 @@
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
       if (!drag.moved) { clearTimeout(pressT); if (!(zoomed && zoomed.i >= 0 && Math.abs(e.clientY - drag.sy) > Math.abs(e.clientX - drag.sx) && zoomed.yMax > zoomed.yTop)) unfill(); }
       drag.moved = true; stage.classList.add('dragging');
+      if (drag.card) { cardDragMove(drag, e); return; }
       cam.x -= (e.clientX - drag.lx) / cam.s; cam.y -= (e.clientY - drag.ly) / cam.s; clampCam();
       drag.lx = e.clientX; drag.ly = e.clientY;
       samples.push({ x: e.clientX, y: e.clientY, t: performance.now() }); if (samples.length > 6) samples.shift();
@@ -792,6 +823,7 @@
       if (!drag) return;
       if (drag.pinch) { drag = null; if (ptrs.size === 0) { settle(); snapFill(60); } return; }
       if (!drag.moved) { const t = drag.t; drag = null; tap(e, t); return; }
+      if (drag.card) { const d = drag; drag = null; cardDrop(d); return; }
       const now = performance.now(), s = samples.filter(p => now - p.t < 90);
       drag = null;
       if (s.length > 1) {
@@ -853,8 +885,9 @@
       const g = em._g; if (g) flyTo(g.x + g.w / 2, (g.top + g.bot) / 2, cam.s, 700);
     });
     bindSearch();
-    label.addEventListener('click', e => { e.stopPropagation(); if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.i >= 0) openItemMenu(); else openMenu(); });
+    label.addEventListener('click', e => { e.stopPropagation(); if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.i >= 0) openItemMenu(); else if (VIEW === 'con') openConMenu(); else openMenu(); });
     bindActs();
+    bindConGroups();
     root.querySelector('#tg-list').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) fillItem(+b.dataset.i); });
     menu.addEventListener('click', onMenu);
     document.addEventListener('pointerdown', e => { if (!e.target.closest('#tg-menu, #tg-label')) closeMenu(); });
@@ -884,7 +917,7 @@
   // ---------- jump menu ----------
   const RES_KEY = 'stello.calendar.resume';
   function noteResume() {
-    if (zoomed || anim || !L) return;
+    if (zoomed || anim || !L || VIEW === 'con') return;
     if (L.stello && Math.hypot(cam.x, cam.y) < L.HW) return;   // looking at Stello is not a place to resume
     let best = null, bd = Infinity;
     L.groups.forEach(g => { if (g.k !== 'wk') return; const d = Math.max(0, g.x - cam.x, cam.x - g.x - g.w) + Math.max(0, g.top - cam.y, cam.y - g.bot); if (d < bd) { bd = d; best = g; } });
@@ -904,7 +937,9 @@
   function openMenu() { buildMenu(); menu.classList.add('open'); label.setAttribute('aria-expanded', 'true'); const b = menu.querySelector('button'); if (b) b.focus({ preventScroll: true }); }
   function closeMenu() { if (!menu || !menu.classList.contains('open')) return; menu.classList.remove('open'); label.setAttribute('aria-expanded', 'false'); }
   function onMenu(e) {
-    const b = e.target.closest('button'); if (!b) return; closeMenu();
+    const b = e.target.closest('button'); if (!b || b.closest('form')) return;
+    if (b.dataset.con) { closeMenu(); conMenuAct(b); return; }
+    closeMenu();
     if (b.dataset.z != null) { const j = +b.dataset.z; if (!zoomed || j !== zoomed.i) fillItem(j); return; }
     if (b.dataset.recent) { goRecent(); return; }
     if (b.dataset.resume) { const r = JSON.parse(localStorage.getItem(RES_KEY)); if (r.y !== YEAR) setYear(r.y); unfill(); flyTo(r.x, r.cy, r.s, 800); return; }
@@ -917,6 +952,7 @@
   }
   function glow(c) { const i = L.bySlug.get(c.it.slug), r = rendered.get(i); if (r) { r.el.classList.add('glow'); setTimeout(() => r.el.classList.remove('glow'), 900); } }
   function goRecent(fill) {
+    if (VIEW === 'con') { unfill(); if (fill) fillStello(); else flyTo(0, 0, Math.min(cam.s, outS(hdrRect())) || outS(hdrRect()), 700); return; }
     const [hy] = homeWeek();
     if (YEAR !== hy) setYear(hy);
     if (!L.stello) return;
@@ -1028,6 +1064,8 @@
     const sig = itemsSig();
     updateMatch();
     if (pendingURL && !(zoomed && zoomed.i >= 0)) { lastSig = ''; }
+    if (VIEW === 'con' && sig !== lastSig) noteNewSave();
+    if (VIEW === 'con' && sig === lastSig && keepCam && !(zoomed && zoomed.i >= 0)) { clearCards(); L = conLayout(); render(); drawOverlay(); return; }   // search: ghosts come and go
     if (sig === lastSig && keepCam) { rendered.forEach((r, i) => r.el.classList.toggle('miss', !!matchSet && !matchSet.has(L.cards[i].it.slug))); render(); shown = ''; scheduleLabel(); return; }
     lastSig = sig;
     // a filled save stays filled when more saves stream in (or a new one lands)
@@ -1039,6 +1077,446 @@
     const ki = keep != null ? L.bySlug.get(keep) : null;
     if (ki != null) fillItem(ki, true); else { if (keep) leaveItem(); apply(); }
   }
+  // ---------- Full view: the thumbnail strip ----------
+  // Between the picture and the bar: the save's pictures (the cover marked), a tap
+  // shows one in the full view, "Set as cover" for another one, and Add.
+  let stripOn = false;
+  function pictures(it) {
+    const imgs = (it.images || []).filter(x => x && x.path);
+    return imgs.length ? imgs : it.image_path ? [{ path: it.image_path, is_primary: true, width: it.image_width, height: it.image_height }] : [];
+  }
+  function renderStrip() {
+    let el = root.querySelector('#tg-strip');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'tg-strip'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Pictures');
+      root.appendChild(el);
+      el.addEventListener('click', async e => {
+        const c = zoomed && zoomed.i >= 0 && L.cards[zoomed.i]; if (!c) return;
+        const b = e.target.closest('[data-path]');
+        if (b && b.dataset.cover) { const u = await App.setCover(c.it.slug, b.dataset.path); if (u) { App.toast && App.toast('Cover set'); renderStrip(); } return; }
+        if (b) { const pic = pictures(c.it).find(x => x.path === b.dataset.path); if (pic) showPicture(c, pic); }
+      });
+      el.addEventListener('change', async e => {
+        const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+        const c = zoomed && zoomed.i >= 0 && L.cards[zoomed.i]; if (!c) return;
+        const u = await App.addImage(c.it.slug, f);
+        if (u) { const fresh = App.item(c.it.slug) || u; c.it = fresh; const n = [...(fresh.images || [])].reverse().find(i => i.source === 'manual'); if (n) showPicture(c, n); else renderStrip(); }
+      });
+    }
+    const c = zoomed && zoomed.i >= 0 && L.cards[zoomed.i];
+    if (!c || !stripOn) { el.classList.remove('on'); return; }
+    const pics = pictures(c.it), cur = shownImg.get(c.it.slug) || pics.find(p => p.is_primary) || pics[0], cover = pics.find(p => p.is_primary) || pics[0];
+    el.innerHTML = pics.map(p => `<button type="button" class="tg-th${p.path === cur.path ? ' on' : ''}" data-path="${esc(p.path)}" aria-label="${p === cover ? 'Cover picture' : 'Picture'}"><img src="${esc(p.path)}" alt="">${p === cover ? '<i></i>' : ''}</button>`).join('') +
+      `<label class="tg-th add" aria-label="Add a picture">+<input type="file" accept="image/*" hidden></label>` +
+      (cur && cover && cur.path !== cover.path ? `<button type="button" class="tg-setcover" data-path="${esc(cur.path)}" data-cover="1">Set as cover</button>` : '');
+    const F = frameBox(); el.style.top = (F.b + 8) + 'px'; el.style.left = F.l + 'px'; el.style.width = (F.r - F.l) + 'px';
+    el.classList.add('on');
+  }
+  function showPicture(c, pic) {
+    shownImg.set(c.it.slug, pic);
+    const i = zoomed.i;
+    setZoomEl(i, true);
+    const t = fillTarget(i); zoomed.cx = t.x; zoomed.yTop = t.y; zoomed.yMax = Math.max(t.y, t.yMax); clipTo(t.B);
+    stopGlide(); cam.x = t.x; cam.y = t.y; cam.s = t.s; apply();
+    renderStrip(); drawOverlay();
+  }
+
+  // ---------- Constellation ----------
+  // The calendar's own stage shows a canvas: the same frame, pill, Stello card and
+  // edge dot. Switching views moves each save from its calendar spot to its canvas
+  // spot. Canvases are stored by canvas.js (D1 /api/projects + local copies) in
+  // its units (cards 274 wide); here they are scaled to the calendar's (200).
+  const store = () => window.StelloCanvas && window.StelloCanvas.store;
+  const K = () => COL / ((store() && store().W) || 274);
+  function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  const hdrBox = () => { const b = Lcal || L; return { x: -b.HW / 2 - 40, y: -b.HH / 2 - 40, w: b.HW + 80, h: b.HH + 80 }; };
+  // Loose: on a stretched spiral around Stello, newest closest, uneven gaps so it doesn't read as a grid (prototype).
+  function loosePlace(list, avoid, seed, r0 = 140) {
+    const rand = rng(seed), placed = avoid.slice(), out = new Map();
+    const asp = Math.max(.6, Math.min(1.6, VW / Math.max(1, VH - botGap())));
+    list.forEach(it => {
+      const w = COL, h = hOf(it), a0 = rand() * 6.28;
+      for (let t = 0; t < 4000; t++) {
+        const a = a0 + t * .41 + rand() * .25, r = r0 + t * 5;
+        const x = Math.round(Math.cos(a) * r * asp - w / 2), y = Math.round(Math.sin(a) * r - h / 2), pad = 28 + rand() * 70;
+        if (!placed.some(p => x - pad < p.x + p.w && x + w + pad > p.x && y - pad < p.y + p.h && y + h + pad > p.y)) { placed.push({ x, y, w, h }); out.set(it.slug, [x, y]); break; }
+      }
+    });
+    return out;
+  }
+  function thisWeek() {
+    const all = App.items(), [ty, tw] = isoWeekYear(today());
+    let list = all.filter(it => { const [y, w] = isoWeekYear(new Date(it.added_at)); return y === ty && w === tw; });
+    if (list.length < 6) { const since = Date.now() - 7 * DAY; list = all.filter(it => Date.parse(it.added_at) >= since); }
+    return list.slice(0, 60).sort((a, b) => Date.parse(b.added_at) - Date.parse(a.added_at));
+  }
+  function freshCon() { return { id: null, name: 'This week', pos: loosePlace(thisWeek(), [hdrBox()], 45), groups: [], edited: false, off: { x: 0, y: 0 } }; }
+  // The open canvas, or "This week" laid out loosely when it has nothing on it yet.
+  function loadCon() {
+    const S = store(); if (!S) return freshCon();
+    const cs = S.cards(); if (!cs.length) return freshCon();
+    const k = K(), pos = new Map(cs.map(c => [c.slug, [c.x * k, c.y * k]]));
+    // Saved canvases keep their own layout; when it covers the centre, it shows below Stello.
+    const hb = hdrBox(); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, covered = false;
+    pos.forEach(([x, y], slug) => { const it = App.item(slug), h = it ? hOf(it) : COL; x0 = Math.min(x0, x); x1 = Math.max(x1, x + COL); y0 = Math.min(y0, y); if (x < hb.x + hb.w && x + COL > hb.x && y < hb.y + hb.h && y + h > hb.y) covered = true; });
+    const off = covered ? { x: Math.round(-(x0 + x1) / 2), y: Math.round(hb.y + hb.h + 80 - y0) } : { x: 0, y: 0 };
+    pos.forEach((p, slug) => pos.set(slug, [p[0] + off.x, p[1] + off.y]));
+    return { id: S.id(), name: S.name(), pos, groups: S.groups(), edited: true, off };
+  }
+  function conLayout() {
+    const base = Lcal, HW = base.HW, HH = base.HH;
+    if (!CON) CON = loadCon();
+    const cards = [];
+    CON.pos.forEach(([x, y], slug) => { const it = App.item(slug); if (it) cards.push({ it, d: new Date(it.added_at), x, y, w: COL, h: hOf(it) }); });
+    let minX = -HW / 2, maxX = HW / 2, minY = -HH / 2, maxY = HH / 2;
+    cards.forEach(c => { minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x + c.w); minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y + c.h); });
+    // Searching: matching saves that aren't on the canvas show faintly around it; drag one in to keep it.
+    if (matchSet) {
+      const list = []; for (const slug of matchSet) { if (!CON.pos.has(slug)) { const it = App.item(slug); if (it) list.push(it); if (list.length >= 24) break; } }
+      const keep = new Map(), add = [];
+      list.forEach(it => { const p = GHOSTS.get(it.slug); if (p) keep.set(it.slug, p); else add.push(it); });
+      const avoid = [hdrBox(), ...cards.map(c => ({ x: c.x, y: c.y, w: c.w, h: c.h })), ...[...keep].map(([slug, p]) => ({ x: p[0], y: p[1], w: COL, h: hOf(App.item(slug)) }))];
+      const r0 = Math.max(Math.abs(minY), Math.abs(maxY)) + 160;
+      loosePlace(add, avoid, 7, r0).forEach((p, slug) => keep.set(slug, p));
+      GHOSTS = keep;
+      keep.forEach(([x, y], slug) => { const it = App.item(slug); cards.push({ it, d: new Date(it.added_at), x, y, w: COL, h: hOf(it), ghost: true }); });
+    } else GHOSTS = new Map();
+    cards.forEach(c => { minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x + c.w); minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y + c.h); });
+    const hdr = world.querySelector('.tg-hdr');
+    hdr.style.cssText = `left:${-HW / 2}px;top:${-HH / 2}px;width:${HW}px;height:${HH}px`;
+    return { HW, HH, stello: true, cards, empties: [], groups: [], hash: spatial(cards), ehash: new Map(), bySlug: new Map(cards.map((c, i) => [c.it.slug, i])),
+      bounds: { minX: minX - 1200, maxX: maxX + 1200, minY: minY - 1200, maxY: maxY + 1200 }, members: { minX, maxX, minY, maxY }, count: base.count, con: true };
+  }
+  function fitCon(instant, ms = 700) {
+    const b = L.members, s = Math.max(minS(), Math.min(maxS(), VW * .8 / (b.maxX - b.minX), (VH - botGap() - 60) * .85 / (b.maxY - b.minY)));
+    const x = (b.minX + b.maxX) / 2, y = (b.minY + b.maxY) / 2;
+    if (instant) { stopGlide(); cam.x = x; cam.y = y; cam.s = s; apply(); } else flyTo(x, y, s, ms);
+  }
+  // Each save glides from where it was to where it is in the other view.
+  function morphTo(build) {
+    const from = new Map(); rendered.forEach((r, i) => from.set(L.cards[i].it.slug, { x: L.cards[i].x, y: L.cards[i].y, r }));
+    rendered.clear();
+    build();
+    emptyEls.forEach(el => el.remove()); emptyEls.clear();
+    renderGroups(); render();
+    const moving = [];
+    rendered.forEach((r, i) => {
+      const c = L.cards[i], f = from.get(c.it.slug);
+      if (f) { f.r.el.remove(); f.r.pill.remove(); from.delete(c.it.slug); r.el.style.left = f.x + 'px'; r.el.style.top = f.y + 'px'; }
+      else r.el.style.opacity = '0';
+      moving.push([r.el, c]);
+    });
+    if (RM) { moving.forEach(([el, c]) => { el.style.left = c.x + 'px'; el.style.top = c.y + 'px'; el.style.opacity = ''; }); from.forEach(f => { f.r.el.remove(); f.r.pill.remove(); }); return; }
+    from.forEach(f => { f.r.pill.remove(); f.r.el.classList.add('leaving'); });   // not in the other view: they fade where they are
+    void world.offsetWidth;
+    world.classList.add('morph');
+    moving.forEach(([el, c]) => { el.style.left = c.x + 'px'; el.style.top = c.y + 'px'; el.style.opacity = ''; });
+    from.forEach(f => { f.r.el.style.opacity = '0'; });
+    clearTimeout(morphTo.t); morphTo.t = setTimeout(() => { world.classList.remove('morph'); from.forEach(f => f.r.el.remove()); drawOverlay(); }, 760);
+  }
+  function setView(v) {
+    if (v === VIEW || !L) return;
+    if (zoomed && zoomed.i >= 0) leaveItem(); else if (zoomed) unfill();
+    closeMenu(); hovered = null;
+    if (v === 'con') newestSeen = App.items()[0] && App.items()[0].slug;
+    morphTo(() => {
+      VIEW = v; root.classList.toggle('con', v === 'con');
+      if (v === 'con') { if (!CON || !CON.edited || (store() && CON.id !== store().id())) CON = loadCon(); L = conLayout(); }
+      else { layout(); }
+    });
+    shown = ''; scheduleLabel();
+    if (v === 'con') fitCon(false);
+    else { cam.s = Math.max(minS(), Math.min(maxS(), cam.s)); flyTo(0, 0, Math.min(cam.s, outS(hdrRect())), 700); }
+    requestAnimationFrame(gapNow);
+  }
+  // The stored canvas changed (another device, Add to Canvas, a switch): show it as it is now.
+  let conSig = '';
+  function reloadCon() {
+    const S = store(); if (!S || !CON) return;
+    if (!CON.id && !S.cards().length) return;   // still the unsaved "This week" canvas
+    const sig = S.id() + '|' + S.name() + '|' + S.cards().map(c => c.slug + c.x + ',' + c.y).join(';');
+    if (sig === conSig) return; conSig = sig;
+    const switched = CON.id !== S.id();
+    if (switched) { morphTo(() => { CON = loadCon(); L = conLayout(); }); fitCon(false, 600); }
+    else { CON = loadCon(); clearCards(); L = conLayout(); render(); }
+    shown = ''; scheduleLabel();
+  }
+  function toStore(slug) { const p = CON.pos.get(slug), k = K(); return { slug, x: (p[0] - CON.off.x) / k, y: (p[1] - CON.off.y) / k }; }
+  function cardDragMove(d, e) {
+    const c = L.cards[d.card.i], r = rendered.get(d.card.i);
+    c.x = Math.round(d.card.x0 + (e.clientX - d.sx) / cam.s); c.y = Math.round(d.card.y0 + (e.clientY - d.sy) / cam.s);
+    if (r) { r.el.style.left = c.x + 'px'; r.el.style.top = c.y + 'px'; r.el.classList.add('lifted'); }
+    hovered = null; near = nearOf(c); suggest = suggestOf(c); focusC = c; drawOverlay();
+  }
+  function cardDrop(d) {
+    const c = L.cards[d.card.i], r = rendered.get(d.card.i);
+    if (r) r.el.classList.remove('lifted');
+    const slug = c.it.slug, sg = suggest;
+    near = []; suggest = null; focusC = null;
+    if (c.ghost) { c.ghost = false; GHOSTS.delete(slug); if (r) r.el.classList.remove('ghost'); }
+    CON.pos.set(slug, [c.x, c.y]); CON.edited = true;
+    // Dropped next to a save: they group. Dropped clear of its group: it leaves the group.
+    const cur = CON.groups.find(g => g.slugs.includes(slug));
+    if (sg) {
+      if (cur && cur !== sg.join) cur.slugs = cur.slugs.filter(x => x !== slug);
+      if (sg.join) { if (!sg.join.slugs.includes(slug)) sg.join.slugs.push(slug); }
+      else { const other = CON.groups.find(g => g.slugs.includes(sg.with)); if (other) other.slugs = other.slugs.filter(x => x !== sg.with); CON.groups.push({ id: Math.random().toString(36).slice(2, 9), name: sg.name, slugs: [sg.with, slug] }); }
+    } else if (cur) {
+      const b = groupBox({ slugs: cur.slugs.filter(x => x !== slug) }), cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+      if (!b || cx < b.x - 60 || cx > b.x + b.w + 60 || cy < b.y - 60 || cy > b.y + b.h + 60) cur.slugs = cur.slugs.filter(x => x !== slug);
+    }
+    CON.groups = CON.groups.filter(g => g.slugs.length >= 2);
+    L.hash = spatial(L.cards); renderConGroups();
+    if (CON.id && store()) { conSig = ''; store().setMany([toStore(slug)]); store().setGroups(CON.groups); }
+    shown = ''; scheduleLabel(); drawOverlay();
+  }
+
+  // What saves share (Layer 1 rules, the prototype's kinds): colour, style, looks (colour + style), kind, place, idea.
+  const SIM = {
+    place: { color: '#e8590c', w: 3.0 }, colour: { color: '#3b5bdb', w: 1.4 }, looks: { color: null, dash: [6, 5], w: 1.6 },
+    kind: { color: '#7048e8', w: 0.8 }, idea: { color: '#2b8a3e', w: 1.5 }, style: { color: '#1098ad', w: 1.0 },
+  };
+  const SKIP = new Set(['website', 'design', 'web', 'page', 'site', 'home', 'app', 'online', 'free', 'new', 'best']);
+  const nice = t => (t.charAt(0).toUpperCase() + t.slice(1)).replace(/-/g, ' ');
+  const featCache = new Map();
+  function feats(it) {
+    let fs = featCache.get(it.slug); if (fs) return fs;
+    const tags = (it.tags || []).slice().sort((a, b) => (b.weight || 0) - (a.weight || 0));
+    const by = (cat, w) => tags.filter(t => t.category === cat && (t.weight || 0) >= w).map(t => String(t.tag).toLowerCase());
+    fs = [];
+    const cols = by('color', .3).slice(0, 2), sty = by('style', .5).slice(0, 3);
+    cols.forEach(t => fs.push({ f: 'c:' + t, type: 'colour', tag: t }));
+    sty.forEach(t => fs.push({ f: 's:' + t, type: 'style', tag: t }));
+    if (cols[0] && sty[0]) fs.push({ f: 'l:' + cols[0] + '|' + sty[0], type: 'looks', tag: cols[0] + ', ' + sty[0] });
+    const fm = by('format', .4)[0]; if (fm && fm !== 'website') fs.push({ f: 'k:' + fm, type: 'kind', tag: fm });
+    by('location', .3).slice(0, 1).forEach(t => fs.push({ f: 'p:' + t, type: 'place', tag: t }));
+    const dom = String(it.domain || '').split('.')[0];
+    by('subject', .6).filter(t => !SKIP.has(t) && t !== dom).slice(0, 4).forEach(t => fs.push({ f: 'i:' + t, type: 'idea', tag: t }));
+    featCache.set(it.slug, fs); return fs;
+  }
+  let INV = null, invN = 0;
+  function inv() { const all = App.items(); if (INV && invN === all.length) return INV; INV = new Map(); invN = all.length; all.forEach(it => feats(it).forEach(x => INV.set(x.f, (INV.get(x.f) || 0) + 1))); return INV; }
+  // how strongly two saves are related, and the strongest thing they share
+  function rel(a, b) {
+    const I = inv(), fb = new Set(feats(b).map(x => x.f)), N = invN, cap = N * .5;
+    let sc = 0, best = null, bw = 0;
+    feats(a).forEach(x => { if (!fb.has(x.f)) return; const n = I.get(x.f) || 1; if (n > cap) return; const w = SIM[x.type].w * Math.log(1 + N / n); sc += w; if (w > bw) { bw = w; best = x; } });
+    return { s: sc, best };
+  }
+  let near = [], suggest = null, focusC = null;
+  const NEAR = 640, SNAP = 56;
+  function nearOf(c) {
+    const out = [];
+    L.cards.forEach(b => {
+      if (b === c || b.ghost) return;
+      const d = Math.hypot(b.x + b.w / 2 - c.x - c.w / 2, b.y + b.h / 2 - c.y - c.h / 2); if (d > NEAR) return;
+      const r = rel(c.it, b.it); if (r.s >= 1.8 && r.best) out.push({ b, d, r });
+    });
+    return out.sort((p, q) => p.d - q.d).slice(0, 8);
+  }
+  function suggestOf(c) {
+    let best = null;
+    L.cards.forEach(m => {
+      if (m === c || m.ghost) return;
+      const gx = Math.max(0, m.x - (c.x + c.w), c.x - (m.x + m.w)), gy = Math.max(0, m.y - (c.y + c.h), c.y - (m.y + m.h)), g = Math.hypot(gx, gy);
+      if (g <= SNAP && (!best || g < best.g)) best = { m, g };
+    });
+    if (!best) return null;
+    const slug = c.it.slug, mine = CON.groups.find(g => g.slugs.includes(slug)), theirs = CON.groups.find(g => g.slugs.includes(best.m.it.slug));
+    if (theirs && theirs === mine) return null;
+    const slugs = theirs ? theirs.slugs.filter(x => x !== slug).concat(slug) : [best.m.it.slug, slug];
+    let name = theirs ? theirs.name : null;
+    if (!name) { const r = rel(c.it, best.m.it); name = r.best ? nice(r.best.tag) : 'New group'; }
+    return { slugs, name, join: theirs || null, with: best.m.it.slug };
+  }
+  function groupBox(g) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    g.slugs.forEach(slug => { const i = L.bySlug.get(slug); if (i == null) return; const c = L.cards[i]; x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y); x1 = Math.max(x1, c.x + c.w); y1 = Math.max(y1, c.y + c.h); });
+    return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+  }
+  // A group's pills: its name, at most two things every member shares, and one maybe-related save.
+  const metaCache = new Map();
+  function groupMeta(g) {
+    const sig = g.slugs.join(',') + '|' + g.name + '|' + (g.no || []).join(',');
+    const hit = metaCache.get(g.id); if (hit && hit.sig === sig) return hit.m;
+    let common = null;
+    g.slugs.forEach(slug => { const it = App.item(slug); if (!it) return; const m = new Map(feats(it).map(x => [x.f, x])); if (!common) common = m; else common.forEach((v, k) => { if (!m.has(k)) common.delete(k); }); });
+    const traits = [...(common ? common.values() : [])].sort((a, b) => SIM[b.type].w - SIM[a.type].w).filter(x => x.tag.toLowerCase() !== g.name.toLowerCase()).slice(0, 2);
+    const want = new Map(); g.slugs.forEach(slug => { const it = App.item(slug); if (it) feats(it).forEach(x => want.set(x.f, (want.get(x.f) || 0) + SIM[x.type].w)); });
+    let best = null;
+    for (const it of App.items()) {
+      if (CON.pos.has(it.slug) || (g.no || []).includes(it.slug)) continue;
+      let sc = 0, n = 0; for (const x of feats(it)) { const w = want.get(x.f); if (w) { sc += w; n++; } }
+      if (n >= 2 && (!best || sc > best.s)) best = { it, s: sc };
+    }
+    const m = { traits, maybe: best && best.s >= Math.max(3, g.slugs.length * .35) ? best.it : null };
+    metaCache.set(g.id, { sig, m }); return m;
+  }
+  const shortT = t => { t = String(t || '').split(/\s[|•·–—-]\s/)[0].trim(); if (t.length <= 24) return t; const c = t.slice(0, 24), sp = c.lastIndexOf(' '); return (sp > 10 ? c.slice(0, sp) : c) + '…'; };
+  let cgEls = [];
+  function renderConGroups() {
+    const box = ov.querySelector('.tg-cgs'); box.innerHTML = ''; cgEls = [];
+    if (VIEW !== 'con' || !CON) return;
+    box.innerHTML = CON.groups.map((g, i) => {
+      const m = groupMeta(g);
+      return `<div class="tg-cg" data-g="${i}"><button type="button" class="tg-cp nm" data-act="grab" title="Drag to move the group, click to rename">${esc(g.name)}</button>` +
+        m.traits.map(x => `<span class="tg-cp tr"><i style="background:${SIM[x.type].color || 'var(--text-secondary)'}"></i>${esc(nice(x.tag))}</span>`).join('') +
+        (m.maybe ? `<button type="button" class="tg-cp mb" data-act="maybe" title="Shares a few things with this group. Click to add it.">+ Maybe: ${esc(shortT(m.maybe.title || m.maybe.domain))}</button><button type="button" class="tg-cp mx" data-act="nomaybe" aria-label="Not related">×</button>` : '') + '</div>';
+    }).join('');
+    cgEls = [...box.children];
+  }
+  function persistCon(slugs) { if (CON.id && store()) { conSig = ''; if (slugs && slugs.length) store().setMany(slugs.map(toStore)); store().setGroups(CON.groups); } }
+  function bindConGroups() {
+    const box = ov.querySelector('.tg-cgs');
+    box.addEventListener('click', e => {
+      const b = e.target.closest('[data-act]'), row = e.target.closest('.tg-cg'); if (!b || !row) return;
+      const g = CON.groups[+row.dataset.g], m = groupMeta(g);
+      if (b.dataset.act === 'maybe' && m.maybe) {
+        const bx = groupBox(g), it = m.maybe, h = hOf(it);
+        let p = [Math.round(bx.x + bx.w + 24), Math.round(bx.y)];
+        const hit = L.cards.some(c => !c.ghost && p[0] < c.x + c.w && p[0] + COL > c.x && p[1] < c.y + c.h && p[1] + h > c.y);
+        if (hit) p = loosePlace([it], [hdrBox(), ...L.cards.map(c => ({ x: c.x, y: c.y, w: c.w, h: c.h }))], 3, 0).get(it.slug) || p;
+        CON.pos.set(it.slug, p); g.slugs.push(it.slug); CON.edited = true;
+        clearCards(); L = conLayout(); render(); renderConGroups(); persistCon([it.slug]); shown = ''; scheduleLabel();
+        const i = L.bySlug.get(it.slug); if (i != null) glow(L.cards[i]);
+      } else if (b.dataset.act === 'nomaybe' && m.maybe) { (g.no = g.no || []).push(m.maybe.slug); renderConGroups(); drawOverlay(); }
+    });
+    // drag a group by its name; a click on the name renames it
+    box.addEventListener('pointerdown', e => {
+      const b = e.target.closest('[data-act=grab]'), row = e.target.closest('.tg-cg'); if (!b || !row || b.isContentEditable) return;
+      e.stopPropagation(); e.preventDefault();
+      const g = CON.groups[+row.dataset.g], sx = e.clientX, sy = e.clientY, from = g.slugs.map(slug => [slug, ...CON.pos.get(slug)]);
+      let moved = false; b.setPointerCapture(e.pointerId);
+      b.onpointermove = ev => {
+        if (!moved && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 4) return; moved = true;
+        const dx = (ev.clientX - sx) / cam.s, dy = (ev.clientY - sy) / cam.s;
+        from.forEach(([slug, x, y]) => { const p = [Math.round(x + dx), Math.round(y + dy)]; CON.pos.set(slug, p); const i = L.bySlug.get(slug); if (i == null) return; const c = L.cards[i]; c.x = p[0]; c.y = p[1]; const r = rendered.get(i); if (r) { r.el.style.left = c.x + 'px'; r.el.style.top = c.y + 'px'; } });
+        drawOverlay();
+      };
+      b.onpointerup = () => {
+        b.onpointermove = b.onpointerup = null;
+        if (moved) { CON.edited = true; L.hash = spatial(L.cards); persistCon(g.slugs); shown = ''; scheduleLabel(); return; }
+        b.contentEditable = 'plaintext-only'; b.focus(); document.getSelection().selectAllChildren(b);
+        const done = ok => { b.onblur = b.onkeydown = null; b.contentEditable = 'false'; const t = b.textContent.trim(); if (ok && t && t !== g.name) { g.name = t; CON.edited = true; persistCon(); } renderConGroups(); drawOverlay(); };
+        b.onkeydown = ev => { ev.stopPropagation(); if (ev.key === 'Enter') { ev.preventDefault(); done(true); } if (ev.key === 'Escape') done(false); };
+        b.onblur = () => done(true);
+      };
+    });
+  }
+  // Lines, group tints and the dotted "drop to group" box, in screen space so they stay thin at any zoom.
+  let lctx = null;
+  let cgFor = null;
+  function drawCon() {
+    const cv = root.querySelector('#tg-lines'); if (!cv) return;
+    if (VIEW === 'con' && CON && cgFor !== L) { cgFor = L; renderConGroups(); }
+    if (VIEW !== 'con' && cgEls.length) { cgFor = null; renderConGroups(); }
+    if (!lctx) lctx = cv.getContext('2d');
+    const dpr = devicePixelRatio || 1;
+    if (cv.width !== Math.round(VW * dpr) || cv.height !== Math.round(VH * dpr)) { cv.width = Math.round(VW * dpr); cv.height = Math.round(VH * dpr); cv.style.width = VW + 'px'; cv.style.height = VH + 'px'; }
+    lctx.setTransform(dpr, 0, 0, dpr, 0, 0); lctx.clearRect(0, 0, VW, VH);
+    const on = VIEW === 'con' && !zoomed && CON;
+    cgEls.forEach(el => { el.style.display = 'none'; });
+    if (!on) return;
+    const css = getComputedStyle(root), accent = css.getPropertyValue('--accent').trim() || '#ffc53d', ink = css.getPropertyValue('--text').trim() || '#eee', F = frameBox();
+    const R = (x, y, w, h) => { const [a, b] = toScreen(x, y); return [a, b, w * cam.s, h * cam.s]; };
+    CON.groups.forEach((g, i) => {
+      const b = groupBox(g); if (!b) return;
+      const [x, y, w, h] = R(b.x - 16, b.y - 16, b.w + 32, b.h + 32);
+      if (x > VW || y > VH || x + w < 0 || y + h < 0) return;
+      lctx.fillStyle = accent; lctx.globalAlpha = .07; lctx.beginPath(); lctx.roundRect(x, y, w, h, 14); lctx.fill(); lctx.globalAlpha = 1;
+      const el = cgEls[i]; if (!el) return;
+      el.style.display = ''; el.style.transform = `translate(${Math.max(x, F.l + 12)}px,${Math.max(y - 32, F.t + 12)}px)`;
+    });
+    if (suggest) {
+      const b = groupBox({ slugs: suggest.slugs }); if (b) {
+        const [x, y, w, h] = R(b.x - 16, b.y - 16, b.w + 32, b.h + 32);
+        lctx.strokeStyle = accent; lctx.lineWidth = 2; lctx.setLineDash([6, 5]); lctx.beginPath(); lctx.roundRect(x, y, w, h, 14); lctx.stroke(); lctx.setLineDash([]);
+        lctx.globalAlpha = .06; lctx.fillStyle = accent; lctx.fill(); lctx.globalAlpha = 1;
+        tag(x + w / 2, y - 14, (suggest.join ? 'Drop to add to ' : 'Drop to group · ') + suggest.name, accent, css.getPropertyValue('--accent-contrast').trim() || '#4f3422');
+      }
+    }
+    // lines: while dragging, to nearby saves that share something; otherwise for the save under the pointer
+    let lines = [];
+    if (drag && drag.card && drag.moved) lines = near.map(n => ({ a: L.cards[drag.card.i], b: n.b, r: n.r, al: Math.max(.3, 1 - n.d / NEAR), lab: n.d < NEAR * .65 }));
+    else if (hovered != null && L.cards[hovered] && !L.cards[hovered].ghost) {
+      const a = L.cards[hovered];
+      lines = L.cards.filter(b => b !== a && !b.ghost).map(b => ({ a, b, r: rel(a.it, b.it) })).filter(l => l.r.s >= 1.8 && l.r.best).sort((p, q) => q.r.s - p.r.s).slice(0, 6).map(l => ({ ...l, al: .95, lab: true }));
+    }
+    lines.forEach(l => {
+      const d = SIM[l.r.best.type], col = d.color || ink;
+      const [ax, ay] = edge(l.a, l.b), [bx, by] = edge(l.b, l.a);
+      lctx.globalAlpha = l.al; lctx.strokeStyle = col; lctx.fillStyle = col; lctx.lineWidth = 1.6; lctx.setLineDash(d.dash || []);
+      lctx.beginPath(); lctx.moveTo(ax, ay); lctx.lineTo(bx, by); lctx.stroke(); lctx.setLineDash([]);
+      [[ax, ay], [bx, by]].forEach(([x, y]) => { lctx.beginPath(); lctx.arc(x, y, 3, 0, 7); lctx.fill(); });
+      lctx.globalAlpha = 1;
+      if (l.lab && Math.hypot(bx - ax, by - ay) > 90) tag((ax + bx) / 2, (ay + by) / 2, nice(l.r.best.tag), col, '#fff');
+    });
+    function edge(a, b) {   // where the line from a's centre towards b's centre leaves a
+      const [x, y, w, h] = R(a.x, a.y, a.w, a.h), [bx, by, bw, bh] = R(b.x, b.y, b.w, b.h);
+      const cx = x + w / 2, cy = y + h / 2, dx = bx + bw / 2 - cx, dy = by + bh / 2 - cy;
+      const k = Math.min(Math.abs((w / 2) / (dx || 1e-6)), Math.abs((h / 2) / (dy || 1e-6)), 1);
+      return [cx + dx * k, cy + dy * k];
+    }
+    function tag(x, y, text, bg, fg) {
+      lctx.font = '500 11px Karst, system-ui, sans-serif';
+      const tw = lctx.measureText(text).width + 16;
+      lctx.fillStyle = bg; lctx.beginPath(); lctx.roundRect(x - tw / 2, y - 10, tw, 20, 10); lctx.fill();
+      lctx.fillStyle = fg; lctx.textAlign = 'center'; lctx.textBaseline = 'middle'; lctx.fillText(text, x, y + .5);
+    }
+  }
+  // Full view's "Add to canvas": on or off the canvas Constellation shows.
+  function toggleOnCon(it) {
+    if (CON.pos.has(it.slug)) {
+      CON.pos.delete(it.slug); CON.groups.forEach(g => { g.slugs = g.slugs.filter(x => x !== it.slug); }); CON.groups = CON.groups.filter(g => g.slugs.length >= 2); CON.edited = true;
+      if (CON.id && store()) { conSig = ''; store().remove(it.slug); }
+      App.toast && App.toast(`Taken off “${CON.name}”`);
+    } else {
+      const p = loosePlace([it], [hdrBox(), ...L.cards.filter(c => !c.ghost).map(c => ({ x: c.x, y: c.y, w: c.w, h: c.h }))], 11).get(it.slug) || [0, (Lcal || L).HH];
+      CON.pos.set(it.slug, p); CON.edited = true; persistCon([it.slug]);
+      App.toast && App.toast(`Added to “${CON.name}”`);
+    }
+    shown = ''; renderConGroups();
+  }
+  // A new save while Constellation shows: it lands in the middle of the view.
+  let newestSeen = null;
+  function noteNewSave() {
+    const it = App.items()[0]; if (!it) return;
+    const fresh = newestSeen && it.slug !== newestSeen && Date.now() - Date.parse(it.added_at) < 120000;
+    newestSeen = it.slug;
+    if (!fresh || CON.pos.has(it.slug)) return;
+    CON.pos.set(it.slug, [Math.round(cam.x - COL / 2), Math.round(cam.y - hOf(it) / 2)]); CON.edited = true; persistCon([it.slug]);
+  }
+  function openConMenu() {
+    const S = store(), unsaved = !CON.id, list = S ? S.known() : [];
+    let h = unsaved
+      ? `<form class="tg-save"><input type="text" maxlength="80" placeholder="${CON.edited ? 'Name this canvas' : 'Change something, then name it'}" aria-label="Canvas name"${CON.edited ? '' : ' disabled'}><button type="submit"${CON.edited ? '' : ' disabled'}>Save</button></form>`
+      : `<div class="yr">Saved as you go</div>`;
+    if (list.length) h += `<div class="yr">Your canvases</div>` + list.map(c => `<button type="button" role="menuitem" data-con="open" data-id="${esc(c.id)}">${esc(c.id === CON.id ? CON.name : c.name)}<span>${c.id === CON.id ? 'open' : ''}</span></button>`).join('');
+    h += `<div class="yr">Start</div><button type="button" role="menuitem" data-con="fresh">This week, laid out loosely<span>${thisWeek().length}</span></button>`;
+    if (CON.id && CON.id !== 'library') h += `<button type="button" role="menuitem" data-con="del">Delete “${esc(CON.name)}”<span></span></button>`;
+    menu.innerHTML = h;
+    const f = menu.querySelector('form.tg-save');
+    if (f) f.addEventListener('submit', async ev => {
+      ev.preventDefault(); const name = f.querySelector('input').value.trim(); if (!name || !S) return;
+      closeMenu();
+      const cards = [...CON.pos.keys()].map(toStore);
+      const id = await S.saveAs(name, cards, CON.groups);
+      CON = loadCon(); conSig = ''; CON.id = id; clearCards(); L = conLayout(); render();
+      shown = ''; scheduleLabel(); App.toast && App.toast(`Saved as “${name}”`);
+    });
+    menu.classList.add('open'); label.setAttribute('aria-expanded', 'true');
+    const first = menu.querySelector('input:not([disabled]), button:not([disabled])'); if (first) first.focus({ preventScroll: true });
+    // the list from the server, once it answers
+    if (S) S.list().then(l => { if (!menu.classList.contains('open') || VIEW !== 'con') return; const known = S.known(); if (known.length !== list.length) openConMenu(); }).catch(() => {});
+  }
+  async function conMenuAct(b) {
+    const S = store(), a = b.dataset.con;
+    if (a === 'fresh') { morphTo(() => { CON = freshCon(); L = conLayout(); }); fitCon(false, 600); shown = ''; scheduleLabel(); return; }
+    if (!S) return;
+    if (a === 'open') { if (b.dataset.id === CON.id) return; conSig = ''; await S.open(b.dataset.id); return; }
+    if (a === 'del') { if (!confirm(`Delete “${CON.name}”? The saves stay in your library.`)) return; conSig = ''; await S.remove_(); }
+  }
+
   function setActive(on) {
     if (on === active) return;
     active = on;
@@ -1053,7 +1531,8 @@
       YEAR = homeWeek()[0];
       layout(); renderGroups(); lastSig = itemsSig();
       updateMatch();
-      if (L.stello) fillStello(true); else { cam.s = minS(); apply(); }
+      if (wantView() === 'con') { VIEW = 'con'; root.classList.add('con'); layout(); renderGroups(); fitCon(true); }
+      else if (L.stello) fillStello(true); else { cam.s = minS(); apply(); }
       const restored = App.openSlug && App.openSlug();
       if (!openFromURL(true) && restored) { const i = L.bySlug.get(restored); if (i != null) fillItem(i, true); }
       addEventListener('popstate', () => { if (active) openFromURL(false); });
@@ -1064,11 +1543,14 @@
     }
     requestAnimationFrame(gapNow);
   }
-  function wantActive() { return !html.classList.contains('view-canvas'); }
+  function wantActive() { return true; }
+  const wantView = () => html.classList.contains('view-con') ? 'con' : 'cal';
   function init() {
     App = window.StelloApp; if (!App) return;
     setActive(wantActive());
-    new MutationObserver(() => setActive(wantActive())).observe(html, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(() => { setActive(wantActive()); if (active && YEAR != null && wantView() !== VIEW) setView(wantView()); }).observe(html, { attributes: true, attributeFilter: ['class'] });
+    document.addEventListener('stello:canvas', () => { if (active && VIEW === 'con' && !(drag && drag.card)) reloadCon(); });
+    document.addEventListener('stello:canvas-focus', e => { const slug = e.detail && e.detail.slug; if (!slug) return; const go = () => { const i = L.bySlug.get(slug); if (i != null) { const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); } }; if (VIEW !== 'con') { html.classList.add('view-con'); setTimeout(go, 760); } else go(); });
     document.addEventListener('stello:results', () => { if (active) requestAnimationFrame(gapNow); clearTimeout(relayT); relayT = setTimeout(() => relayout(true), 120); });
     document.addEventListener('stello:themechange', () => { if (active && painting) render(); });
     let rz;

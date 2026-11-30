@@ -147,6 +147,8 @@ async function main() {
   });
   if (shots) await page.waitForTimeout(2500);
   zoom.after = await count(); zoom.heapMB = await heap();
+  // Regression guard: a card too small for two lines of title shows no title on hover (only its pill)
+  zoom.smallTitle = await page.evaluate(() => { const c = [...document.querySelectorAll('#tg-world .tg-card')].map(e => [e, e.getBoundingClientRect()]).find(([, r]) => r.width > 4 && r.width < 140 && r.left > 0 && r.top > 0 && r.right < innerWidth && r.bottom < innerHeight); if (!c) return 'none in view'; c[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); return document.querySelector('#tg-ov .tg-ot').classList.contains('on') ? 'SHOWN (regression)' : 'hidden'; });
   await shot('5-whole-year');
   // open the jump menu
   await page.click('#tg-label'); await page.waitForTimeout(300); await shot('6-menu');
@@ -190,12 +192,14 @@ async function main() {
   await page.mouse.click(vw / 2, vh / 3); await page.waitForTimeout(400);
   full.a11yList = await page.evaluate(() => document.querySelectorAll('#tg-list li').length);
   const sw = await page.evaluate(() => [...document.querySelectorAll('.view-switch [data-view]')].map(b => b.dataset.view + ':' + b.title));
-  await page.click('.view-switch [data-view="canvas"]').catch(() => {}); await page.waitForTimeout(900); await shot('12-constellation');
-  const week = await page.evaluate(() => { const b = document.querySelector('.lc-empty-state [data-split]'); if (!b || b.hidden || b.offsetParent === null) return 'no button'; b.click(); return 'clicked'; });
-  await page.waitForTimeout(1200); await shot('12b-this-week');
-  const onCanvas = await page.evaluate(() => document.querySelectorAll('.lc-cards > *').length);
-  await page.click('.view-switch [data-view="grid"]').catch(() => {}); await page.waitForTimeout(900); await shot('13-back-to-calendar');
-  const back = await page.evaluate(() => document.documentElement.classList.contains('view-calendar'));
+  // Constellation: on the calendar's stage, this week around Stello; the switch must not stall
+  const con = await frames(async () => { await page.click('.view-switch [data-view="canvas"]').catch(() => {}); await page.waitForTimeout(1200); });
+  await shot('12-constellation');
+  const week = await page.evaluate(() => document.querySelector('#tg-label').textContent.trim());
+  const onCanvas = await page.evaluate(() => document.querySelectorAll('#tg-world .tg-card').length);
+  await page.click('.view-switch [data-view="grid"]').catch(() => {}); await page.waitForTimeout(1200); await shot('13-back-to-calendar');
+  const back = await page.evaluate(() => !document.getElementById('tg').classList.contains('con'));
+  full.conSwitch = { over50: con.over50, longTasks: con.longTasks, slowFrames: con.slowFrames };
   full.constellation = { sw, week, onCanvas, back };
   console.log(JSON.stringify({ N, full, panelOpened: panel, launch, pan, zoom, errors: errors.slice(0, 5) }, null, 2));
   await browser.close();

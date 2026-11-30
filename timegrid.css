@@ -36,7 +36,7 @@ html:not(.view-calendar) #tg { display: none; }
 .tg-otg { position: absolute; left: 0; top: 0; color: color-mix(in srgb, var(--accent-contrast) 55%, transparent); letter-spacing: -.01em; line-height: 1; white-space: nowrap; transition: opacity .4s; }
 .tg-otg.out { opacity: 0; }
 /* hover title: the grid card's .card-title-badge, at screen size */
-.tg-ot { position: absolute; left: 0; top: 0; font-size: .95rem; font-weight: 500; line-height: 1.3; color: var(--text); overflow: hidden; opacity: 0; margin-top: -4px; transition: opacity .18s ease-out, margin-top .18s ease-out; }
+.tg-ot { position: absolute; left: 0; top: 0; font-size: .95rem; font-weight: 500; line-height: 1.3; color: #eeeeec; overflow: hidden; opacity: 0; margin-top: -4px; transition: opacity .18s ease-out, margin-top .18s ease-out; }
 .tg-ot.on { opacity: 1; margin-top: 0; }
 /* a card's screen-size box: the grid card's URL pill, review badge and post badges (style.css) */
 .tg-op { position: absolute; left: 0; top: 0; }
@@ -51,9 +51,10 @@ html:not(.view-calendar) #tg { display: none; }
 #tg.painting .tg-op { display: none; }
 .tg-og { position: absolute; left: 0; top: 0; box-sizing: border-box; font-size: 11px; line-height: 14px; color: var(--text-dim); white-space: nowrap; opacity: .5; }
 .tg-og span { position: absolute; left: 0; bottom: calc(100% + 1px); max-width: 100%; padding-bottom: 4px; overflow: hidden; text-overflow: ellipsis; }
-.tg-og.wk, .tg-og.mo { border-top: 1px solid color-mix(in srgb, var(--text) 45%, transparent); border-bottom: 1px solid color-mix(in srgb, var(--text) 45%, transparent); }
+/* zoomed out: each week or month's columns sit in one rounded box (same line colour), its label above it */
+.tg-og.wk, .tg-og.mo { border: 1px solid color-mix(in srgb, var(--text) 45%, transparent); border-radius: 12px; }
 .tg-og span.lb { bottom: auto; top: calc(100% + 1px); padding-bottom: 0; padding-top: 4px; }
-.tg-og.wk span, .tg-og.mo span { font-size: 12px; line-height: 16px; color: var(--text); background: var(--bg); padding-right: 6px; border-radius: 0 3px 3px 0; }
+.tg-og.wk span, .tg-og.mo span { left: 12px; font-size: 12px; line-height: 16px; color: var(--text); background: var(--bg); padding: 0 6px 4px; border-radius: 3px; }
 .tg-og.mo span { font-size: 13px; }
 .tg-og.day { border-top: 1px solid color-mix(in srgb, var(--text) 45%, transparent); }
 
@@ -165,3 +166,37 @@ html.view-calendar .panel-tool[data-tool="settings"] fieldset:has(#grid-columns)
 #tg-list ul { list-style: none; margin: 0; padding: 0; }
 #tg-list button { display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; color: var(--text-primary, #eee); background: none; border: 0; border-radius: 8px; padding: 6px 8px; cursor: pointer; }
 #tg-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* Constellation on the calendar's stage (prototype): saves glide between views */
+#tg-world.morph .tg-card { transition: left .7s cubic-bezier(.3,.7,.2,1), top .7s cubic-bezier(.3,.7,.2,1), opacity .35s; }
+#tg-world .tg-card.leaving { pointer-events: none; transition: opacity .35s; }
+#tg.con .tg-em:not(.now) { display: none !important; }
+#tg.con .tg-card { cursor: grab; }
+#tg-world .tg-card.lifted { contain: layout size; box-shadow: 0 16px 40px rgba(0,0,0,.45); z-index: 2; cursor: grabbing; }
+#tg-menu form.tg-save { display: flex; gap: 6px; padding: 4px; }
+#tg-menu form.tg-save input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--tg-line); background: var(--bg); color: var(--text); font: inherit; font-size: 14px; outline: none; }
+#tg-menu form.tg-save input:focus { border-color: var(--accent); }
+#tg-menu form.tg-save button { width: auto; min-height: 34px; padding: 0 12px; background: var(--accent); color: var(--accent-contrast); justify-content: center; }
+#tg-menu form.tg-save :disabled { opacity: .45; cursor: default; }
+#tg-lines { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+#tg-world .tg-card.ghost { opacity: .5; outline: 1px dashed var(--text-dim); outline-offset: 3px; contain: layout size; }
+#tg-world .tg-card.ghost:hover { opacity: .85; }
+.tg-cgs { position: absolute; inset: 0; pointer-events: none; }
+.tg-cg { position: absolute; left: 0; top: 0; display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.tg-cp { pointer-events: auto; height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 12px; border: 1px solid var(--tg-line); background: color-mix(in srgb, var(--bg-secondary) 80%, transparent); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); font: inherit; font-size: 12px; color: var(--text-secondary); }
+.tg-cp.nm { color: var(--accent); cursor: grab; touch-action: none; outline: none; }
+.tg-cp.nm[contenteditable=true], .tg-cp.nm[contenteditable=plaintext-only] { cursor: text; border-color: var(--accent); }
+.tg-cp.tr i { width: 6px; height: 6px; border-radius: 3px; }
+.tg-cp.mb { border-style: dashed; cursor: pointer; }
+.tg-cp.mx { width: 24px; justify-content: center; padding: 0; cursor: pointer; }
+/* Full view: the thumbnail strip between the picture and the bar */
+#tg-strip { position: absolute; z-index: 7; height: 48px; display: none; gap: 8px; align-items: center; justify-content: center; overflow-x: auto; scrollbar-width: none; }
+#tg.fc #tg-strip.on { display: flex; }
+#tg-strip .tg-th { position: relative; flex: none; width: 64px; height: 44px; padding: 0; border: 1px solid var(--tg-line); border-radius: 8px; overflow: hidden; background: var(--bg-secondary); cursor: pointer; opacity: .7; transition: opacity .15s; }
+#tg-strip .tg-th img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#tg-strip .tg-th.on { opacity: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
+#tg-strip .tg-th:hover { opacity: 1; }
+#tg-strip .tg-th i { position: absolute; right: 4px; bottom: 4px; width: 6px; height: 6px; border-radius: 3px; background: var(--accent); }
+#tg-strip .tg-th.add { display: grid; place-items: center; color: var(--text-secondary); font-size: 20px; border-style: dashed; }
+#tg-strip .tg-setcover { flex: none; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--tg-line); background: var(--bg-secondary); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.tg-ot .card-kind-line { color: rgba(238,238,236,.65); }

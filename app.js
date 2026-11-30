@@ -391,6 +391,14 @@
       kindLine: (item) => window.StelloPanel.kindLineFor(item),
       dominantColor,
       // The grid card's pill, review badge and post badges, for the calendar's screen layer.
+      // The full view's thumbnail strip (timegrid.js): set the cover, add a picture.
+      setCover: async (slug, path) => { const u = await postItemUpdate(slug, { primary_image_path: path }); if (u) { PanelManager.refreshItem(slug); document.dispatchEvent(new CustomEvent('stello:results')); } return u; },
+      addImage: async (slug, file) => {
+        const base64 = await fileToBase64(file); if (!base64) return null;
+        const u = await postItemUpdate(slug, { manual_image_upload: { base64, mime: file.type || 'image/jpeg' } });
+        if (u) PanelManager.refreshItem(slug);
+        return u;
+      },
       cardChromeHTML: (item) => { const c = cardChrome(item); return (item.has_image && item.image_path ? postBadgesHTML(item) : '') + c.reviewBadge + c.urlPill; },
       glyphTileHTML: (item) => {
         const g = glyphTileFor(item);
@@ -1473,8 +1481,8 @@
   // then Why save? / Tags / Key snippets / Actions.
   function buildPanelBodyHTML(item) {
     const panel = panelLayoutFor(item);
+    // The pictures and their thumbnails show in the full view (its strip), not again here.
     return `<div class="sub-grid">
-      ${topImagesHTML(item, panel)}
       ${headerCardHTML(panel.header)}
       ${panel.cards.map(c => cardHTML(item, c)).join('')}
       ${enrichmentCardsHTML(item, panel)}
