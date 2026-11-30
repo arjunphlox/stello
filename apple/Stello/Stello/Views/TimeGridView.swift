@@ -69,6 +69,8 @@ struct TimeGridView: View {
     var detailsSlug: String? = nil
     /// Constellation: the canvas on this same stage (the view switch's second side).
     var constellation = false
+    /// iPhone full view: the details sit under the picture in their own rounded box.
+    var inlineDetails = false
 
     static let col = TimeGridLayout.column
     static let inset: CGFloat = 16
@@ -167,8 +169,9 @@ struct TimeGridView: View {
         let t = max(frameTop, topInset + 8)
         // Full view: the thumbnail strip sits between the picture and the bar.
         let strip: CGFloat = full != nil ? Self.stripHeight + 8 : 0
-        return CGRect(x: inset, y: t, width: max(0, s.width - 2 * inset),
-                      height: max(0, s.height - bottomReserve - t - strip))
+        var h = max(0, s.height - bottomReserve - t - strip)
+        if full != nil && inlineDetails { h = max(160, (h * 0.42).rounded()) }   // the details take the rest
+        return CGRect(x: inset, y: t, width: max(0, s.width - 2 * inset), height: h)
     }
     static let stripHeight: CGFloat = 56
 
@@ -412,7 +415,11 @@ struct TimeGridView: View {
 
     // MARK: - Body
 
-    var body: some View {
+    // Constellation's and the full view's hooks wrap the body (conChrome): a function on
+    // this view, so their @State reads stay live (a separate ViewModifier would read defaults).
+    var body: some View { conChrome(baseBody) }
+
+    private var baseBody: some View {
         GeometryReader { geo in
             TimelineView(.animation(minimumInterval: nil, paused: motion == nil)) { tl in
                 stage(cam: currentCam(at: tl.date), size: geo.size)
@@ -427,7 +434,6 @@ struct TimeGridView: View {
         // folding 10k dates on every body pass slowed panning (10k check p95 63 ms).
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).debounce(for: .milliseconds(300), scheduler: RunLoop.main)) { _ in relayout() }
         .onChange(of: matches) { _, _ in matchVersion &+= 1; if constellation { layout = conLayout() }; updateLabel(force: true) }
-        .modifier(ConChrome(view: self))
         .onChange(of: fullStep) { _, st in
             guard let st else { return }
             if st.delta == 0 { closeFull() } else { stepFull(st.delta) }
@@ -482,6 +488,19 @@ struct TimeGridView: View {
                                  radius: filled || full != nil ? radius : 0))
         // the full view's pill sits on the frame line, half outside the clip
         .overlay(alignment: .topLeading) { if full != nil { fullPill(f) } }
+        // iPhone: the details under the strip, in their own rounded box
+        .overlay(alignment: .topLeading) {
+            if full != nil, inlineDetails, let item = fullItem {
+                let top = f.maxY + 8 + Self.stripHeight + 8
+                ScrollView { CardSubcards(item: item).padding(12) }
+                    .frame(width: f.width, height: max(0, s.height - bottomReserve - top - 4))
+                    .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(theme.surfaceRaised))
+                    .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(theme.border, lineWidth: 1))
+                    .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+                    .offset(x: f.minX, y: top)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+            }
+        }
         // the save's pictures, under the picture and outside its clip: a tap shows one; Set as cover and Add beside them
         .overlay(alignment: .topLeading) {
             if full != nil, let item = fullItem {
@@ -1227,7 +1246,7 @@ struct TimeGridView: View {
         if !placed {
             placed = true
             if constellation {
-                filled = false; cam = conFitCamera()
+                interrupt(); filled = false; cam = conFitCamera()
             }
             else if layout.hasStello { fill(animated: false) } else { filled = false; cam = .centred(on: .zero, k: minK(size), size: size) }
             #if DEBUG
@@ -1822,6 +1841,7 @@ extension TimeGridView {
         v
             .onChange(of: constellation) { _, on in switchView(on) }
             .onChange(of: fullImageID) { _, _ in if let i = full { interrupt(); cam = fullCamera(i) } }
+        .onChange(of: inlineDetails) { _, _ in if let i = full { withAnimation(.smooth(duration: 0.3)) { interrupt(); cam = fullCamera(i) } } }
             .onChange(of: CanvasStore.shared.con) { _, _ in if constellation, conDrag == nil, groupDrag == nil { layout = conLayout(); updateLabel(force: true) } }
             .overlay(alignment: .top) {
             if let notice = CanvasStore.shared.notice {
@@ -1913,6 +1933,8 @@ extension TimeGridView {
 
     /// Calendar ↔ Constellation: each save glides to its spot in the other view, the camera with it.
     func switchView(_ on: Bool) {
+        // Not laid out yet (the switch came before the first layout): relayout places it.
+        guard size.width > 0, placed else { return }
         leaveFull()
         filled = false
         hoverCard = nil
@@ -2276,8 +2298,3 @@ extension TimeGridView {
     }
 }
 #endif
-
-private struct ConChrome: ViewModifier {
-    let view: TimeGridView
-    func body(content: Content) -> some View { view.conChrome(content) }
-}
