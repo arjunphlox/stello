@@ -804,15 +804,39 @@
     stage.addEventListener('pointerup', endPtr); stage.addEventListener('pointercancel', endPtr);
     let wheelT;
     stage.addEventListener('wheel', e => {
-      e.preventDefault(); stopGlide(); closeMenu();
+      e.preventDefault(); e.stopPropagation(); stopGlide(); closeMenu();   // the old grid's pinch zoom on .main-content stays out of it
       const [lx, ly] = local(e);
-      if (e.ctrlKey || e.metaKey) zoomAt(lx, ly, cam.s * Math.exp(-e.deltaY * .01));
+      if ((e.ctrlKey || e.metaKey) && gest) return;   // Safari sends the pinch as gesture events too
+      if (e.ctrlKey || e.metaKey) {
+        // lines (Firefox) and pages as pixels; a mouse wheel notch zooms one even step
+        const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? VH : 1);
+        zoomAt(lx, ly, cam.s * Math.exp(-Math.max(-50, Math.min(50, dy)) * .01));
+      }
       else if (zoomed && zoomed.i >= 0 && Math.abs(e.deltaY) >= Math.abs(e.deltaX) && zoomed.yMax > zoomed.yTop) { cam.y += e.deltaY / cam.s; clampCam(); apply(); return; }
       else { unfill(); let dx = e.deltaX, dy = e.deltaY; if (e.shiftKey && !dx) { dx = dy; dy = 0; } cam.x += dx / cam.s; cam.y += dy / cam.s; clampCam(); apply(); }
       live(); clearTimeout(wheelT); wheelT = setTimeout(() => { settle(); snapFill(); }, 180);
     }, { passive: false });
-    // Safari: its own pinch events (trackpad + iOS) would zoom the page
-    ['gesturestart', 'gesturechange'].forEach(n => stage.addEventListener(n, e => e.preventDefault(), { passive: false }));
+    // Safari: a trackpad pinch comes as gesture events, not ctrl-wheel, so zoom from their scale
+    // (and keep the page itself from zooming). On iPad and iPhone the two pointers already pinch.
+    let gest = null;
+    stage.addEventListener('gesturestart', e => {
+      e.preventDefault(); e.stopPropagation();
+      if (ptrs.size >= 2) return;
+      stopGlide(); closeMenu(); if (anim) { cancelAnimationFrame(anim); anim = null; }
+      gest = { s: cam.s };
+    }, { passive: false });
+    stage.addEventListener('gesturechange', e => {
+      e.preventDefault(); e.stopPropagation();
+      if (!gest || ptrs.size >= 2 || !(e.scale > 0)) return;
+      const [lx, ly] = e.clientX != null ? local(e) : [VW / 2, VH / 2];
+      zoomAt(lx, ly, gest.s * e.scale); live();
+    }, { passive: false });
+    stage.addEventListener('gestureend', e => {
+      e.preventDefault(); e.stopPropagation();
+      if (!gest) return; gest = null; settle(); snapFill(60);
+    }, { passive: false });
+    // the old grid's touch pinch on .main-content stays out of the calendar
+    ['touchstart', 'touchmove'].forEach(n => stage.addEventListener(n, e => e.stopPropagation(), { passive: true }));
     stage.addEventListener('contextmenu', e => {
       const c = e.target.closest('.tg-card'); if (!c) return;
       e.preventDefault(); App.openCardMenu(L.cards[+c.dataset.i].it.slug, e.clientX, e.clientY);
