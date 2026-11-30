@@ -743,9 +743,16 @@ struct TimeGridView: View {
             else if botIn { at = CGPoint(x: lx, y: y1 + 5); anchor = .topLeading }
             else { at = nil; anchor = .topLeading }
             guard let at else { continue }
-            var g2 = ctx
-            g2.clip(to: Path(CGRect(x: p.x, y: at.y - 24, width: w - 6, height: 48)))
-            g2.draw(text, at: at, anchor: anchor)
+            if g.kind == .day {
+                var g2 = ctx
+                g2.clip(to: Path(CGRect(x: p.x, y: at.y - 24, width: w - 6, height: 48)))
+                g2.draw(text, at: at, anchor: anchor)
+            } else {
+                // a narrow week or month box: its label wraps onto more lines (away from the box), never cut off
+                let aw = max(1, w - 18), sz = text.measure(in: CGSize(width: aw, height: .infinity))
+                let y = anchor == .bottomLeading ? at.y - sz.height : at.y
+                ctx.draw(text, in: CGRect(x: at.x, y: y, width: aw, height: sz.height + 1))
+            }
         }
     }
 

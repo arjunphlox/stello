@@ -54,6 +54,8 @@ html:not(.view-calendar) #tg { display: none; }
 .tg-og.wk.boxed, .tg-og.mo.boxed { border-color: color-mix(in srgb, var(--text) 45%, transparent); }
 .tg-og span.lb { bottom: auto; top: calc(100% + 1px); padding-bottom: 0; padding-top: 4px; }
 .tg-og.wk span, .tg-og.mo span { left: 12px; font-size: 12px; line-height: 16px; color: var(--text); background: var(--bg); padding: 0 6px 4px; border-radius: 3px; }
+/* a narrow week or month box: its label wraps onto more lines (above the box, or below it for .lb), never cut off */
+.tg-og.wk span, .tg-og.mo span { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; box-sizing: border-box; max-width: calc(100% - 12px); width: max-content; }
 .tg-og.mo span { font-size: 13px; }
 .tg-og.day { border-top: 1px solid color-mix(in srgb, var(--text) 45%, transparent); }
 
