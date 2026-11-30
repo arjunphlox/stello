@@ -147,6 +147,8 @@ async function main() {
   });
   if (shots) await page.waitForTimeout(2500);
   zoom.after = await count(); zoom.heapMB = await heap();
+  // Regression guard: a card too small for two lines of title shows no title on hover (only its pill)
+  zoom.smallTitle = await page.evaluate(() => { const c = [...document.querySelectorAll('#tg-world .tg-card')].map(e => [e, e.getBoundingClientRect()]).find(([, r]) => r.width > 4 && r.width < 140 && r.left > 0 && r.top > 0 && r.right < innerWidth && r.bottom < innerHeight); if (!c) return 'none in view'; c[0].dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); return document.querySelector('#tg-ov .tg-ot').classList.contains('on') ? 'SHOWN (regression)' : 'hidden'; });
   await shot('5-whole-year');
   // open the jump menu
   await page.click('#tg-label'); await page.waitForTimeout(300); await shot('6-menu');
