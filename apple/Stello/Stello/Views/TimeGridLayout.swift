@@ -257,7 +257,6 @@ nonisolated struct TimeGridLayout {
 
         var cards: [Card] = [], groups: [Group] = []
         var minX = CGFloat.infinity, maxX = -CGFloat.infinity, minY = CGFloat.infinity, maxY = -CGFloat.infinity
-        let thisWeek = D.isoWeek(now)
         for row in rows {
             var tops: [CGFloat] = [], bots: [CGFloat] = []
             for cl in row.cols {
@@ -288,9 +287,8 @@ nonisolated struct TimeGridLayout {
                 let range = m0 == m1
                     ? "\(m0) \(D.day(wk.mon))–\(D.day(wk.sun))"
                     : "\(m0) \(D.day(wk.mon)) – \(m1) \(D.day(wk.sun))"
-                let current = thisWeek.year == year && wk.w == thisWeek.week ? " • this week" : ""
                 groups.append(Group(kind: .week, x: wk.x0, width: wk.x1 - wk.x0, top: top, bottom: bot,
-                                    text: "\(range) • Week \(wk.w)\(current)", short: range, start: wk.mon))
+                                    text: "\(range) • Week \(wk.w)", short: range, start: wk.mon))
             }
             var run: (m: Int, x0: CGFloat, x1: CGFloat, top: CGFloat, bot: CGFloat, start: Date)?
             var runHasSaves = false

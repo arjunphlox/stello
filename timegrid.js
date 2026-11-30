@@ -168,12 +168,11 @@
         groups.push({ k: 'day', x: c.x, w: c.w, top: c.top, bot: c.bot, t: `${DAYS[c.day.getDay()]} ${c.day.getDate()}` + (c.list ? ` · ${c.n}` : '') });
         minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x + c.w); minY = Math.min(minY, c.top); maxY = Math.max(maxY, c.bot);
       });
-      const [, tw] = isoWeekYear(now);
       row.weeks.forEach(wk => {
         const cs = row.cols.slice(wk.c0, wk.c1), top = Math.min(...cs.map(c => c.top)), bot = Math.max(...cs.map(c => c.bot));
         const m0 = MON3[wk.mon.getMonth()], m1 = MON3[wk.sun.getMonth()];
         const range = m0 === m1 ? `${m0} ${wk.mon.getDate()}–${wk.sun.getDate()}` : `${m0} ${wk.mon.getDate()} – ${m1} ${wk.sun.getDate()}`;
-        groups.push({ k: 'wk', x: wk.x0, w: wk.x1 - wk.x0, top, bot, t: `${range} • Week ${wk.w}` + (isoWeekYear(now)[0] === YEAR && wk.w === tw ? ' • this week' : '') });
+        groups.push({ k: 'wk', x: wk.x0, w: wk.x1 - wk.x0, top, bot, t: `${range} • Week ${wk.w}` });
       });
       let run = null;
       const close = () => { if (run && run.any) groups.push({ k: 'mo', x: run.x0, w: run.x1 - run.x0, top: run.top, bot: run.bot, t: MONTHS[run.m] }); run = null; };
