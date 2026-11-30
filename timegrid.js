@@ -409,7 +409,7 @@
       const c = L.cards[hovered], [x0, y0] = toScreen(c.x, c.y), w = c.w * cam.s, h = c.h * cam.s;
       const kl = A().kindLine ? A().kindLine(c.it) : '';
       ot.innerHTML = esc(c.it.title || '') + (kl ? `<span class="card-kind-line">${esc(kl)}</span>` : ''); ot.style.width = Math.max(0, w - 24) + 'px'; ot.style.maxHeight = Math.max(0, h - 52) + 'px';
-      ot.style.transform = `translate(${x0 + 12}px,${y0 + 12}px)`; ot.classList.toggle('on', w >= 96);
+      ot.style.transform = `translate(${x0 + 12}px,${y0 + 12}px)`; ot.classList.toggle('on', w >= 140 && h - 52 >= 36);   // too small: only the URL pill
     } else ot.classList.remove('on');
     drawNow();
     drawCon();

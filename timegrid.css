@@ -36,7 +36,7 @@ html:not(.view-calendar) #tg { display: none; }
 .tg-otg { position: absolute; left: 0; top: 0; color: color-mix(in srgb, var(--accent-contrast) 55%, transparent); letter-spacing: -.01em; line-height: 1; white-space: nowrap; transition: opacity .4s; }
 .tg-otg.out { opacity: 0; }
 /* hover title: the grid card's .card-title-badge, at screen size */
-.tg-ot { position: absolute; left: 0; top: 0; font-size: .95rem; font-weight: 500; line-height: 1.3; color: var(--text); overflow: hidden; opacity: 0; margin-top: -4px; transition: opacity .18s ease-out, margin-top .18s ease-out; }
+.tg-ot { position: absolute; left: 0; top: 0; font-size: .95rem; font-weight: 500; line-height: 1.3; color: #eeeeec; overflow: hidden; opacity: 0; margin-top: -4px; transition: opacity .18s ease-out, margin-top .18s ease-out; }
 .tg-ot.on { opacity: 1; margin-top: 0; }
 /* a card's screen-size box: the grid card's URL pill, review badge and post badges (style.css) */
 .tg-op { position: absolute; left: 0; top: 0; }
@@ -198,3 +198,4 @@ html.view-calendar .panel-tool[data-tool="settings"] fieldset:has(#grid-columns)
 #tg-strip .tg-th i { position: absolute; right: 4px; bottom: 4px; width: 6px; height: 6px; border-radius: 3px; background: var(--accent); }
 #tg-strip .tg-th.add { display: grid; place-items: center; color: var(--text-secondary); font-size: 20px; border-style: dashed; }
 #tg-strip .tg-setcover { flex: none; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--tg-line); background: var(--bg-secondary); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.tg-ot .card-kind-line { color: rgba(238,238,236,.65); }

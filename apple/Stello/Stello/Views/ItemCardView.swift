@@ -454,11 +454,14 @@ struct ItemCardView: View {
             GeometryReader { geo in
                 let room = geo.size.height - 52
                 let line = scaledTitleSize * 1.3
-                if room >= line {
+                // Too small for a readable title (narrow, or under two lines of room): only the
+                // URL pill shows, never a title cut off mid-word (Arjun, Nov 30).
+                if room >= line * 2, geo.size.width >= 140 {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(item.title)
                             .font(.karst(size: scaledTitleSize, weight: .medium))
-                            .foregroundStyle(theme.textPrimary)
+                            // light on the darkened cover in both themes (prototype `.ot` #eeeeec)
+                            .foregroundStyle(Color(white: 0.93))
                             .lineLimit(max(1, min(4, Int(room / line))))
                         // Per-kind one-liner (product: "₹2,699 · Stuffcool" / "via @handle";
                         // book: "Thomas H. Cormen +3 · 2009"; course: "Maven · Cohort"; article:
@@ -466,7 +469,7 @@ struct ItemCardView: View {
                         if let kindLine = item.cardKindLine, room >= line * 2 {
                             Text(kindLine)
                                 .font(.karst(size: scaledPillSize + 1, weight: .medium))
-                                .foregroundStyle(theme.textSecondary)
+                                .foregroundStyle(Color(white: 0.93).opacity(0.65))
                                 .lineLimit(1)
                         }
                     }
