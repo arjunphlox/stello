@@ -178,9 +178,9 @@ struct CardSubcards: View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: 12) {
             // The calendar's detail view shows the picture; its thumbnails, Add and Set as
             // cover come first here (they were a strip under the picture).
-            if DetailPicture.shared.slug == item.slug {
+            if DetailViewState.shared.slug == item.slug {
                 SubCard(title: "") {
-                    DetailImageStrip(item: item, stripOnly: true, selection: DetailPicture.shared.selection)
+                    DetailImageStrip(item: item, stripOnly: true, selection: DetailViewState.shared.selection)
                 }
                 .gridCellColumns(columns.count)
             }

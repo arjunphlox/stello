@@ -56,6 +56,14 @@ Budgets: launch to first view under 1 s, no stall over 50 ms while panning on we
 - The pictures (thumbnails, Add, Set as cover) are the first section of Details (web panel, Mac panel, iPhone inline box); the strip under the picture is gone.
 - An empty day's dot is as wide as its 24 slot, so dots sit 16 apart like saves and columns (at least 3 px on screen).
 
+## Detail view polish and no empty days (2026-11-30)
+
+- The Stello card's fill uses the detail view's box (below the toolbar), all four corners round; no backing behind the Mac window buttons.
+- Detail view: after 4 s with no pointer movement, touch, key or scroll, the toolbar (Mac window buttons too) and the bottom bar fade out; any of those brings them back. Touch devices: a tap.
+- Stello title in card units across the card's longer side, so a tall iPhone card keeps the wide card's proportions; the tagline shows once the title is 30.
+- Jump menu: each year is a sub-menu of its months; every count on its label's line.
+- Only days with saves get a column: no empty-day dots, and empty weeks and rows take no room.
+
 ## Still open
 
 - Apple canvas count before and after (Arjun to check the canvas list).

@@ -10,13 +10,40 @@ import UIKit
 
 /// The calendar's detail view and its Details: the picture picked in the Details'
 /// pictures (first in the panel, Arjun Nov 30 2026) shows in the detail view.
-@Observable final class DetailPicture {
-    static let shared = DetailPicture()
+@MainActor @Observable final class DetailViewState {
+    static let shared = DetailViewState()
     /// The save the detail view shows; nil while it's closed.
     var slug: String?
     /// The picture it shows when that isn't the cover.
     var id: PersistentIdentifier?
     var selection: Binding<PersistentIdentifier?> { Binding(get: { self.id }, set: { self.id = $0 }) }
+    /// The detail view's toolbar and bottom bar hide after 4 s with no pointer movement
+    /// or touch (Arjun, Nov 30 2026); moving or touching brings them back.
+    var chromeHidden = false
+    @ObservationIgnored var lastActivity = Date()
+    @ObservationIgnored private var idleLoop: Task<Void, Never>?
+    static let idleDelay: TimeInterval = 4
+
+    /// Pointer moved, a touch, a key or a scroll: show the chrome and restart the wait.
+    func poke() {
+        lastActivity = Date()
+        if chromeHidden { withAnimation(.easeOut(duration: 0.2)) { chromeHidden = false } }
+    }
+    /// Runs while the detail view is open (slug set).
+    func startIdle() {
+        poke()
+        guard idleLoop == nil else { return }
+        idleLoop = Task { @MainActor [weak self] in
+            while let self, self.slug != nil, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                if !self.chromeHidden, self.slug != nil, Date().timeIntervalSince(self.lastActivity) >= Self.idleDelay {
+                    withAnimation(.easeOut(duration: 0.3)) { self.chromeHidden = true }
+                }
+            }
+            self?.idleLoop = nil
+        }
+    }
+    func stopIdle() { idleLoop?.cancel(); idleLoop = nil; chromeHidden = false }
 }
 
 /// Cover image + horizontal thumbnail strip with PhotosPicker add control.
