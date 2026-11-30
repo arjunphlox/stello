@@ -73,6 +73,11 @@ struct TimeGridView: View {
     var inlineDetails = false
 
     static let col = TimeGridLayout.column
+    #if DEBUG
+    static let shotSlow: Double = UserDefaults.standard.integer(forKey: "screenshotCalendarFull") == 2 ? 6 : 1
+    #else
+    static let shotSlow: Double = 1
+    #endif
     static let inset: CGFloat = 16
     static let radius: CGFloat = 14
     /// Mac: the frame sits 24 in on the sides, the top and above the bar (top line through the window buttons'
@@ -133,6 +138,8 @@ struct TimeGridView: View {
     @State private var pendingSlug: String?
     /// The full view: the card (index into layout.cards) that fills the frame.
     @State private var full: Int?
+    /// The zoom into the detail view is still flying: nothing is clipped until it lands.
+    @State private var fullLanding = false
     /// The picture the detail view shows when it isn't the cover (picked in the Details panel's pictures).
     private var fullImageID: PersistentIdentifier? { DetailViewState.shared.id }
     // Constellation (TimeGridConstellation.swift): the calendar's layout kept while the
@@ -281,7 +288,7 @@ struct TimeGridView: View {
         let target = fullCamera(i)
         // the open details panel follows the save
         if !first, let d = detailsSlug, d != items[layout.cards[i].index].slug { onOpen(items[layout.cards[i].index]) }
-        if animated && first { fly(to: target, duration: 0.64) } else { interrupt(); cam = target }
+        if animated && first { fullLanding = true; fly(to: target, duration: 0.64 * Self.shotSlow) { fullLanding = false } } else { fullLanding = false; interrupt(); cam = target }
         labelMain = ""; labelWeek = ""
     }
 
@@ -289,7 +296,7 @@ struct TimeGridView: View {
     private func leaveFull() {
         guard full != nil else { return }
         if let item = fullItem, detailsSlug == item.slug { onOpen(item) }   // closes its details panel
-        full = nil
+        full = nil; fullLanding = false
         DetailViewState.shared.slug = nil; DetailViewState.shared.id = nil
         DetailViewState.shared.stopIdle()
         onFullView(nil)
@@ -499,8 +506,8 @@ struct TimeGridView: View {
             if !filled && full == nil { topPill(f) }
         }
         .frame(width: s.width, height: s.height, alignment: .topLeading)
-        .clipShape(TimeGridClip(rect: full != nil ? fullClip(f) : filled ? f : CGRect(origin: .zero, size: s),
-                                 radius: filled || full != nil ? radius : 0))
+        .clipShape(TimeGridClip(rect: full != nil && !fullLanding ? fullClip(f) : filled ? f : CGRect(origin: .zero, size: s),
+                                 radius: filled || (full != nil && !fullLanding) ? radius : 0))
         // the detail view's toolbar, above its picture and outside its clip
         .overlay(alignment: .topLeading) {
             if full != nil {
@@ -837,7 +844,10 @@ struct TimeGridView: View {
             let u = min(1, t / max(m.duration, 0.001))
             let e = u < 0.5 ? 4 * u * u * u : 1 - pow(-2 * u + 2, 3) / 2
             let k = exp(log(a.k) + (log(b.k) - log(a.k)) * e)
-            return TimeGridCamera(x: a.x + (b.x - a.x) * e, y: a.y + (b.y - a.y) * e, k: k)
+            // Zoom on a straight line (web flyTo): the point that ends at the screen centre
+            // travels there in a straight line while the scale changes smoothly.
+            let p = b.centre(size), s0 = a.toScreen(p), s1 = b.toScreen(p)
+            return TimeGridCamera(x: s0.x + (s1.x - s0.x) * e - p.x * k, y: s0.y + (s1.y - s0.y) * e - p.y * k, k: k)
         case let .glide(a, v):
             let tt = min(t, m.duration)
             let f = (1 - exp(-TimeGridMotion.friction * tt)) / TimeGridMotion.friction
@@ -1147,7 +1157,13 @@ struct TimeGridView: View {
         }
         #if DEBUG
         // `-screenshotCalendarFull 1`: opens the newest save's full view once saves are in.
-        if shotFull, let i = fullOrder.first { shotFull = false; openFull(i, animated: false) }
+        // `-screenshotCalendarFull 2`: zooms in after 3 s, six times slower, to film the zoom.
+        if shotFull, let i = fullOrder.first {
+            shotFull = false
+            if UserDefaults.standard.integer(forKey: "screenshotCalendarFull") == 2 {
+                Task { @MainActor in try? await Task.sleep(for: .seconds(3)); openFull(i) }
+            } else { openFull(i, animated: false) }
+        }
         #endif
         if let slug = pendingSlug, let idx = items.firstIndex(where: { $0.slug == slug }) {
             pendingSlug = nil
