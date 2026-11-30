@@ -283,7 +283,8 @@
     el.setAttribute('aria-label', c.it.title || c.it.domain || 'Save');
     if (c.it.has_image && c.it.image_path) {
       const img = document.createElement('img');
-      img.alt = ''; img.decoding = 'async'; img.draggable = false; img.src = c.it.image_path;
+      img.alt = ''; img.decoding = 'async'; img.draggable = false;
+      img.src = zoomed && zoomed.i === i && shownImg.get(c.it.slug) ? shownImg.get(c.it.slug).path : c.it.image_path;
       img.onload = () => { const k = c.it.slug; if (bitmaps.has(k) || loading.has(k) || !window.createImageBitmap) return; loading.add(k); createImageBitmap(img, { resizeWidth: BM_W, resizeQuality: 'low' }).then(bm => keepBitmap(k, bm)).catch(() => {}).finally(() => loading.delete(k)); };
       img.onerror = () => { img.remove(); el.insertAdjacentHTML('beforeend', glyph(c.it)); };
       el.appendChild(img);
@@ -413,7 +414,8 @@
     drawNow();
     drawCon();
   }
-  function frameBox() { return { l: INSET, t: TOP, r: VW - INSET, b: VH - botGap() }; }
+  const STRIP = 64;   // the full view's thumbnail strip, between the picture and the bar
+  function frameBox() { return { l: INSET, t: TOP, r: VW - INSET, b: VH - botGap() - (zoomed && zoomed.i >= 0 && stripOn ? STRIP : 0) }; }
   function drawGroups() {
     const weeks = VW / ((7 * COL + 7 * GAP) * cam.s);
     const mode = weeks <= 1.15 ? 'day' : weeks <= 4.6 ? 'wk' : 'mo';
@@ -605,7 +607,8 @@
   // ---------- full view: a save fills the inside of the frame ----------
   // Its width fills the frame (an open details panel narrows the frame); a long image
   // scrolls, a short one sits in the middle of the frame.
-  const trueH = c => { const w = c.it.image_width, h = c.it.image_height; return c.it.has_image && w && h ? Math.round(c.w * h / w) : c.h; };
+  const shownImg = new Map();   // slug → the picture the full view shows { path, width, height }
+  const trueH = c => { const p = shownImg.get(c.it.slug); const w = p && p.width || c.it.image_width, h = p && p.height || c.it.image_height; return c.it.has_image && w && h ? Math.round(c.w * h / w) : c.h; };
   function fillTarget(i) {
     const c = L.cards[i], B = frameBox(), cw = B.r - B.l, h = trueH(c), s = cw / c.w;
     const pad = Math.max(0, Math.round((B.b - B.t - h * s) / 2));
@@ -615,13 +618,20 @@
   function setZoomEl(i, on) {
     const r = rendered.get(i); if (!r) return; const c = L.cards[i];
     r.el.classList.toggle('zoomed', on); r.el.style.height = (on ? trueH(c) : c.h) + 'px';
+    const img = r.el.querySelector('img'), p = shownImg.get(c.it.slug);
+    if (img) img.src = on && p ? p.path : c.it.image_path;
   }
   function fillItem(i, instant) {
     const c = L && L.cards[i]; if (!c) return;
+    const wasFullFlag = zoomed && zoomed.i >= 0;
     if (zoomed && zoomed.i >= 0 && zoomed.i !== i) setZoomEl(zoomed.i, false);
     closeMenu(); hovered = null;
-    const t = fillTarget(i), wasFull = !!(zoomed && zoomed.i >= 0);
+    if (!zoomed || zoomed.i !== i) shownImg.delete(c.it.slug);
+    stripOn = pictures(c.it).length > 0;
+    zoomed = { i, slug: c.it.slug };   // so the frame leaves room for the strip
+    const t = fillTarget(i), wasFull = !!wasFullFlag;
     zoomed = { i, slug: c.it.slug, cx: t.x, yTop: t.y, yMax: Math.max(t.y, t.yMax) };
+    renderStrip();
     root.classList.add('filled', 'fc'); html.classList.add('tg-fc'); clipTo(t.B);
     setZoomEl(i, true); itemTop(); writeURL(c.it.slug, !wasFull);
     if (App.openSlug && App.openSlug() && App.openSlug() !== c.it.slug) App.openItem(c.it.slug);   // the details panel follows
@@ -631,7 +641,7 @@
   function refit(ms = 0) {   // the frame changed size (window, details panel): keep the same part of the image at the top
     if (!zoomed || zoomed.i < 0) return;
     const t = fillTarget(zoomed.i), B = clipBox || frameBox(), topWorld = cam.y - (VH / 2 - B.t) / cam.s;
-    zoomed.cx = t.x; zoomed.yTop = t.y; zoomed.yMax = Math.max(t.y, t.yMax); clipTo(t.B);
+    zoomed.cx = t.x; zoomed.yTop = t.y; zoomed.yMax = Math.max(t.y, t.yMax); clipTo(t.B); renderStrip();
     const y = Math.min(zoomed.yMax, Math.max(t.y, topWorld + (VH / 2 - t.B.t) / t.s));
     if (ms) flyTo(t.x, y, t.s, ms); else { cam.x = t.x; cam.y = y; cam.s = t.s; apply(); }
   }
@@ -639,6 +649,7 @@
     if (!zoomed || zoomed.i < 0) return;
     setZoomEl(zoomed.i, false);
     zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); clipTo(null); shown = '';
+    renderStrip();
     if (App.openSlug && App.openSlug()) App.closeItem();
     writeURL(null);
     requestAnimationFrame(gapNow);
@@ -1042,6 +1053,50 @@
     const ki = keep != null ? L.bySlug.get(keep) : null;
     if (ki != null) fillItem(ki, true); else { if (keep) leaveItem(); apply(); }
   }
+  // ---------- Full view: the thumbnail strip ----------
+  // Between the picture and the bar: the save's pictures (the cover marked), a tap
+  // shows one in the full view, "Set as cover" for another one, and Add.
+  let stripOn = false;
+  function pictures(it) {
+    const imgs = (it.images || []).filter(x => x && x.path);
+    return imgs.length ? imgs : it.image_path ? [{ path: it.image_path, is_primary: true, width: it.image_width, height: it.image_height }] : [];
+  }
+  function renderStrip() {
+    let el = root.querySelector('#tg-strip');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'tg-strip'; el.setAttribute('role', 'group'); el.setAttribute('aria-label', 'Pictures');
+      root.appendChild(el);
+      el.addEventListener('click', async e => {
+        const c = zoomed && zoomed.i >= 0 && L.cards[zoomed.i]; if (!c) return;
+        const b = e.target.closest('[data-path]');
+        if (b && b.dataset.cover) { const u = await App.setCover(c.it.slug, b.dataset.path); if (u) { App.toast && App.toast('Cover set'); renderStrip(); } return; }
+        if (b) { const pic = pictures(c.it).find(x => x.path === b.dataset.path); if (pic) showPicture(c, pic); }
+      });
+      el.addEventListener('change', async e => {
+        const f = e.target.files && e.target.files[0]; e.target.value = ''; if (!f) return;
+        const c = zoomed && zoomed.i >= 0 && L.cards[zoomed.i]; if (!c) return;
+        const u = await App.addImage(c.it.slug, f);
+        if (u) { const fresh = App.item(c.it.slug) || u; c.it = fresh; const n = [...(fresh.images || [])].reverse().find(i => i.source === 'manual'); if (n) showPicture(c, n); else renderStrip(); }
+      });
+    }
+    const c = zoomed && zoomed.i >= 0 && L.cards[zoomed.i];
+    if (!c || !stripOn) { el.classList.remove('on'); return; }
+    const pics = pictures(c.it), cur = shownImg.get(c.it.slug) || pics.find(p => p.is_primary) || pics[0], cover = pics.find(p => p.is_primary) || pics[0];
+    el.innerHTML = pics.map(p => `<button type="button" class="tg-th${p.path === cur.path ? ' on' : ''}" data-path="${esc(p.path)}" aria-label="${p === cover ? 'Cover picture' : 'Picture'}"><img src="${esc(p.path)}" alt="">${p === cover ? '<i></i>' : ''}</button>`).join('') +
+      `<label class="tg-th add" aria-label="Add a picture">+<input type="file" accept="image/*" hidden></label>` +
+      (cur && cover && cur.path !== cover.path ? `<button type="button" class="tg-setcover" data-path="${esc(cur.path)}" data-cover="1">Set as cover</button>` : '');
+    const F = frameBox(); el.style.top = (F.b + 8) + 'px'; el.style.left = F.l + 'px'; el.style.width = (F.r - F.l) + 'px';
+    el.classList.add('on');
+  }
+  function showPicture(c, pic) {
+    shownImg.set(c.it.slug, pic);
+    const i = zoomed.i;
+    setZoomEl(i, true);
+    const t = fillTarget(i); zoomed.cx = t.x; zoomed.yTop = t.y; zoomed.yMax = Math.max(t.y, t.yMax); clipTo(t.B);
+    stopGlide(); cam.x = t.x; cam.y = t.y; cam.s = t.s; apply();
+    renderStrip(); drawOverlay();
+  }
+
   // ---------- Constellation ----------
   // The calendar's own stage shows a canvas: the same frame, pill, Stello card and
   // edge dot. Switching views moves each save from its calendar spot to its canvas
