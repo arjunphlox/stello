@@ -50,7 +50,10 @@
   let sugg = null;
   let root, stage, world, ov, ink, ictx, frameSvg, fp, topEl, label, ph, menu, edgeEls, nowEl;
   let active = false, YEAR = null, VW = 0, VH = 0, VX = 0, VY = 0;
-  let L = null;                 // the year's layout
+  let L = null;                 // what the stage shows: the year's calendar, or the Constellation canvas
+  let Lcal = null;              // the year's calendar layout (kept while Constellation shows)
+  let VIEW = 'cal';             // 'cal' | 'con'
+  let CON = null;               // the canvas Constellation shows: { id, name, pos: Map slug → [x, y], groups, edited, off }
   const cam = { x: 0, y: 0, s: 1 };
   let zoomed = null;            // what fills the frame: { i: -1 } = Stello, { i, slug, cx, yTop, yMax } = a save (full view)
   let matchSet = null;          // slugs that pass search + filters, null = everything
@@ -174,14 +177,7 @@
       close();
     });
     // spatial hash over cards + empty days
-    const hash = new Map();
-    const add = (o, i) => {
-      for (let gx = Math.floor(o.x / CELL); gx <= Math.floor((o.x + o.w) / CELL); gx++)
-        for (let gy = Math.floor(o.y / CELL); gy <= Math.floor((o.y + o.h) / CELL); gy++) {
-          const k = gx + ',' + gy; let a = hash.get(k); if (!a) hash.set(k, a = []); a.push(i);
-        }
-    };
-    cards.forEach((c, i) => add(c, i));
+    const hash = spatial(cards);
     const ehash = new Map();
     empties.forEach((e, i) => { const k = Math.floor(e.x / CELL) + ',' + Math.floor(e.y / CELL); let a = ehash.get(k); if (!a) ehash.set(k, a = []); a.push(i); });
     const bySlug = new Map(cards.map((c, i) => [c.it.slug, i]));
@@ -189,6 +185,18 @@
     hdr.style.cssText = sc ? `left:${-HW / 2}px;top:${-HH / 2}px;width:${HW}px;height:${HH}px` : 'display:none';
     hdr.setAttribute('aria-label', `Stello, ${App.items().length} saves`);
     L = { HW, HH, stello: !!sc, cards, empties, groups, hash, ehash, bySlug, bounds: { minX, maxX, minY, maxY }, count: App.items().length };
+    Lcal = L;
+    if (VIEW === 'con') L = conLayout();
+  }
+  function spatial(cards) {
+    const hash = new Map();
+    cards.forEach((o, i) => {
+      for (let gx = Math.floor(o.x / CELL); gx <= Math.floor((o.x + o.w) / CELL); gx++)
+        for (let gy = Math.floor(o.y / CELL); gy <= Math.floor((o.y + o.h) / CELL); gy++) {
+          const k = gx + ',' + gy; let a = hash.get(k); if (!a) hash.set(k, a = []); a.push(i);
+        }
+    });
+    return hash;
   }
   function query(r) {
     const out = new Set();
@@ -428,7 +436,7 @@
     drawEdges(mode);
   }
   function drawEdges(mode) {
-    const F = frameBox(), kind = mode === 'mo' ? 'mo' : 'wk', on = !zoomed;
+    const F = frameBox(), kind = mode === 'mo' ? 'mo' : 'wk', on = !zoomed && VIEW === 'cal';   // Constellation: only Recent
     const list = on ? L.groups.filter(g => g.k === kind) : [];
     const short = g => kind === 'mo' ? g.t : g.t.split(' • ')[0];
     const probe = { l: [F.l - 8, (F.t + F.b) / 2], r: [F.r + 8, (F.t + F.b) / 2], t: [(F.l + F.r) / 2, F.t - 8], b: [(F.l + F.r) / 2, F.b + 8] };
@@ -454,7 +462,7 @@
   function drawNow() {
     const [hy] = homeWeek(), F = frameBox();
     let visible = false, sx = 0, sy = 0;
-    if (YEAR === hy && L.stello) {
+    if ((YEAR === hy || VIEW === 'con') && L.stello) {
       [sx, sy] = toScreen(0, 0); const hw = L.HW * cam.s / 2, hh = L.HH * cam.s / 2;
       visible = sx + hw > 0 && sx - hw < VW && sy + hh > 0 && sy - hh < VH;
     } else { sx = VW / 2; sy = -1e6; }   // another year: Recent sits on the top edge
@@ -534,6 +542,10 @@
   function scheduleLabel() { if (labelRAF || zoomed) return; labelRAF = requestAnimationFrame(() => { labelRAF = null; updateLabel(); }); }
   function updateLabel(force) {
     if (zoomed || !L) return;
+    if (VIEW === 'con') {   // Constellation: the pill names the canvas
+      const n = CON.pos.size, sub = `${n} save${n === 1 ? '' : 's'}` + (CON.edited && !CON.id ? ' · not saved' : '');
+      const key = 'con|' + CON.name + sub; if (key !== shown) swapLabel(CON.name, sub, key); return;
+    }
     const fast = glideId && Math.hypot(vel.x, vel.y) > 1400;
     let n = 0; const vr = viewRect(0);
     for (const i of query(vr)) { if (matchSet && !matchSet.has(L.cards[i].it.slug)) continue; n++; }
@@ -762,6 +774,9 @@
       clearTimeout(pressT);
       if (ptrs.size === 1) {
         drag = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, t: e.target }; samples = [];
+        // Constellation: a save moves with the pointer (a tap still opens it)
+        const cc = VIEW === 'con' && !zoomed && e.target.closest('.tg-card');
+        if (cc) { const i = +cc.dataset.i, c = L.cards[i]; drag.card = { i, x0: c.x, y0: c.y }; }
         if (e.pointerType !== 'mouse') {   // press and hold: the card menu
           const t = e.target, x = e.clientX, y = e.clientY;
           pressT = setTimeout(() => { if (drag && !drag.moved) { const c = t.closest('.tg-card'); if (c) { drag = null; ptrs.clear(); App.openCardMenu(L.cards[+c.dataset.i].it.slug, x, y); } } }, 520);
@@ -780,6 +795,7 @@
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
       if (!drag.moved) { clearTimeout(pressT); if (!(zoomed && zoomed.i >= 0 && Math.abs(e.clientY - drag.sy) > Math.abs(e.clientX - drag.sx) && zoomed.yMax > zoomed.yTop)) unfill(); }
       drag.moved = true; stage.classList.add('dragging');
+      if (drag.card) { cardDragMove(drag, e); return; }
       cam.x -= (e.clientX - drag.lx) / cam.s; cam.y -= (e.clientY - drag.ly) / cam.s; clampCam();
       drag.lx = e.clientX; drag.ly = e.clientY;
       samples.push({ x: e.clientX, y: e.clientY, t: performance.now() }); if (samples.length > 6) samples.shift();
@@ -792,6 +808,7 @@
       if (!drag) return;
       if (drag.pinch) { drag = null; if (ptrs.size === 0) { settle(); snapFill(60); } return; }
       if (!drag.moved) { const t = drag.t; drag = null; tap(e, t); return; }
+      if (drag.card) { const d = drag; drag = null; cardDrop(d); return; }
       const now = performance.now(), s = samples.filter(p => now - p.t < 90);
       drag = null;
       if (s.length > 1) {
@@ -829,7 +846,7 @@
       const g = em._g; if (g) flyTo(g.x + g.w / 2, (g.top + g.bot) / 2, cam.s, 700);
     });
     bindSearch();
-    label.addEventListener('click', e => { e.stopPropagation(); if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.i >= 0) openItemMenu(); else openMenu(); });
+    label.addEventListener('click', e => { e.stopPropagation(); if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.i >= 0) openItemMenu(); else if (VIEW === 'con') openConMenu(); else openMenu(); });
     bindActs();
     root.querySelector('#tg-list').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) fillItem(+b.dataset.i); });
     menu.addEventListener('click', onMenu);
@@ -860,7 +877,7 @@
   // ---------- jump menu ----------
   const RES_KEY = 'stello.calendar.resume';
   function noteResume() {
-    if (zoomed || anim || !L) return;
+    if (zoomed || anim || !L || VIEW === 'con') return;
     if (L.stello && Math.hypot(cam.x, cam.y) < L.HW) return;   // looking at Stello is not a place to resume
     let best = null, bd = Infinity;
     L.groups.forEach(g => { if (g.k !== 'wk') return; const d = Math.max(0, g.x - cam.x, cam.x - g.x - g.w) + Math.max(0, g.top - cam.y, cam.y - g.bot); if (d < bd) { bd = d; best = g; } });
@@ -880,7 +897,9 @@
   function openMenu() { buildMenu(); menu.classList.add('open'); label.setAttribute('aria-expanded', 'true'); const b = menu.querySelector('button'); if (b) b.focus({ preventScroll: true }); }
   function closeMenu() { if (!menu || !menu.classList.contains('open')) return; menu.classList.remove('open'); label.setAttribute('aria-expanded', 'false'); }
   function onMenu(e) {
-    const b = e.target.closest('button'); if (!b) return; closeMenu();
+    const b = e.target.closest('button'); if (!b || b.closest('form')) return;
+    if (b.dataset.con) { closeMenu(); conMenuAct(b); return; }
+    closeMenu();
     if (b.dataset.z != null) { const j = +b.dataset.z; if (!zoomed || j !== zoomed.i) fillItem(j); return; }
     if (b.dataset.recent) { goRecent(); return; }
     if (b.dataset.resume) { const r = JSON.parse(localStorage.getItem(RES_KEY)); if (r.y !== YEAR) setYear(r.y); unfill(); flyTo(r.x, r.cy, r.s, 800); return; }
@@ -893,6 +912,7 @@
   }
   function glow(c) { const i = L.bySlug.get(c.it.slug), r = rendered.get(i); if (r) { r.el.classList.add('glow'); setTimeout(() => r.el.classList.remove('glow'), 900); } }
   function goRecent(fill) {
+    if (VIEW === 'con') { unfill(); if (fill) fillStello(); else flyTo(0, 0, Math.min(cam.s, outS(hdrRect())) || outS(hdrRect()), 700); return; }
     const [hy] = homeWeek();
     if (YEAR !== hy) setYear(hy);
     if (!L.stello) return;
@@ -1015,6 +1035,159 @@
     const ki = keep != null ? L.bySlug.get(keep) : null;
     if (ki != null) fillItem(ki, true); else { if (keep) leaveItem(); apply(); }
   }
+  // ---------- Constellation ----------
+  // The calendar's own stage shows a canvas: the same frame, pill, Stello card and
+  // edge dot. Switching views moves each save from its calendar spot to its canvas
+  // spot. Canvases are stored by canvas.js (D1 /api/projects + local copies) in
+  // its units (cards 274 wide); here they are scaled to the calendar's (200).
+  const store = () => window.StelloCanvas && window.StelloCanvas.store;
+  const K = () => COL / ((store() && store().W) || 274);
+  function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  const hdrBox = () => { const b = Lcal || L; return { x: -b.HW / 2 - 40, y: -b.HH / 2 - 40, w: b.HW + 80, h: b.HH + 80 }; };
+  // Loose: on a stretched spiral around Stello, newest closest, uneven gaps so it doesn't read as a grid (prototype).
+  function loosePlace(list, avoid, seed, r0 = 140) {
+    const rand = rng(seed), placed = avoid.slice(), out = new Map();
+    const asp = Math.max(.6, Math.min(1.6, VW / Math.max(1, VH - botGap())));
+    list.forEach(it => {
+      const w = COL, h = hOf(it), a0 = rand() * 6.28;
+      for (let t = 0; t < 4000; t++) {
+        const a = a0 + t * .41 + rand() * .25, r = r0 + t * 5;
+        const x = Math.round(Math.cos(a) * r * asp - w / 2), y = Math.round(Math.sin(a) * r - h / 2), pad = 28 + rand() * 70;
+        if (!placed.some(p => x - pad < p.x + p.w && x + w + pad > p.x && y - pad < p.y + p.h && y + h + pad > p.y)) { placed.push({ x, y, w, h }); out.set(it.slug, [x, y]); break; }
+      }
+    });
+    return out;
+  }
+  function thisWeek() {
+    const all = App.items(), [ty, tw] = isoWeekYear(today());
+    let list = all.filter(it => { const [y, w] = isoWeekYear(new Date(it.added_at)); return y === ty && w === tw; });
+    if (list.length < 6) { const since = Date.now() - 7 * DAY; list = all.filter(it => Date.parse(it.added_at) >= since); }
+    return list.slice(0, 60).sort((a, b) => Date.parse(b.added_at) - Date.parse(a.added_at));
+  }
+  function freshCon() { return { id: null, name: 'This week', pos: loosePlace(thisWeek(), [hdrBox()], 45), groups: [], edited: false, off: { x: 0, y: 0 } }; }
+  // The open canvas, or "This week" laid out loosely when it has nothing on it yet.
+  function loadCon() {
+    const S = store(); if (!S) return freshCon();
+    const cs = S.cards(); if (!cs.length) return freshCon();
+    const k = K(), pos = new Map(cs.map(c => [c.slug, [c.x * k, c.y * k]]));
+    // Saved canvases keep their own layout; when it covers the centre, it shows below Stello.
+    const hb = hdrBox(); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, covered = false;
+    pos.forEach(([x, y], slug) => { const it = App.item(slug), h = it ? hOf(it) : COL; x0 = Math.min(x0, x); x1 = Math.max(x1, x + COL); y0 = Math.min(y0, y); if (x < hb.x + hb.w && x + COL > hb.x && y < hb.y + hb.h && y + h > hb.y) covered = true; });
+    const off = covered ? { x: Math.round(-(x0 + x1) / 2), y: Math.round(hb.y + hb.h + 80 - y0) } : { x: 0, y: 0 };
+    pos.forEach((p, slug) => pos.set(slug, [p[0] + off.x, p[1] + off.y]));
+    return { id: S.id(), name: S.name(), pos, groups: S.groups(), edited: true, off };
+  }
+  function conLayout() {
+    const base = Lcal, HW = base.HW, HH = base.HH;
+    if (!CON) CON = loadCon();
+    const cards = [];
+    CON.pos.forEach(([x, y], slug) => { const it = App.item(slug); if (it) cards.push({ it, d: new Date(it.added_at), x, y, w: COL, h: hOf(it) }); });
+    let minX = -HW / 2, maxX = HW / 2, minY = -HH / 2, maxY = HH / 2;
+    cards.forEach(c => { minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x + c.w); minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y + c.h); });
+    const hdr = world.querySelector('.tg-hdr');
+    hdr.style.cssText = `left:${-HW / 2}px;top:${-HH / 2}px;width:${HW}px;height:${HH}px`;
+    return { HW, HH, stello: true, cards, empties: [], groups: [], hash: spatial(cards), ehash: new Map(), bySlug: new Map(cards.map((c, i) => [c.it.slug, i])),
+      bounds: { minX: minX - 1200, maxX: maxX + 1200, minY: minY - 1200, maxY: maxY + 1200 }, members: { minX, maxX, minY, maxY }, count: base.count, con: true };
+  }
+  function fitCon(instant, ms = 700) {
+    const b = L.members, s = Math.max(minS(), Math.min(maxS(), VW * .8 / (b.maxX - b.minX), (VH - botGap() - 60) * .85 / (b.maxY - b.minY)));
+    const x = (b.minX + b.maxX) / 2, y = (b.minY + b.maxY) / 2;
+    if (instant) { stopGlide(); cam.x = x; cam.y = y; cam.s = s; apply(); } else flyTo(x, y, s, ms);
+  }
+  // Each save glides from where it was to where it is in the other view.
+  function morphTo(build) {
+    const from = new Map(); rendered.forEach((r, i) => from.set(L.cards[i].it.slug, { x: L.cards[i].x, y: L.cards[i].y, r }));
+    rendered.clear();
+    build();
+    emptyEls.forEach(el => el.remove()); emptyEls.clear();
+    renderGroups(); render();
+    const moving = [];
+    rendered.forEach((r, i) => {
+      const c = L.cards[i], f = from.get(c.it.slug);
+      if (f) { f.r.el.remove(); f.r.pill.remove(); from.delete(c.it.slug); r.el.style.left = f.x + 'px'; r.el.style.top = f.y + 'px'; }
+      else r.el.style.opacity = '0';
+      moving.push([r.el, c]);
+    });
+    if (RM) { moving.forEach(([el, c]) => { el.style.left = c.x + 'px'; el.style.top = c.y + 'px'; el.style.opacity = ''; }); from.forEach(f => { f.r.el.remove(); f.r.pill.remove(); }); return; }
+    from.forEach(f => { f.r.pill.remove(); f.r.el.classList.add('leaving'); });   // not in the other view: they fade where they are
+    void world.offsetWidth;
+    world.classList.add('morph');
+    moving.forEach(([el, c]) => { el.style.left = c.x + 'px'; el.style.top = c.y + 'px'; el.style.opacity = ''; });
+    from.forEach(f => { f.r.el.style.opacity = '0'; });
+    clearTimeout(morphTo.t); morphTo.t = setTimeout(() => { world.classList.remove('morph'); from.forEach(f => f.r.el.remove()); drawOverlay(); }, 760);
+  }
+  function setView(v) {
+    if (v === VIEW || !L) return;
+    if (zoomed && zoomed.i >= 0) leaveItem(); else if (zoomed) unfill();
+    closeMenu(); hovered = null;
+    morphTo(() => {
+      VIEW = v; root.classList.toggle('con', v === 'con');
+      if (v === 'con') { if (!CON || !CON.edited || (store() && CON.id !== store().id())) CON = loadCon(); L = conLayout(); }
+      else { layout(); }
+    });
+    shown = ''; scheduleLabel();
+    if (v === 'con') fitCon(false);
+    else { cam.s = Math.max(minS(), Math.min(maxS(), cam.s)); flyTo(0, 0, Math.min(cam.s, outS(hdrRect())), 700); }
+    requestAnimationFrame(gapNow);
+  }
+  // The stored canvas changed (another device, Add to Canvas, a switch): show it as it is now.
+  let conSig = '';
+  function reloadCon() {
+    const S = store(); if (!S || !CON) return;
+    if (!CON.id && !S.cards().length) return;   // still the unsaved "This week" canvas
+    const sig = S.id() + '|' + S.name() + '|' + S.cards().map(c => c.slug + c.x + ',' + c.y).join(';');
+    if (sig === conSig) return; conSig = sig;
+    const switched = CON.id !== S.id();
+    if (switched) { morphTo(() => { CON = loadCon(); L = conLayout(); }); fitCon(false, 600); }
+    else { CON = loadCon(); clearCards(); L = conLayout(); render(); }
+    shown = ''; scheduleLabel();
+  }
+  function toStore(slug) { const p = CON.pos.get(slug), k = K(); return { slug, x: (p[0] - CON.off.x) / k, y: (p[1] - CON.off.y) / k }; }
+  function cardDragMove(d, e) {
+    const c = L.cards[d.card.i], r = rendered.get(d.card.i);
+    c.x = Math.round(d.card.x0 + (e.clientX - d.sx) / cam.s); c.y = Math.round(d.card.y0 + (e.clientY - d.sy) / cam.s);
+    if (r) { r.el.style.left = c.x + 'px'; r.el.style.top = c.y + 'px'; r.el.classList.add('lifted'); }
+    hovered = null; drawOverlay();
+  }
+  function cardDrop(d) {
+    const c = L.cards[d.card.i], r = rendered.get(d.card.i);
+    if (r) r.el.classList.remove('lifted');
+    CON.pos.set(c.it.slug, [c.x, c.y]); CON.edited = true;
+    L.hash = spatial(L.cards);
+    if (CON.id && store()) { conSig = ''; store().setMany([toStore(c.it.slug)]); }
+    shown = ''; scheduleLabel(); drawOverlay();
+  }
+  function openConMenu() {
+    const S = store(), unsaved = !CON.id, list = S ? S.known() : [];
+    let h = unsaved
+      ? `<form class="tg-save"><input type="text" maxlength="80" placeholder="${CON.edited ? 'Name this canvas' : 'Change something, then name it'}" aria-label="Canvas name"${CON.edited ? '' : ' disabled'}><button type="submit"${CON.edited ? '' : ' disabled'}>Save</button></form>`
+      : `<div class="yr">Saved as you go</div>`;
+    if (list.length) h += `<div class="yr">Your canvases</div>` + list.map(c => `<button type="button" role="menuitem" data-con="open" data-id="${esc(c.id)}">${esc(c.id === CON.id ? CON.name : c.name)}<span>${c.id === CON.id ? 'open' : ''}</span></button>`).join('');
+    h += `<div class="yr">Start</div><button type="button" role="menuitem" data-con="fresh">This week, laid out loosely<span>${thisWeek().length}</span></button>`;
+    if (CON.id && CON.id !== 'library') h += `<button type="button" role="menuitem" data-con="del">Delete “${esc(CON.name)}”<span></span></button>`;
+    menu.innerHTML = h;
+    const f = menu.querySelector('form.tg-save');
+    if (f) f.addEventListener('submit', async ev => {
+      ev.preventDefault(); const name = f.querySelector('input').value.trim(); if (!name || !S) return;
+      closeMenu();
+      const cards = [...CON.pos.keys()].map(toStore);
+      const id = await S.saveAs(name, cards, CON.groups);
+      CON = loadCon(); conSig = ''; CON.id = id; clearCards(); L = conLayout(); render();
+      shown = ''; scheduleLabel(); App.toast && App.toast(`Saved as “${name}”`);
+    });
+    menu.classList.add('open'); label.setAttribute('aria-expanded', 'true');
+    const first = menu.querySelector('input:not([disabled]), button:not([disabled])'); if (first) first.focus({ preventScroll: true });
+    // the list from the server, once it answers
+    if (S) S.list().then(l => { if (!menu.classList.contains('open') || VIEW !== 'con') return; const known = S.known(); if (known.length !== list.length) openConMenu(); }).catch(() => {});
+  }
+  async function conMenuAct(b) {
+    const S = store(), a = b.dataset.con;
+    if (a === 'fresh') { morphTo(() => { CON = freshCon(); L = conLayout(); }); fitCon(false, 600); shown = ''; scheduleLabel(); return; }
+    if (!S) return;
+    if (a === 'open') { if (b.dataset.id === CON.id) return; conSig = ''; await S.open(b.dataset.id); return; }
+    if (a === 'del') { if (!confirm(`Delete “${CON.name}”? The saves stay in your library.`)) return; conSig = ''; await S.remove_(); }
+  }
+
   function setActive(on) {
     if (on === active) return;
     active = on;
@@ -1029,7 +1202,8 @@
       YEAR = homeWeek()[0];
       layout(); renderGroups(); lastSig = itemsSig();
       updateMatch();
-      if (L.stello) fillStello(true); else { cam.s = minS(); apply(); }
+      if (wantView() === 'con') { VIEW = 'con'; root.classList.add('con'); layout(); renderGroups(); fitCon(true); }
+      else if (L.stello) fillStello(true); else { cam.s = minS(); apply(); }
       const restored = App.openSlug && App.openSlug();
       if (!openFromURL(true) && restored) { const i = L.bySlug.get(restored); if (i != null) fillItem(i, true); }
       addEventListener('popstate', () => { if (active) openFromURL(false); });
@@ -1040,11 +1214,14 @@
     }
     requestAnimationFrame(gapNow);
   }
-  function wantActive() { return !html.classList.contains('view-canvas'); }
+  function wantActive() { return true; }
+  const wantView = () => html.classList.contains('view-con') ? 'con' : 'cal';
   function init() {
     App = window.StelloApp; if (!App) return;
     setActive(wantActive());
-    new MutationObserver(() => setActive(wantActive())).observe(html, { attributes: true, attributeFilter: ['class'] });
+    new MutationObserver(() => { setActive(wantActive()); if (active && YEAR != null && wantView() !== VIEW) setView(wantView()); }).observe(html, { attributes: true, attributeFilter: ['class'] });
+    document.addEventListener('stello:canvas', () => { if (active && VIEW === 'con' && !(drag && drag.card)) reloadCon(); });
+    document.addEventListener('stello:canvas-focus', e => { const slug = e.detail && e.detail.slug; if (!slug) return; const go = () => { const i = L.bySlug.get(slug); if (i != null) { const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); } }; if (VIEW !== 'con') { html.classList.add('view-con'); setTimeout(go, 760); } else go(); });
     document.addEventListener('stello:results', () => { if (active) requestAnimationFrame(gapNow); clearTimeout(relayT); relayT = setTimeout(() => relayout(true), 120); });
     document.addEventListener('stello:themechange', () => { if (active && painting) render(); });
     let rz;
