@@ -67,8 +67,12 @@ struct TimeGridView: View {
     var fullStep: TimeGridStep? = nil
     /// The save the details panel shows, if it's open: it follows the full view's steps.
     var detailsSlug: String? = nil
-    /// Constellation: the canvas on this same stage (the view switch's second side).
+    /// Free arrangement (the old Constellation): the canvas on this same stage.
     var constellation = false
+    /// Kind arrangement: a box per kind, side by side, newest first (Dec 1 2026).
+    var kindArrange = false
+    /// A saved view is shown: only these saves (nil = all of them).
+    var showSlugs: Set<String>? = nil
     /// iPhone full view: the details sit under the picture in their own rounded box.
     var inlineDetails = false
 
@@ -217,7 +221,9 @@ struct TimeGridView: View {
     private func minK(_ s: CGSize) -> CGFloat {
         let b = layout.bounds.width
         guard b > 0 else { return 0.05 }
-        return max(5 / Self.col, min((s.width < 600 ? 56 : 80) / Self.col, s.width * 0.94 / b))
+        // one row per year (Dec 1 2026): zooming all the way out fits the whole row, down to 1.5pt columns
+        let fit = s.width * 0.94 / b
+        return max(min(5, max(1.5, fit * Self.col)) / Self.col, min((s.width < 600 ? 56 : 80) / Self.col, fit))
     }
 
     private func maxK(_ s: CGSize) -> CGFloat { s.width / Self.col * 1.05 }
@@ -789,19 +795,44 @@ struct TimeGridView: View {
 
     private func topPill(_ f: CGRect) -> some View {
         Menu {
-            if layout.isConstellation { conMenu() } else {
+            // One canvas (Dec 1 2026): what it shows, how it's arranged, then where to go.
+            Section("Show") {
+                menuCheck("All", on: store.show == CanvasStore.allID) { Task { await store.setShow(CanvasStore.allID) } }
+                ForEach(store.canvases) { c in
+                    menuCheck(c.name, on: store.show == c.id) { Task { await store.setShow(c.id) } }
+                }
+                Button("New view…") { saveName = ""; savePrompt = true }
+            }
+            Section("Arrange") {
+                ForEach(CanvasArrange.allCases) { a in
+                    menuCheck(a == .free && store.show == CanvasStore.allID ? "Free · pick a view" : a.label, on: store.arrange == a) {
+                        withAnimation(.smooth(duration: 0.25)) { store.arrange = a }
+                    }
+                    .disabled(a == .free && store.show == CanvasStore.allID)
+                }
+            }
+            if layout.isConstellation { conMenu() }
+            else if layout.isKind {
+                Section("Jump to") {
+                    ForEach(Array(layout.bands.enumerated()), id: \.offset) { _, b in
+                        Button("\(b.name) · \(b.count)") { jumpBand(b) }
+                    }
+                }
+            } else {
             // One line per item, its count beside the label; each year is a sub-menu of
             // its months (Arjun, Nov 30 2026), so the menu stays short.
-            if let r = TimeGridResume.load() {
+            Section("Jump to") {
+            if showSlugs == nil, let r = TimeGridResume.load() {
                 Button("Resume · \(r.title)") { goResume(r) }
             }
-            Button("Recent · \(libraryCount) saves") { goRecent(fill: false) }
+            Button("Recent · \(showSlugs?.count ?? libraryCount) saves") { goRecent(fill: false) }
             ForEach(menuYears) { y in
                 Menu("\(y.year == TimeGridDates.year(.now) ? "This year" : String(y.year)) · \(y.months.reduce(0) { $0 + $1.count })") {
                     ForEach(y.months) { m in
                         Button("\(TimeGridDates.months[m.month]) · \(m.count)") { jump(to: m) }
                     }
                 }
+            }
             }
             }
         } label: {
@@ -816,8 +847,20 @@ struct TimeGridView: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
-        .help("Go to a time")
+        .help("Show, arrange, go to")
         .offset(x: pillX, y: toolbarTop)
+    }
+
+    private func menuCheck(_ title: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { if on { Label(title, systemImage: "checkmark") } else { Text(title) } }
+    }
+
+
+    private func jumpBand(_ b: TimeGridLayout.Band) {
+        filled = false
+        let f = frameRect(size)
+        let k = max(minK(size), min(cam.k, f.width * 0.9 / (6 * (Self.col + TimeGridLayout.gap))))
+        fly(to: .centred(on: CGPoint(x: b.x0 + (f.width / 2 - Self.inset) / k - 40, y: cam.centre(size).y), k: k, size: size), duration: 0.8)
     }
 
     private struct MenuYear: Identifiable {
@@ -942,6 +985,7 @@ struct TimeGridView: View {
     }
 
     private func goRecent(fill wantsFill: Bool) {
+        if kindArrange && !constellation { filled = false; fly(to: kindFitCamera(), duration: 0.7); return }
         if year != homeYear { setYear(homeYear) }
         guard layout.hasStello else { return }
         filled = false
@@ -1098,7 +1142,7 @@ struct TimeGridView: View {
 
     private func relayout() {
         guard size.width > 0, size.height > 0 else { return }
-        let key = "\(year):\(items.count):\(items.first?.id.uuidString ?? ""):\(datesKey):\(Int(size.width))x\(Int(size.height)):\(Int(topInset)):\(Int(bottomReserve))"
+        let key = "\(year):\(items.count):\(items.first?.id.uuidString ?? ""):\(datesKey):\(Int(size.width))x\(Int(size.height)):\(Int(topInset)):\(Int(bottomReserve)):\(kindArrange):\(showKey)"
         guard key != layoutKey else { return }
         let sizeChanged = layoutSize != size
         let keepFull = full.flatMap { $0 < layout.cards.count ? layout.cards[$0].index : nil }
@@ -1107,10 +1151,16 @@ struct TimeGridView: View {
         layoutKey = key
         var entries: [TimeGridLayout.Entry] = []
         var tints: [Int: Color] = [:]
-        for (i, item) in items.enumerated() where TimeGridDates.isoWeek(item.addedAt).year == year {
+        var kinds: [(entry: TimeGridLayout.Entry, kind: String)] = []
+        for (i, item) in items.enumerated() {
+            if let only = showSlugs, !only.contains(item.slug) { continue }
+            let inYear = TimeGridDates.isoWeek(item.addedAt).year == year
+            guard inYear || kindArrange else { continue }
             let aspect = item.coverAspect
             let h = aspect > 0 ? (Self.col / CGFloat(aspect)).rounded() : 140   // a card with no cover aspect (the old grid's fallback)
-            entries.append(.init(index: i, date: item.addedAt, height: h))
+            let e = TimeGridLayout.Entry(index: i, date: item.addedAt, height: h)
+            if inYear { entries.append(e) }
+            if kindArrange { kinds.append((e, item.kind)) }
             if let tag = item.tags.filter({ $0.category == "color" }).max(by: { $0.weight < $1.weight }),
                let color = ItemCardView.namedColor(tag.name) { tints[i] = color }
         }
@@ -1131,11 +1181,13 @@ struct TimeGridView: View {
         for (i, item) in items.enumerated() { bySlug[item.slug] = i }
         slugIndex = bySlug
         if constellation { conNoteNewSave(); layout = conLayout() }
+        else if kindArrange { layout = TimeGridLayout(kinds: kinds, header: calLayout.header) }
         if !placed {
             placed = true
             if constellation {
                 interrupt(); filled = false; cam = conFitCamera()
             }
+            else if kindArrange { filled = false; cam = kindFitCamera() }
             else if layout.hasStello { fill(animated: false) } else { filled = false; cam = .centred(on: .zero, k: minK(size), size: size) }
             #if DEBUG
             // Screenshot runs: `-screenshotCalendarZoom 0.6` starts zoomed out around Stello.
@@ -1172,6 +1224,39 @@ struct TimeGridView: View {
         } else {
             updateLabel(force: true)
         }
+    }
+
+    /// Which saved view is shown, for the layout key.
+    private var showKey: Int { showSlugs.map { $0.count &* 31 &+ $0.reduce(0) { $0 ^ $1.hashValue } } ?? -1 }
+
+    /// Kind: the row's left end (the biggest kind, its newest saves), as tall as fits.
+    private func kindFitCamera() -> TimeGridCamera {
+        let b = layout.members, f = frameRect(size)
+        let k = max(minK(size), min(maxK(size), f.width * 0.9 / max(1, min(b.width, 24 * (Self.col + TimeGridLayout.gap))),
+                                    f.height * 0.8 / max(1, b.height)))
+        let x = b.minX + (f.width / 2 - Self.inset) / k - 40
+        return .centred(on: CGPoint(x: x, y: b.midY), k: k, size: size)
+    }
+
+    /// Time ↔ Kind, or a different view shown: each save glides to its new spot.
+    func rearrange() {
+        guard size.width > 0, placed, !constellation else { return }
+        leaveFull()
+        filled = false
+        hoverCard = nil
+        if kindArrange { libraryWindow?.loadAll() }
+        // relayout() builds the new layout; put the old one back so the change animates
+        let saved = layout
+        layoutKey = ""
+        relayout()
+        let next = layout
+        layout = saved
+        withAnimation(reduceMotion ? nil : .smooth(duration: 0.7)) { layout = next }
+        if kindArrange { fly(to: kindFitCamera(), duration: 0.7) }
+        else if layout.hasStello { fly(to: clamped(.centred(on: .zero, k: max(minK(size), min(cam.k, outK(layout.headerRect, size))), size: size)), duration: 0.7) }
+        else { fly(to: .centred(on: CGPoint(x: layout.bounds.midX, y: layout.bounds.midY), k: minK(size), size: size), duration: 0.7) }
+        labelMain = ""
+        updateLabel(force: true)
     }
 
     private func setYear(_ y: Int) {
@@ -1259,7 +1344,7 @@ struct TimeGridView: View {
         lastLabelAt = .now
         if layout.isConstellation, let con = CanvasStore.shared.con {   // the pill names the canvas
             let n = con.pos.count
-            let sub = "\(n) save\(n == 1 ? "" : "s")" + (con.edited && con.id == nil ? " · not saved" : "")
+            let sub = n == 0 ? "Nothing saved here" : "\(n) save\(n == 1 ? "" : "s")"
             if con.name != labelMain || sub != labelWeek {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { labelMain = con.name; labelWeek = sub }
             }
@@ -1279,7 +1364,9 @@ struct TimeGridView: View {
             let t = Date.now.timeIntervalSince(m.start)
             fast = hypot(v.dx, v.dy) * exp(-TimeGridMotion.friction * t) > 1400
         }
-        let words = layout.phrase(screen: size, world: mid, toScreen: { c.toScreen($0) }, coarse: fast, now: .now)
+        let words: (main: String, week: String)? = layout.isKind
+            ? layout.band(at: mid.midX).map { ($0.name, "") }
+            : layout.phrase(screen: size, world: mid, toScreen: { c.toScreen($0) }, coarse: fast, now: .now)
         let narrowed = matches != nil
         var main: String, week: String
         if n > 0 {
@@ -1289,7 +1376,8 @@ struct TimeGridView: View {
             main = narrowed ? "No matches here" : "Nothing saved here"
             week = ""
         }
-        if year != homeYear, !week.isEmpty, week.range(of: #"\d{4}"#, options: .regularExpression) == nil { week += " \(year)" }
+        if !layout.isKind, year != homeYear, !week.isEmpty, week.range(of: #"\d{4}"#, options: .regularExpression) == nil { week += " \(year)" }
+        if showSlugs != nil { main = "\(CanvasStore.shared.showName) · \(main)" }
         if main != labelMain || week != labelWeek {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
                 labelMain = main
@@ -1734,6 +1822,8 @@ extension TimeGridView {
     fileprivate func conChrome<V: View>(_ v: V) -> some View {
         v
             .onChange(of: constellation) { _, on in switchView(on) }
+            .onChange(of: kindArrange) { _, _ in if !constellation { rearrange() } }
+            .onChange(of: showKey) { _, _ in if !constellation { rearrange() } }
             #if os(macOS)
             // the window buttons are part of the toolbar: they hide with it
             .onChange(of: DetailViewState.shared.chromeHidden) { _, hidden in
@@ -1761,9 +1851,9 @@ extension TimeGridView {
         }
             .onChange(of: CanvasStore.shared.currentID) { _, _ in if constellation { conReload(animated: true) } }
             .onChange(of: CanvasStore.shared.doc.cards.count) { _, _ in if constellation, conDrag == nil { conReload(animated: false) } }
-            .alert("Name this canvas", isPresented: $savePrompt) {
-            TextField("Canvas name", text: $saveName)
-            Button("Save") { let n = saveName; Task { await CanvasStore.shared.conSaveAs(n); updateLabel(force: true) } }
+            .alert("Name the new view", isPresented: $savePrompt) {
+            TextField("View name", text: $saveName)
+            Button("Create") { let n = saveName; Task { await CanvasStore.shared.newView(n); updateLabel(force: true) } }
             Button("Cancel", role: .cancel) {}
         }
             .alert("Rename group", isPresented: Binding(get: { renameGroup != nil }, set: { if !$0 { renameGroup = nil } })) {
@@ -1785,21 +1875,39 @@ extension TimeGridView {
         return Self.cardHeight(items[i])
     }
 
-    /// This week (or the last 7 days when the week has just begun), newest first, loosely round Stello.
-    private func conFresh() -> ConstellationCanvas {
+    /// This week's saves (or the last 7 days when the week has just begun) not yet in
+    /// the view, newest first, placed loosely around what's there (web conMenuAct 'fresh').
+    private func conAddThisWeek() {
+        guard var con = store.con else { return }
         let (ty, tw) = TimeGridDates.isoWeek(.now)
         var list = items.filter { let w = TimeGridDates.isoWeek($0.addedAt); return w.year == ty && w.week == tw }
         if list.count < 6 { let since = Date.now.addingTimeInterval(-7 * 86_400); list = items.filter { $0.addedAt >= since } }
-        list = Array(list.sorted { $0.addedAt > $1.addedAt }.prefix(60))
-        let hb = calLayout.headerRect.insetBy(dx: -40, dy: -40)
+        list = Array(list.filter { con.pos[$0.slug] == nil }.sorted { $0.addedAt > $1.addedAt }.prefix(60))
+        guard !list.isEmpty else { store.notice = "This week's saves are all here"; return }
+        var avoid = [calLayout.headerRect.insetBy(dx: -40, dy: -40)]
+        for (slug, p) in con.pos { avoid.append(CGRect(origin: p, size: CGSize(width: Self.col, height: heightOf(slug) ?? 200))) }
+        let box = avoid.reduce(CGRect.null) { $0.union($1) }
         let f = frameRect(size)
-        let pos = TimeGridCon.loosePlace(list.map { ($0.slug, Self.cardHeight($0)) }, avoid: [hb], seed: 45, aspect: f.width / max(1, f.height))
-        return ConstellationCanvas(id: nil, name: "This week", pos: pos, groups: [], edited: false)
+        let pos = TimeGridCon.loosePlace(list.map { ($0.slug, Self.cardHeight($0)) }, avoid: avoid, seed: 45,
+                                         r0: con.pos.isEmpty ? 140 : max(abs(box.minY), abs(box.maxY)) + 120, aspect: f.width / max(1, f.height))
+        for (k, v) in pos { con.pos[k] = v }
+        con.edited = true
+        store.con = con
+        store.conPersist(Array(pos.keys))
+        let next = conLayout()
+        withAnimation(.smooth(duration: 0.6)) { layout = next }
+        fly(to: conFitCamera(), duration: 0.6)
+        updateLabel(force: true)
+    }
+
+    /// A view with nothing in it yet: empty, so saves can be added from All or by search.
+    private func conEmpty() -> ConstellationCanvas {
+        ConstellationCanvas(id: store.currentID, name: store.showName, pos: [:], groups: [], edited: true)
     }
 
     private func conEnsure() {
         if store.con == nil || (store.con?.id != nil && store.con?.id != store.currentID) {
-            store.con = store.conFromDoc(header: calLayout.headerRect, height: heightOf) ?? conFresh()
+            store.con = store.conFromDoc(header: calLayout.headerRect, height: heightOf) ?? conEmpty()
         }
     }
 
@@ -1836,30 +1944,25 @@ extension TimeGridView {
         return .centred(on: CGPoint(x: b.midX, y: b.midY), k: k, size: size)
     }
 
-    /// Calendar ↔ Constellation: each save glides to its spot in the other view, the camera with it.
+    /// Into or out of Free: each save glides to its spot in the other arrangement, the camera with it.
     func switchView(_ on: Bool) {
         // Not laid out yet (the switch came before the first layout): relayout places it.
         guard size.width > 0, placed else { return }
         leaveFull()
         filled = false
         hoverCard = nil
-        let next = on ? conLayout() : calLayout
+        guard on else { rearrange(); return }   // back to Time or Kind
+        let next = conLayout()
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.7)) { layout = next }
-        if on {
-            newestSeen = items.first?.id
-            fly(to: conFitCamera(), duration: 0.7)
-        } else {
-            let k = min(cam.k, outK(calLayout.headerRect, size))
-            fly(to: clamped(.centred(on: .zero, k: max(minK(size), k), size: size)), duration: 0.7)
-        }
+        newestSeen = items.first?.id
+        fly(to: conFitCamera(), duration: 0.7)
         labelMain = ""
         updateLabel(force: true)
     }
 
     /// The open canvas changed (switched, or changed elsewhere): show it as it is now.
     func conReload(animated: Bool) {
-        if let c = store.con, c.id == nil, store.doc.cards.isEmpty { return }   // still the unsaved "This week"
-        store.con = store.conFromDoc(header: calLayout.headerRect, height: heightOf) ?? conFresh()
+        store.con = store.conFromDoc(header: calLayout.headerRect, height: heightOf) ?? conEmpty()
         let next = conLayout()
         if animated { withAnimation(.smooth(duration: 0.6)) { layout = next }; fly(to: conFitCamera(), duration: 0.6) } else { layout = next }
         updateLabel(force: true)
@@ -1878,35 +1981,16 @@ extension TimeGridView {
         store.conPersist([first.slug])
     }
 
+    /// The pill's "This view" part in Free (Dec 1 2026: views are picked under Show).
     @ViewBuilder func conMenu() -> some View {
-        let con = store.con
-        if con?.id == nil {
-            Button(con?.edited == true ? "Save…" : "Change something, then save") { saveName = ""; savePrompt = true }
-                .disabled(con?.edited != true)
-        } else {
-            Text("Saved as you go")
-        }
-        Section("Your canvases") {
-            ForEach(store.canvases) { c in
-                Button { Task { await store.switchTo(c.id) } } label: {
-                    if c.id == con?.id { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
+        Section("This view") {
+            Button("Add this week's saves") { conAddThisWeek() }
+            if let id = store.con?.id, id != CanvasStore.libraryID {
+                Button("Delete “\(store.con?.name ?? "")”", role: .destructive) {
+                    Task { await store.deleteCurrent(); await store.setShow(CanvasStore.allID) }
                 }
             }
         }
-        Section("Start") {
-            Button { conStartFresh() } label: { Text("This week, laid out loosely") }
-        }
-        if let id = con?.id, id != CanvasStore.libraryID {
-            Button("Delete “\(con?.name ?? "")”", role: .destructive) { Task { await store.deleteCurrent(); conReload(animated: true) } }
-        }
-    }
-
-    private func conStartFresh() {
-        store.con = conFresh()
-        let next = conLayout()
-        withAnimation(.smooth(duration: 0.6)) { layout = next }
-        fly(to: conFitCamera(), duration: 0.6)
-        updateLabel(force: true)
     }
 
     // MARK: Drag a save: lines to what it shares, a dotted box when it would group

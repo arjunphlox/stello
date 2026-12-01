@@ -20,13 +20,38 @@ final class CanvasStore {
     /// What Constellation shows on the calendar's stage (TimeGridConstellation.swift).
     var con: ConstellationCanvas?
 
-    /// Grid, Split or Canvas (web `stello.view`). Phones treat Split as Canvas.
+    /// Free (`canvas`) or laid out by the app (`grid`: Time or Kind). Kept in step with
+    /// `arrange`; "Show on Canvas" and Add to canvas set it to `.canvas`.
     var viewMode: CanvasViewMode {
         didSet {
+            if viewMode == .canvas, arrange != .free { arrange = .free }
+            if viewMode == .grid, arrange == .free { arrange = .time }
             // Screenshot runs share the real app's settings; they must not change them.
             guard !currentID.hasPrefix("local-screenshot") else { return }
             UserDefaults.standard.set(viewMode.rawValue, forKey: Self.viewKey)
         }
+    }
+    /// One canvas, many views (Dec 1 2026, web `stello.canvas.show`): "all", or the id of
+    /// a saved view (one of the canvases), which shows only its saves.
+    var show: String = "all" {
+        didSet { if !isShot, show != oldValue { UserDefaults.standard.set(show, forKey: Self.showKey) } }
+    }
+    /// Time, Kind or Free (web `stello.canvas.arrange`). Free needs a saved view.
+    var arrange: CanvasArrange = .time {
+        didSet {
+            guard arrange != oldValue else { return }
+            if arrange == .free, show == Self.allID { show = currentID }
+            let m: CanvasViewMode = arrange == .free ? .canvas : .grid
+            if viewMode != m { viewMode = m }
+            if !isShot { UserDefaults.standard.set(arrange.rawValue, forKey: Self.arrangeKey) }
+        }
+    }
+    static let allID = "all"
+    /// The saves the canvas shows, or nil for all of them.
+    var shownSlugs: Set<String>? { show == Self.allID ? nil : slugs }
+    /// The shown view's name ("All" for everything).
+    var showName: String {
+        show == Self.allID ? "All" : (doc.name.isEmpty ? (canvases.first { $0.id == show }?.name ?? "Untitled view") : doc.name)
     }
     /// The canvas camera. Only the canvas and its zoom pill read it.
     var camera = CanvasCamera()
@@ -69,6 +94,8 @@ final class CanvasStore {
     /// Not "stello.view": an early test run left a stale value under that name in
     /// the real app's settings, so the shipped key starts clean.
     private static let viewKey = "stello.viewMode"
+    private static let showKey = "stello.canvas.show"
+    private static let arrangeKey = "stello.canvas.arrange"
     static let libraryID = "library"
 
     private init() {
@@ -83,8 +110,37 @@ final class CanvasStore {
         viewMode = startOnGrid ? .grid
             : UserDefaults.standard.string(forKey: Self.viewKey).flatMap(CanvasViewMode.init(rawValue:))
                 .map { $0 == .split ? .canvas : $0 } ?? .grid
+        // Show / Arrange: older installs had only the switch (Constellation → Free).
+        let savedArrange = isShot ? nil : UserDefaults.standard.string(forKey: Self.arrangeKey).flatMap(CanvasArrange.init(rawValue:))
+        arrange = startOnGrid ? .time : savedArrange ?? (viewMode == .canvas ? .free : .time)
+        show = isShot ? Self.allID : UserDefaults.standard.string(forKey: Self.showKey) ?? (arrange == .free ? currentID : Self.allID)
+        if arrange == .free, show == Self.allID { show = currentID }
+        if show != Self.allID, show != currentID { currentID = show }
+        if arrange == .free, viewMode != .canvas { viewMode = .canvas }
         if currentID == "local-screenshot" { try? FileManager.default.removeItem(at: localURL) }
         loadLocal()
+    }
+
+    /// Show everything, or one saved view (opens that canvas; Free stays on it).
+    func setShow(_ id: String) async {
+        if id == Self.allID {
+            if arrange == .free { arrange = .time }
+            show = id
+            return
+        }
+        await switchTo(id)
+        show = id
+    }
+
+    /// A new, empty saved view named `name`, shown in Free so saves can be dropped in.
+    func newView(_ name: String) async {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !n.isEmpty else { return }
+        await newCanvas(copy: false)
+        rename(n)
+        show = currentID
+        arrange = .free
+        await refreshList()
     }
 
     var canUndo: Bool { !undoStack.isEmpty }
@@ -602,6 +658,7 @@ final class CanvasStore {
         guard id != currentID else { return }
         await flush()
         currentID = id
+        if show != Self.allID || arrange == .free { show = id }
         if !isShot { UserDefaults.standard.set(id, forKey: Self.currentKey) }
         undoStack = []
         dirty = false

@@ -65,7 +65,7 @@ struct UserPreferencesContent: View {
                 }
             }
 
-            FolderSourcesSection()
+            // Folders moved to the Folders button in the bottom bar (Dec 1 2026).
 
             // The old web library import is gone (parity pass, Nov 22 2026): the
             // library is already in, and running it again could add duplicates.
@@ -146,10 +146,10 @@ private struct WebLibraryImportSection: View {
 
 // MARK: - Folders
 
-/// The folders Stello reads and writes (folder engine plan 4b; web twin: Settings › Folders
+/// The folders Stello reads and writes (folder engine plan 4b; web twin: the Folders popover
 /// in app.js). Add, Replace, Remove, and the one that takes new saves. The library still
 /// comes from SwiftData; saves and edits are written to the folders beside it.
-private struct FolderSourcesSection: View {
+struct FolderSourcesSection: View {
     @Environment(\.appTheme) private var theme
     @State private var sources = FolderSources.shared
     @State private var picking = false

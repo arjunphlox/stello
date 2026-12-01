@@ -32,8 +32,8 @@ struct GridBottomControlBar: View {
     }
 
     var body: some View {
-        // Narrow grid column (Split, small windows): the view switch folds into one
-        // button so the search field keeps room for its prompt.
+        // Narrow bars: the Folders button folds to its symbol so the search field
+        // keeps room for its prompt.
         ViewThatFits(in: .horizontal) {
             row(collapsedSwitch: false)
             row(collapsedSwitch: true)
@@ -65,7 +65,7 @@ struct GridBottomControlBar: View {
                 .environment(UserProfileStore.shared)
                 .preferredColorScheme(theme.colorScheme)
             }
-            CanvasModeSwitch(compactPhone: compactPhone, collapsed: collapsedSwitch)
+            FolderButton(compactPhone: compactPhone, collapsed: collapsedSwitch)
             FloatingSearchField(text: $searchText, compactPhone: compactPhone, onFocus: onSearchFocus)
             if !calendar {
                 StelloGlassIconButton(

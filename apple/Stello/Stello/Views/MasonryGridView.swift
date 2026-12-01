@@ -265,6 +265,8 @@ struct MasonryGridView: View {
                 fullStep: fullStep,
                 detailsSlug: panelContent == .itemDetail ? selectedItem?.slug : nil,
                 constellation: CanvasStore.shared.viewMode == .canvas,
+                kindArrange: CanvasStore.shared.arrange == .kind,
+                showSlugs: CanvasStore.shared.arrange == .free ? nil : CanvasStore.shared.shownSlugs,
                 inlineDetails: isCompactPhone && inlineDetails
             )
             .frame(width: viewport.size.width, height: viewport.size.height)
