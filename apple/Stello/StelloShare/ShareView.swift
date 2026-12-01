@@ -90,6 +90,8 @@ struct ShareView: View {
         }
         .simultaneousGesture(TapGesture().onEnded { touched = true })
         .onChange(of: focused) { _, isFocused in if isFocused { touched = true } }
+        .onChange(of: edits.note) { touched = true }
+        .onChange(of: edits.tagsText) { touched = true }
         .task(id: phaseKey) {
             // With canvases to pick from, it waits for a tap or Done (as before).
             guard phaseKey == "saved", canvases.isEmpty else { return }
