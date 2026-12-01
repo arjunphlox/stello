@@ -212,13 +212,12 @@ struct VisionTagMappingTests {
     @Test("mapVisionTags assigns categories from VisionTags buckets")
     func mapVisionTags() {
         let tags = VisionTags(
-            color: [WeightedTag(tag: "Teal", weight: 0.9)],
             style: [WeightedTag(tag: "minimalist", weight: 0.7)],
             mood: [WeightedTag(tag: "Calm", weight: 0.6)]
         )
         let specs = FoundationModelsEnricher.mapVisionTags(tags.normalized())
-        #expect(specs.count == 3)
-        #expect(specs.contains { $0.name == "teal" && $0.category == "color" && $0.weight == 0.9 })
+        #expect(specs.count == 2)
+        #expect(!specs.contains { $0.category == "color" })
         #expect(specs.contains { $0.name == "minimalist" && $0.category == "style" })
         #expect(specs.contains { $0.name == "calm" && $0.category == "mood" })
     }

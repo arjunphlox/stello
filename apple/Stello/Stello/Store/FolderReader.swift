@@ -23,6 +23,8 @@ nonisolated enum FolderReader {
     /// Details Stello keeps up itself; read from a file only when the item is new.
     static let machine: [(String, String)] = [
         ("analyzed", "analyzed_at"), ("opened", "last_opened_at"), ("open_count", "open_count"), ("enrichment", "enrichment_status"),
+        // Apple apps only: what was read from the cover (`ImageInsights`).
+        ("palette", "palette"), ("image_text", "image_text"),
     ]
 
     // MARK: - Comparing (folder-read.js `stable` / `same`)
