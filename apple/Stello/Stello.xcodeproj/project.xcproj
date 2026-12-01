@@ -21,6 +21,21 @@
         { "path": "StelloApp.swift", "target-membership": [ "Stello/compile-sources" ] },
         {
           "kind": "group",
+          "path": "Widgets",
+          "children": [
+            { "path": "WidgetCacheWriter.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "WidgetLinks.swift", "target-membership": [ "Stello/compile-sources" ] },
+            {
+              "path": "WidgetSnapshot.swift",
+              "target-membership": [
+                "Stello/compile-sources",
+                "StelloWidgets/compile-sources",
+              ],
+            },
+          ],
+        },
+        {
+          "kind": "group",
           "path": "Canvas",
           "children": [
             { "path": "CanvasAPI.swift", "target-membership": [ "Stello/compile-sources" ] },
@@ -172,9 +187,9 @@
                 { "path": "karst-bolditalic.otf", "target-membership": [ "Stello/resources" ] },
                 { "path": "karst-light.otf", "target-membership": [ "Stello/resources" ] },
                 { "path": "karst-lightitalic.otf", "target-membership": [ "Stello/resources" ] },
-                { "path": "karst-medium.otf", "target-membership": [ "Stello/resources" ] },
+                { "path": "karst-medium.otf", "target-membership": [ "Stello/resources", "StelloWidgets/resources" ] },
                 { "path": "karst-mediumitalic.otf", "target-membership": [ "Stello/resources" ] },
-                { "path": "karst-regular.otf", "target-membership": [ "Stello/resources" ] },
+                { "path": "karst-regular.otf", "target-membership": [ "Stello/resources", "StelloWidgets/resources" ] },
                 { "path": "karst-regularitalic.otf", "target-membership": [ "Stello/resources" ] },
                 { "path": "karst-semibold.otf", "target-membership": [ "Stello/resources" ] },
                 { "path": "karst-semibolditalic.otf", "target-membership": [ "Stello/resources" ] },
@@ -308,6 +323,18 @@
       ],
     }, {
       "kind": "group",
+      "path": "StelloWidgets",
+      "children": [
+        { "path": "StelloWidgetBundle.swift", "target-membership": [ "StelloWidgets/compile-sources" ] },
+        { "path": "OnThisDayWidget.swift", "target-membership": [ "StelloWidgets/compile-sources" ] },
+        { "path": "PinnedCanvasWidget.swift", "target-membership": [ "StelloWidgets/compile-sources" ] },
+        { "path": "WidgetStyle.swift", "target-membership": [ "StelloWidgets/compile-sources" ] },
+        { "path": "Info.plist" },
+        { "path": "StelloWidgets.entitlements" },
+        { "path": "StelloWidgets-iOS.entitlements" },
+      ],
+    }, {
+      "kind": "group",
       "path": "StelloTests",
       "children": [
         { "path": "ArticleKindTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
@@ -341,6 +368,7 @@
         { "path": "ToolKindTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "GridSelectionTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "WhySavedIntentTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
+        { "path": "WidgetSnapshotTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "WorkerSorterTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
       ],
     }, {
@@ -350,6 +378,7 @@
         { "path": "<PRODUCTS>/Stello.app", "id": "6A03DCB58661EF2272162E31", "index": false },
         { "path": "<PRODUCTS>/StelloShare.appex", "id": "73F3E5B16B30645B3B36E3DE", "index": false, "target-membership": [ { "build-phase": "Stello/copy/Embed Foundation Extensions", "platforms": [ "ios" ], "header-preservation": "remove-on-copy" } ] },
         { "path": "<PRODUCTS>/StelloSafari.appex", "id": "5AF1A2B3C4D5E6F708192A3B", "index": false, "target-membership": [ { "build-phase": "Stello/copy/Embed Foundation Extensions", "platforms": [ "ios", "macos" ], "header-preservation": "remove-on-copy" } ] },
+        { "path": "<PRODUCTS>/StelloWidgets.appex", "id": "5575B835C830B6DE6063CA56", "index": false, "target-membership": [ { "build-phase": "Stello/copy/Embed Foundation Extensions", "platforms": [ "ios", "macos" ], "header-preservation": "remove-on-copy" } ] },
         { "path": "<PRODUCTS>/StelloTests.xctest", "id": "29BD97A5FB5A9BFF62E2F76A", "index": false },
       ],
     },
@@ -364,6 +393,7 @@
       "dependencies": [
         { "target": "StelloShare", "platforms": [ "ios" ] },
         { "target": "StelloSafari", "platforms": [ "ios", "macos" ] },
+        { "target": "StelloWidgets", "platforms": [ "ios", "macos" ] },
       ],
       "build-phases": [
         "compile-sources",
@@ -482,6 +512,46 @@
         ],
         "MARKETING_VERSION": "1.0",
         "PRODUCT_BUNDLE_IDENTIFIER": "com.arjunphlox.Stello.StelloSafari",
+        "REGISTER_APP_GROUPS": "YES",
+        "SDKROOT": "auto",
+        "SKIP_INSTALL": "YES",
+        "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator macosx",
+        "SUPPORTS_MACCATALYST": "NO",
+        "SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD": "NO",
+        "TARGETED_DEVICE_FAMILY": "1,2",
+        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_EMIT_LOC_STRINGS": "YES",
+        "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
+      },
+    }, {
+      "name": "StelloWidgets",
+      "id": "0D0B65A16384F6A0EA9B04D7",
+      "product": "Products/StelloWidgets.appex",
+      "product-type": "app-extension",
+      "legacy-team-id": "69E4GPJ74B",
+      "build-phases": [
+        "compile-sources",
+        "resources",
+      ],
+      "build-settings": {
+        "CODE_SIGN_ENTITLEMENTS": "StelloWidgets/StelloWidgets.entitlements",
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]": "StelloWidgets/StelloWidgets-iOS.entitlements",
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": "StelloWidgets/StelloWidgets-iOS.entitlements",
+        "CURRENT_PROJECT_VERSION": "1",
+        "ENABLE_APP_SANDBOX[sdk=macosx*]": "YES",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "StelloWidgets/Info.plist",
+        "INFOPLIST_KEY_CFBundleDisplayName": "Stello",
+        "INFOPLIST_KEY_NSHumanReadableCopyright": "",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/Frameworks",
+          "@executable_path/../../Frameworks",
+          "@executable_path/../Frameworks",
+          "@executable_path/../../../../Frameworks",
+        ],
+        "MARKETING_VERSION": "1.0",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.arjunphlox.Stello.Widgets",
         "REGISTER_APP_GROUPS": "YES",
         "SDKROOT": "auto",
         "SKIP_INSTALL": "YES",

@@ -113,8 +113,12 @@ private struct RootView: View {
             .environment(UserProfileStore.shared)
             .preferredColorScheme(ThemeAppearancePreference.preferredColorScheme(rawMode: rawMode, theme: theme))
             .onOpenURL { url in
+                // stello:// links come from the widgets; anything else is a file to import.
+                if WidgetLinks.shared.handle(url) { return }
                 DropImportService.importFileURL(url, context: context, coordinator: enrichmentCoordinator)
             }
+            // Keep the Home Screen / desktop widgets' cache in step with the library.
+            .task { WidgetCacheWriter.shared.start(container: container) }
             // Apply saves/edits made in the web app (iCloud inbox).
             .task {
                 WebInboxProcessor.shared.start(context: container.mainContext, coordinator: enrichmentCoordinator)
@@ -138,6 +142,7 @@ private struct RootView: View {
                     Task { await WebInboxProcessor.shared.processPending() }
                     Task { await SyncBridge.shared.sync() }
                 }
+                if phase == .background { WidgetCacheWriter.shared.flush() }
                 #if os(iOS)
                 if phase == .background { SyncBridge.scheduleBackgroundRefresh() }
                 #endif
