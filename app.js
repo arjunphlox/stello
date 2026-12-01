@@ -800,7 +800,10 @@
    */
   function inFolders(item) {
     const F = window.StelloFolders;
-    return !!(F && F.supported && item && F.holds(item.id));
+    // Safari and phones can't open folders yet: they show the whole library for now
+    // (Arjun, Dec 1 2026), until the Safari route lands.
+    if (!F || !F.supported) return !!item;
+    return !!(item && F.holds(item.id));
   }
 
   /** Sends changes read from folder files on, like an Apple sync push (100 at a time). */
