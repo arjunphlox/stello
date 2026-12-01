@@ -72,12 +72,12 @@
     const r = w && h ? h / w : it.has_image ? 630 / 1200 : 1;
     return Math.round(COL * Math.max(.55, Math.min(1.5, r)));
   }
-  // Spacing (Arjun, Nov 30 2026, same as the Mac): one gutter (24 / 16 / 12) from the
+  // Spacing (Arjun, Dec 1 2026, same on every app and size): one 20 gutter from the
   // sides, above the bottom bar and above the top toolbar. measure() refreshes these.
-  let INSET = 24, TOP = 24;
+  let INSET = 20, TOP = 20;
   const R = 12, BAR_H = 44;   // corner radius of a filled save; the toolbar's pill height
   function frameGaps() {
-    const g = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gutter')) || 24;
+    const g = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gutter')) || 20;
     INSET = g; TOP = g;
   }
   function botGap() {
