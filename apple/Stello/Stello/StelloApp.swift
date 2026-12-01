@@ -1,6 +1,5 @@
 import SwiftUI
 import SwiftData
-import Combine
 
 #if os(macOS)
 import AppKit
@@ -137,8 +136,11 @@ private struct RootView: View {
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 FolderSources.shared.refreshAll()
             }
-            .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in
-                if NSApp.isActive { FolderSources.shared.refreshAll() }
+            .task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(60))
+                    if NSApp.isActive { FolderSources.shared.refreshAll() }
+                }
             }
             #endif
             .onChange(of: scenePhase) { _, phase in

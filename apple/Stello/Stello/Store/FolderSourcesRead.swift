@@ -22,7 +22,7 @@ extension FolderSources {
 
     func readChanged(_ id: UUID) {
         guard modelContainer != nil, let root = roots[id], let list = unread[id], !list.isEmpty else { return }
-        if reading.contains(id) { readAgain.insert(id); return }
+        if reading.contains(id) { folderLog.notice("files still being opened; will read again after"); readAgain.insert(id); return }
         // Only files that can change something are opened: edits to take, or items this
         // device doesn't have yet. On a folder's first read that skips almost every file.
         let have = haveIDs()
@@ -38,6 +38,7 @@ extension FolderSources {
             unread[id] = left
             Self.saveUnread(id, left)
         }
+        folderLog.notice("files to open: \(paths.count), skipped: \(skip.count)")
         guard !paths.isEmpty else { return }
         reading.insert(id)
         Task.detached(priority: .utility) {
@@ -68,17 +69,25 @@ extension FolderSources {
         for read in reads {
             let takeEdits = list[read.path] == true
             guard let entry = files[read.path], FolderWriter.isLibraryID(entry.id),
-                  let itemID = UUID(uuidString: entry.id),
-                  let main = copies(for: itemID).first, main.folderID == id,
-                  relativePath(main, root: root) == read.path else { continue }
+                  let itemID = UUID(uuidString: entry.id) else {
+                folderLog.notice("not an item: \(read.path, privacy: .public)"); continue
+            }
+            guard let main = copies(for: itemID).first, main.folderID == id,
+                  relativePath(main, root: root) == read.path else {
+                let m = copies(for: itemID).first
+                folderLog.notice("not the main copy: \(read.path, privacy: .public); main is \(m.map { self.relativePath($0, root: root) ?? $0.fileURL.path } ?? "none", privacy: .public)")
+                continue
+            }
             let key = itemID.uuidString.lowercased()
             var one = FetchDescriptor<Item>(predicate: #Predicate { $0.id == itemID })
             one.fetchLimit = 1
             let item = try? db.fetch(one).first
             if let item {
                 let last = log[key]
-                if let last, last.folderID == id, last.path == read.path, last.modified == read.modified, last.size == read.size { continue }
-                guard takeEdits else { continue }
+                if let last, last.folderID == id, last.path == read.path, last.modified == read.modified, last.size == read.size {
+                    folderLog.notice("Stello's own write: \(read.path, privacy: .public)"); continue
+                }
+                guard takeEdits else { folderLog.notice("first read, edits not taken: \(read.path, privacy: .public)"); continue }
                 let (wire, _) = Self.wire(item)
                 if let fields = FolderReader.fileEdits(wire, text: read.text, path: read.path, entities: entities, paths: paths) {
                     var values = (FolderReader.plain(.object(fields)) as? [String: Any]) ?? [:]
@@ -88,6 +97,8 @@ extension FolderSources {
                     if fields["images"] != nil { _ = SyncWire.applyImages(row, to: item) }
                     edited += 1
                     folderLog.notice("read edit \(read.path, privacy: .public): \(fields.keys.joined(separator: ","), privacy: .public)")
+                } else {
+                    folderLog.notice("no change found: \(read.path, privacy: .public)")
                 }
                 // What the file holds is what Stello has now: don't write it back.
                 log[key] = Written(folderID: id, path: read.path, modified: read.modified, size: read.size, extra: nil)
