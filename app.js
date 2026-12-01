@@ -797,7 +797,7 @@
   /**
    * Stello shows only what's in the added folders (grid part 1, Nov 28 2026): an item shows
    * when a folder holds its file. Stello's own copy (D1) stays as a safety net for now;
-   * Settings › Folders lists anything in it that no folder holds.
+   * The Folders popover lists anything in it that no folder holds.
    */
   function inFolders(item) {
     const F = window.StelloFolders;
