@@ -72,10 +72,10 @@ enum ExtensionFolderWrites {
 
         // A second write of the same item (note or tags added) keeps its file.
         var existing: (path: String, copy: FolderWriter.Copy)?
-        if let earlier = log.last(where: { $0.itemID == itemID && $0.folderID == target.folderID }),
-           let current = FolderFiles.read(root.appendingPathComponent(earlier.path)),
-           let copy = FolderWriter.readCopy(current.text) {
-            existing = (earlier.path, copy)
+        if let earlier = log.last(where: { $0.itemID == itemID && $0.folderID == target.folderID }) {
+            // Keep its path even when the file can't be read back yet (iCloud still has it).
+            let copy = FolderFiles.read(root.appendingPathComponent(earlier.path)).flatMap { FolderWriter.readCopy($0.text) }
+            existing = (earlier.path, copy ?? FolderWriter.Copy(header: FolderWriter.Obj(), body: "", modified: 0))
         }
         let (wire, localExts) = FolderItemWire.wire(item)
         var paths = Set<String>()
@@ -89,22 +89,50 @@ enum ExtensionFolderWrites {
         }
         do {
             for e in out.entities where !FileManager.default.fileExists(atPath: root.appendingPathComponent(e.path).path) {
-                try FolderFiles.write(Data(e.text.utf8), to: root.appendingPathComponent(e.path))
+                _ = try put(Data(e.text.utf8), at: root.appendingPathComponent(e.path))
             }
             let images = FolderItemWire.orderedImages(item)
             for m in out.media where m.index < images.count {
                 let dest = root.appendingPathComponent(m.file)
                 guard !FileManager.default.fileExists(atPath: dest.path), let data = images[m.index].data else { continue }
-                try? FolderFiles.write(data, to: dest)
+                _ = try? put(data, at: dest)
             }
-            let stat = try FolderFiles.write(Data(out.text.utf8), to: root.appendingPathComponent(out.path))
-            log.removeAll { $0.itemID == itemID }
-            log.append(Written(itemID: itemID, folderID: target.folderID, path: out.path, modified: stat.modified, size: stat.size))
-            saveLog(log)
+            let stat = try put(Data(out.text.utf8), at: root.appendingPathComponent(out.path))
+            note(&log, itemID, target.folderID, out.path, stat)
             return .written(out.path)
         } catch {
+            folderLog.error("share sheet write failed \(out.path, privacy: .public): \(String(describing: error), privacy: .public)")
+            // A refused write can still leave the file behind: keep its path, so the next
+            // write (or the app) updates it instead of making a second copy.
+            let url = root.appendingPathComponent(out.path)
+            if let stat = FolderFiles.stat(url), FileManager.default.fileExists(atPath: url.path) {
+                note(&log, itemID, target.folderID, out.path, stat)
+            }
             return .failed(error.localizedDescription)
         }
+    }
+
+    private static func note(_ log: inout [Written], _ itemID: String, _ folderID: UUID, _ path: String, _ stat: FolderFiles.Stat) {
+        log.removeAll { $0.itemID == itemID }
+        log.append(Written(itemID: itemID, folderID: folderID, path: path, modified: stat.modified, size: stat.size))
+        saveLog(log)
+    }
+
+    /// Every write from the extension goes through a file coordinator, so iCloud Drive is
+    /// told about the new file and uploads it (a plain write from an extension can sit on
+    /// the phone unseen).
+    private static func put(_ data: Data, at url: URL) throws -> FolderFiles.Stat {
+        let dir = url.deletingLastPathComponent()
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            var coordError: NSError?
+            var mkError: Error?
+            NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: dir, options: [], error: &coordError) { target in
+                do { try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true) } catch { mkError = error }
+            }
+            if let e = coordError ?? mkError { throw e }
+        }
+        try FolderFiles.coordinatedWrite(data, to: url)
+        return FolderFiles.stat(url) ?? FolderFiles.Stat(modified: Date().timeIntervalSince1970, size: data.count)
     }
 
     // MARK: - Log (App Group)
