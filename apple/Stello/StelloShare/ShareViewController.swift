@@ -1,11 +1,15 @@
 import UIKit
 import SwiftUI
 import SwiftData
+import UniformTypeIdentifiers
 
 @objc(ShareViewController)
 final class ShareViewController: UIViewController {
 
     private var hostingController: UIHostingController<ShareView>!
+    private var context: ModelContext?
+    private var saved: [Item] = []
+    private var savedURLs: [String] = []
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -15,26 +19,22 @@ final class ShareViewController: UIViewController {
 
     // MARK: - Embed helper
 
-    private func embed(phase: SharePhase, canvases: [SafariSaveInbox.CanvasEntry] = [], savedURL: String? = nil) {
-        let onDone: () -> Void = { [weak self] in self?.extensionContext?.completeRequest(returningItems: nil) }
+    private func embed(phase: SharePhase, canvases: [SafariSaveInbox.CanvasEntry] = []) {
+        let onDone: (ShareEdits) -> Void = { [weak self] edits in self?.finish(with: edits) }
         let onCanvas: (SafariSaveInbox.CanvasEntry) -> Void = { [weak self] canvas in
-            guard let savedURL else { return }
-            // The app places it the next time it opens (or at once on the Mac).
+            guard let self, !self.savedURLs.isEmpty else { return }
+            // The app places them the next time it opens (or at once on the Mac).
             SafariSaveInbox.enqueue(.init(id: UUID().uuidString.lowercased(), at: Date(), canvas: canvas.id,
                                           newName: nil, groupName: nil,
-                                          entries: [.init(kind: "link", url: savedURL)], from: "share"))
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(0.8))
-                self?.extensionContext?.completeRequest(returningItems: nil)
-            }
+                                          entries: self.savedURLs.map { .init(kind: "link", url: $0) }, from: "share"))
         }
         let onCancel: () -> Void = { [weak self] in
             self?.extensionContext?.cancelRequest(
                 withError: NSError(domain: "StelloShare", code: 0)
             )
         }
+        let view = ShareView(phase: phase, onCancel: onCancel, canvases: canvases, onCanvas: onCanvas, onDone: onDone)
         if hostingController == nil {
-            let view = ShareView(phase: phase, onCancel: onCancel, canvases: canvases, onCanvas: onCanvas, onDone: onDone)
             hostingController = UIHostingController(rootView: view)
             addChild(hostingController)
             self.view.addSubview(hostingController.view)
@@ -47,50 +47,109 @@ final class ShareViewController: UIViewController {
             ])
             hostingController.didMove(toParent: self)
         } else {
-            hostingController.rootView = ShareView(phase: phase, onCancel: onCancel, canvases: canvases, onCanvas: onCanvas, onDone: onDone)
+            hostingController.rootView = view
         }
     }
 
     // MARK: - Process shared items
 
     private func processSharedItems() async {
-        guard let extensionCtx = extensionContext,
-              let item = extensionCtx.inputItems.first as? NSExtensionItem else {
+        guard let extensionCtx = extensionContext else {
             embed(phase: .error("No content to save."))
             return
         }
+        let attachments = extensionCtx.inputItems.compactMap { $0 as? NSExtensionItem }.flatMap { $0.attachments ?? [] }
         do {
             let container = try StelloStore.makeExtensionContainer()
             let context = ModelContext(container)
-            guard let input = await loadInput(from: item) else {
+            self.context = context
+            let inputs = await loadInputs(from: attachments)
+            guard !inputs.isEmpty else {
                 embed(phase: .error("Could not read shared content."))
                 return
             }
-            var savedTitle: String? = nil
-            var savedURL: String? = nil
-            switch input {
-            case .url(let url):
-                let item = try await CaptureService.captureURL(url, context: context)
-                savedTitle = CaptureService.domain(from: url) ?? url.host ?? url.absoluteString
-                savedURL = item.sourceURL ?? url.absoluteString
-            case .text(let text):
-                try CaptureService.captureText(text, context: context)
-                savedTitle = String(text.prefix(60))
-            case .image(let data):
-                try CaptureService.captureImage(data, context: context)
+            var titles: [String] = []
+            for input in inputs {
+                switch input {
+                case .url(let url):
+                    let item = try await CaptureService.captureURL(url, context: context)
+                    saved.append(item)
+                    savedURLs.append(item.sourceURL ?? url.absoluteString)
+                    titles.append(CaptureService.domain(from: url) ?? url.host ?? url.absoluteString)
+                case .text(let text):
+                    // Text holding links saves each link; other text saves as a note.
+                    for part in CaptureService.classify(text: text) {
+                        switch part {
+                        case .url(let url):
+                            let item = try await CaptureService.captureURL(url, context: context)
+                            saved.append(item)
+                            savedURLs.append(item.sourceURL ?? url.absoluteString)
+                            titles.append(CaptureService.domain(from: url) ?? url.absoluteString)
+                        case .text(let t):
+                            saved.append(try CaptureService.captureText(t, context: context))
+                            titles.append(String(t.prefix(60)))
+                        case .image(let data):
+                            saved.append(try CaptureService.captureImage(data, context: context))
+                        }
+                    }
+                case .image(let data):
+                    saved.append(try CaptureService.captureImage(data, context: context))
+                }
             }
-            let canvases = savedURL == nil ? [] : SafariSaveInbox.canvases()
-            embed(phase: .saved(title: savedTitle), canvases: canvases, savedURL: savedURL)
-            // With canvases to pick from, wait for a tap or Done.
-            guard canvases.isEmpty else { return }
-            try await Task.sleep(for: .seconds(1.2))
-            extensionCtx.completeRequest(returningItems: nil)
+            // One link shared twice (as a link and in text) is one item.
+            var seen = Set<UUID>()
+            saved = saved.filter { seen.insert($0.id).inserted }
+            guard !saved.isEmpty else {
+                embed(phase: .error("Nothing here Stello can save yet."))
+                return
+            }
+            let folder = writeFiles()
+            let summary = saved.count == 1
+                ? (titles.first ?? "1 picture")
+                : "\(saved.count) items"
+            embed(phase: .saved(title: summary, folder: folder),
+                  canvases: savedURLs.isEmpty ? [] : SafariSaveInbox.canvases())
         } catch {
             embed(phase: .error(error.localizedDescription))
         }
     }
 
-    // MARK: - Load input
+    /// Writes each saved item's file into the new-saves folder. Returns the folder's name when
+    /// every file was written, nil when the app will write them on its next open.
+    private func writeFiles() -> String? {
+        var allWritten = true
+        for item in saved {
+            if case .written = ExtensionFolderWrites.write(item) { continue }
+            allWritten = false
+        }
+        return allWritten ? ExtensionFolderWrites.target?.name : nil
+    }
+
+    /// Done: a note and tags typed here go onto every saved item, then the files are rewritten.
+    private func finish(with edits: ShareEdits) {
+        if let context, !edits.isEmpty {
+            let note = edits.note.trimmingCharacters(in: .whitespacesAndNewlines)
+            for item in saved {
+                if !note.isEmpty, !(item.snippets ?? []).contains(where: { $0.text == note }) {
+                    let snippet = Snippet(text: note, source: "manual")
+                    context.insert(snippet)
+                    snippet.item = item
+                    item.snippetsChangedAt = .now
+                }
+                for raw in edits.tags {
+                    let name = String(raw.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80))
+                    guard !name.isEmpty, !item.tags.contains(where: { $0.name.lowercased() == name.lowercased() }) else { continue }
+                    item.tags.append(ItemTag(name: name, category: "subject", weight: 0.9, source: "manual"))
+                }
+                item.updatedAt = .now
+            }
+            try? context.save()
+            _ = writeFiles()
+        }
+        extensionContext?.completeRequest(returningItems: nil)
+    }
+
+    // MARK: - Load inputs
 
     private enum SharedInput {
         case url(URL)
@@ -98,28 +157,41 @@ final class ShareViewController: UIViewController {
         case image(Data)
     }
 
-    private func loadInput(from item: NSExtensionItem) async -> SharedInput? {
-        guard let attachments = item.attachments else { return nil }
+    /// Every attachment becomes one input: web links, pictures (also picture files), then text.
+    private func loadInputs(from attachments: [NSItemProvider]) async -> [SharedInput] {
+        var out: [SharedInput] = []
+        for provider in attachments.prefix(20) {
+            if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier),
+               let data = await loadImageData(provider) {
+                out.append(.image(data))
+            } else if provider.canLoadObject(ofClass: NSURL.self),
+                      let url = try? await loadObject(provider, ofClass: NSURL.self) as URL,
+                      url.scheme == "http" || url.scheme == "https" {
+                out.append(.url(url))
+            } else if provider.canLoadObject(ofClass: NSString.self),
+                      let text = try? await loadObject(provider, ofClass: NSString.self) as String {
+                out.append(.text(text))
+            }
+        }
+        // Apps that share a link often add its title as text: keep only the link then.
+        if out.contains(where: { if case .url = $0 { true } else { false } }) {
+            out.removeAll { input in
+                guard case .text(let s) = input else { return false }
+                return !CaptureService.classify(text: s).contains { if case .url = $0 { true } else { false } }
+            }
+        }
+        return out
+    }
 
-        // Prefer URL
-        for provider in attachments where provider.canLoadObject(ofClass: NSURL.self) {
-            if let url = try? await loadObject(provider, ofClass: NSURL.self) {
-                return .url(url as URL)
+    /// Picture bytes as shared (keeps HEIC/JPEG as is); a UIImage only as a last resort.
+    private func loadImageData(_ provider: NSItemProvider) async -> Data? {
+        let data: Data? = await withCheckedContinuation { continuation in
+            _ = provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                continuation.resume(returning: data)
             }
         }
-        // Then image
-        for provider in attachments where provider.canLoadObject(ofClass: UIImage.self) {
-            if let image = try? await loadObject(provider, ofClass: UIImage.self),
-               let data = image.pngData() {
-                return .image(data)
-            }
-        }
-        // Then plain text
-        for provider in attachments where provider.canLoadObject(ofClass: NSString.self) {
-            if let text = try? await loadObject(provider, ofClass: NSString.self) {
-                return .text(text as String)
-            }
-        }
+        if let data, UIImage(data: data) != nil { return data }
+        if let image = try? await loadObject(provider, ofClass: UIImage.self) { return image.jpegData(compressionQuality: 0.9) }
         return nil
     }
 

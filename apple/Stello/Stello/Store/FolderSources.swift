@@ -102,6 +102,7 @@ final class FolderSources {
     func setSavesFolder(_ id: UUID) {
         for i in folders.indices { folders[i].takesSaves = folders[i].id == id }
         persist()
+        publishSavesTarget()
     }
 
     /// Re-reads every reachable folder (changed files only). Call on launch.

@@ -151,6 +151,44 @@ extension FolderSources {
         }
     }
 
+    // MARK: - Saves written by the share extension (`ExtensionFolderWrites`)
+
+    /// Leaves the new-saves folder's bookmark where the iPhone/iPad share sheet can open it.
+    func publishSavesTarget() {
+        #if os(iOS)
+        guard let id = savesFolderID.flatMap({ isWritable($0) ? $0 : nil }) ?? folders.first(where: { isWritable($0.id) })?.id,
+              let root = roots[id], let folder = folders.first(where: { $0.id == id }) else {
+            ExtensionFolderWrites.publish(nil)
+            return
+        }
+        let scoped = root.startAccessingSecurityScopedResource()
+        defer { if scoped { root.stopAccessingSecurityScopedResource() } }
+        // A plain bookmark: on iPhone/iPad it carries the folder permission to the extension.
+        guard let data = try? root.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) else {
+            ExtensionFolderWrites.publish(nil)
+            return
+        }
+        ExtensionFolderWrites.publish(.init(folderID: id, name: folder.name, bookmark: data))
+        #endif
+    }
+
+    /// Takes the files the share extension wrote as Stello's own, so a later write of the
+    /// same item updates that file instead of making a second one.
+    func adoptExtensionWrites() {
+        let done = ExtensionFolderWrites.takeWritten()
+        guard !done.isEmpty else { return }
+        var w = written
+        var touched = Set<UUID>()
+        for entry in done where folders.contains(where: { $0.id == entry.folderID }) {
+            w[entry.itemID] = Written(folderID: entry.folderID, path: entry.path, modified: entry.modified, size: entry.size, extra: nil)
+            noteIndexed(entry.folderID, entry.path, id: entry.itemID, .init(modified: entry.modified, size: entry.size))
+            touched.insert(entry.folderID)
+        }
+        written = w
+        if !touched.isEmpty { finishWrites(touched) }
+        folderLog.info("took \(done.count) share-sheet write(s)")
+    }
+
     /// Copies an item's images into media/: bytes this device holds, else the web copy.
     private func copyMedia(_ item: Item, _ media: [FolderWriter.MediaCopy], root: URL) {
         guard !media.isEmpty else { return }
@@ -254,96 +292,9 @@ extension FolderSources {
         return out
     }
 
-    // MARK: - Item → wire (ordered, like the web's D1 row)
+    // MARK: - Item → wire (shared with the share extension: `FolderItemWire`)
 
-    private static func orderedImages(_ item: Item) -> [ItemImage] {
-        // A stable order (SwiftData keeps none), so the same item always writes the same file.
-        (item.images ?? []).filter { SyncWire.webPath(of: $0) != nil || $0.data != nil }.sorted { a, b in
-            if a.isPrimary != b.isPrimary { return a.isPrimary }
-            let ka = SyncWire.webPath(of: a) ?? a.sourceURL ?? "", kb = SyncWire.webPath(of: b) ?? b.sourceURL ?? ""
-            if ka != kb { return ka < kb }
-            return (a.data?.count ?? 0) < (b.data?.count ?? 0)
-        }
-    }
+    private static func orderedImages(_ item: Item) -> [ItemImage] { FolderItemWire.orderedImages(item) }
 
-    /// The item in the sync API's field names, as ordered JSON, plus local-only image extensions.
-    static func wire(_ item: Item) -> (FolderWriter.Obj, [Int: String]) {
-        typealias J = FolderWriter.JSON
-        let v = SyncWire.values(of: item)
-        var o = FolderWriter.Obj()
-        o["id"] = .string(item.id.uuidString.lowercased())
-        for f in SyncWire.allFields where !["tags", "images", "snippets", "metadata"].contains(f) { o[f] = J(any: v[f]) }
-        o["metadata"] = item.metadataJSON.flatMap(FolderWriter.parse) ?? .null
-        o["tags"] = .array(item.tags.map {
-            .object(.init([("tag", .string($0.name)), ("category", .string($0.category)), ("weight", .number($0.weight)), ("source", .string($0.source))]))
-        })
-        var exts: [Int: String] = [:]
-        o["images"] = .array(orderedImages(item).enumerated().map { i, image in
-            var row = FolderWriter.Obj()
-            if let path = SyncWire.webPath(of: image) { row["path"] = .string(path) }
-            else if let data = image.data {
-                exts[i] = SyncBridge.contentType(of: data).split(separator: "/").last.map { $0 == "jpeg" ? "jpg" : String($0) } ?? "img"
-            }
-            row["source"] = .string(image.source)
-            row["is_primary"] = .bool(image.isPrimary)
-            row["role"] = .string(image.role)
-            if let w = image.width { row["width"] = .number(Double(w)) }
-            if let h = image.height { row["height"] = .number(Double(h)) }
-            if let l = image.label { row["label"] = .string(l) }
-            return .object(row)
-        })
-        o["snippets"] = J(any: v["snippets"])
-        if case .array(let a)? = o["snippets"] {
-            // Keep the web's key order (text, source, added_at).
-            o["snippets"] = .array(a.map { s in .object(.init(["text", "source", "added_at"].compactMap { k in s[k].map { (k, $0) } })) })
-        }
-        return (o, exts)
-    }
-}
-
-/// File operations for folder writes, safe off the main thread.
-nonisolated enum FolderFiles {
-    struct Stat: Sendable { var modified: Double; var size: Int }
-    struct Read: Sendable { var text: String; var modified: Double; var size: Int }
-
-    static func stat(_ url: URL) -> Stat? {
-        guard let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]) else { return nil }
-        return Stat(modified: v.contentModificationDate?.timeIntervalSince1970 ?? 0, size: v.fileSize ?? 0)
-    }
-
-    static func read(_ url: URL) -> Read? {
-        guard let data = try? Data(contentsOf: url), let s = stat(url) else { return nil }
-        return Read(text: String(decoding: data, as: UTF8.self), modified: s.modified, size: s.size)
-    }
-
-    /// Atomic write (temp file + rename), creating folders as needed.
-    @discardableResult
-    static func write(_ data: Data, to url: URL) throws -> Stat {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: url, options: .atomic)
-        return stat(url) ?? Stat(modified: Date().timeIntervalSince1970, size: data.count)
-    }
-
-    /// Moves a file inside one folder; an existing file at the destination gets a -2, -3… name.
-    static func move(_ from: URL, to: URL) throws {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: from.path) else { return }
-        try fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var dest = to
-        var n = 2
-        while fm.fileExists(atPath: dest.path) {
-            dest = to.deletingLastPathComponent().appendingPathComponent("\(to.deletingPathExtension().lastPathComponent)-\(n).\(to.pathExtension)")
-            n += 1
-        }
-        try fm.moveItem(at: from, to: dest)
-    }
-
-    /// Removes .trash/<day> folders older than 30 days.
-    static func clearTrash(root: URL, now: Date = .now) {
-        let trash = root.appendingPathComponent(FolderWriter.trashDir, isDirectory: true)
-        guard let days = try? FileManager.default.contentsOfDirectory(atPath: trash.path) else { return }
-        for day in days where FolderWriter.trashExpired(day, now: now) {
-            try? FileManager.default.removeItem(at: trash.appendingPathComponent(day))
-        }
-    }
+    static func wire(_ item: Item) -> (FolderWriter.Obj, [Int: String]) { FolderItemWire.wire(item) }
 }

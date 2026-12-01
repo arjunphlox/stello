@@ -30,12 +30,14 @@ struct StelloApp: App {
         // library; an in-memory store holds every cover in RAM and swamps the budget.
         if ScaleCheck.isEnabled {
             container = try! StelloStore.makeScaleCheckContainer()
+            StelloStore.live = container
             return
         }
         #endif
         if ProcessInfo.processInfo.arguments.contains("-screenshotCleanStore")
             || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
             container = try! StelloStore.makeInMemoryContainer()
+            StelloStore.live = container
             return
         }
         do {
@@ -48,6 +50,7 @@ struct StelloApp: App {
         }
         // Sorting asks the Worker with the web account's device token (tests and screenshot
         // runs returned above, so they never reach the network).
+        StelloStore.live = container
         WorkerSorter.token = { SyncAccount.readToken() }
         WorkerSorter.tokenRejected = { SyncAccount.tokenRejected() }
         SeedData.prepareSyncedStore(in: container.mainContext)
