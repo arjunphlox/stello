@@ -52,7 +52,13 @@
   let active = false, YEAR = null, VW = 0, VH = 0, VX = 0, VY = 0;
   let L = null;                 // what the stage shows: the year's calendar, or the Constellation canvas
   let Lcal = null;              // the year's calendar layout (kept while Constellation shows)
-  let VIEW = 'cal';             // 'cal' | 'con'
+  let VIEW = 'cal';             // how the stage arranges saves: 'cal' Time | 'kind' Kind | 'con' Free
+  // One Canvas (Arjun, Dec 1 2026): Show = All or a saved view (a canvas: the saves added
+  // to it); Arrange = Time, Kind or Free (the canvas's own layout, groups and lines).
+  const SHOW_KEY = 'stello.canvas.show', ARR_KEY = 'stello.canvas.arrange';
+  let SHOW = localStorage.getItem(SHOW_KEY) || 'all';
+  let ARR = localStorage.getItem(ARR_KEY) || '';
+  let SHOWSET = null;           // slugs of the saved view on show, null = All
   let CON = null;               // the canvas Constellation shows: { id, name, pos: Map slug → [x, y], groups, edited, off }
   let GHOSTS = new Map();       // Constellation while searching: matches not on the canvas, slug → [x, y]
   const cam = { x: 0, y: 0, s: 1 };
@@ -66,12 +72,12 @@
     const r = w && h ? h / w : it.has_image ? 630 / 1200 : 1;
     return Math.round(COL * Math.max(.55, Math.min(1.5, r)));
   }
-  // Spacing (Arjun, Nov 30 2026, same as the Mac): one gutter (24 / 16 / 12) from the
+  // Spacing (Arjun, Dec 1 2026, same on every app and size): one 20 gutter from the
   // sides, above the bottom bar and above the top toolbar. measure() refreshes these.
-  let INSET = 24, TOP = 24;
+  let INSET = 20, TOP = 20;
   const R = 12, BAR_H = 44;   // corner radius of a filled save; the toolbar's pill height
   function frameGaps() {
-    const g = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gutter')) || 24;
+    const g = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gutter')) || 20;
     INSET = g; TOP = g;
   }
   function botGap() {
@@ -83,7 +89,7 @@
   function itemsOfYear(y) {
     const out = [];
     for (const it of App.items()) {
-      if (!it.added_at) continue;
+      if (!it.added_at || (SHOWSET && !SHOWSET.has(it.slug))) continue;
       const d = new Date(it.added_at);
       if (isNaN(d)) continue;
       if (isoWeekYear(d)[0] !== y) continue;
@@ -94,7 +100,7 @@
   function yearsWithItems() {   // calendar months, newest first; each remembers its newest save
     const m = new Map();
     for (const it of App.items()) {
-      if (!it.added_at) continue; const d = new Date(it.added_at); if (isNaN(d)) continue;
+      if (!it.added_at || (SHOWSET && !SHOWSET.has(it.slug))) continue; const d = new Date(it.added_at); if (isNaN(d)) continue;
       const k = d.getFullYear() * 100 + d.getMonth();
       const g = m.get(k); if (g) { g.n++; if (d > g.d) { g.d = d; g.slug = it.slug; } } else m.set(k, { y: d.getFullYear(), m: d.getMonth(), n: 1, d, slug: it.slug });
     }
@@ -108,12 +114,11 @@
     for (const e of itemsOfYear(YEAR)) { const k = dayKey(e.d); let l = byDay.get(k); if (!l) byDay.set(k, l = []); l.push(e); }
     for (const l of byDay.values()) l.sort((a, b) => b.d - a.d);
     const stackH = list => list.reduce((s, e) => s + hOf(e.it), 0) + GAP * (list.length - 1);
-    // One row per quarter, the newest on top (Arjun, Nov 30 2026); days run left to right in
-    // order. Only days with saves get a column; empty days, weeks and quarters take no room.
-    // The Stello day (this week's Thursday) keeps its column. A week across two quarters
-    // splits into a box in each row.
+    // One row for the whole year (Arjun, Dec 1 2026): days run left to right, oldest to
+    // newest. Only days with saves get a column; empty days and weeks take no room.
+    // The Stello day (this week's Thursday) keeps its column.
     let sc = null;
-    let rows = [3, 2, 1, 0].map(() => ({ cols: [], weeks: [], x: 0, cur: null }));
+    let rows = [{ cols: [], weeks: [], x: 0, cur: null }];
     const closeWeek = R => { const k = R.cur; if (!k) return; const sun = new Date(k.mon); sun.setDate(k.mon.getDate() + 6); R.weeks.push({ w: k.w, mon: k.mon, sun, x0: k.x0, x1: R.x - GAP, c0: k.c0, c1: R.cols.length }); R.x += WEEK_GAP - GAP; R.cur = null; };
     for (let w = 1, n = weeksIn(YEAR); w <= n; w++) {
       const mon = mondayOf(YEAR, w);
@@ -121,7 +126,7 @@
         const day = new Date(mon); day.setDate(mon.getDate() + d);
         const list = byDay.get(dayKey(day)) || null, home = isHome && w === pw && d === 3;
         if (!list && !home) continue;
-        const q = day.getFullYear() < YEAR ? 0 : day.getFullYear() > YEAR ? 3 : Math.floor(day.getMonth() / 3), R = rows[3 - q];
+        const R = rows[0];
         if (R.cur && R.cur.w !== w) closeWeek(R);
         if (!R.cur) R.cur = { w, mon, x0: R.x, c0: R.cols.length };
         const prev = R.cols.length > R.cur.c0 ? R.cols[R.cols.length - 1] : null;
@@ -188,6 +193,57 @@
     L = { HW, HH, stello: !!sc, cards, groups, hash, bySlug, bounds: { minX, maxX, minY, maxY }, count: App.items().length };
     Lcal = L;
     if (VIEW === 'con') L = conLayout();
+    else if (VIEW === 'kind') L = kindLayout();
+  }
+  // ---------- Kind: one row of kinds, side by side ----------
+  // Each kind is a box of columns, newest first: a column per month (split when a month
+  // holds more than the box's height), the biggest kind on the left.
+  const kindName = it => { const k = it.kind || (it.source_url ? 'website' : 'note'); return k === 'link' ? 'Website' : k.charAt(0).toUpperCase() + k.slice(1); };
+  function kindLayout() {
+    const base = Lcal, by = new Map();
+    for (const it of App.items()) {
+      if (!it.added_at || (SHOWSET && !SHOWSET.has(it.slug))) continue;
+      const d = new Date(it.added_at); if (isNaN(d)) continue;
+      const k = kindName(it); let l = by.get(k); if (!l) by.set(k, l = []); l.push({ it, d });
+    }
+    const bands = [...by].map(([name, list]) => ({ name, list: list.sort((a, b) => b.d - a.d) })).sort((a, b) => b.list.length - a.list.length);
+    const cards = [], groups = [];
+    let x = 0, maxH = 0;
+    bands.forEach(b => {
+      const per = Math.max(3, Math.min(8, Math.round(Math.sqrt(b.list.length / 10))));
+      b.x0 = x; let mo = null;
+      const closeMo = () => { if (mo) groups.push({ k: 'wk', x: mo.x0, w: x - GAP - mo.x0, top: 0, bot: mo.h, t: `${MON3[mo.m]} ${mo.y} • ${mo.n}` }); };
+      let col = null;
+      b.list.forEach(e => {
+        const m = e.d.getMonth(), y = e.d.getFullYear();
+        if (!mo || mo.m !== m || mo.y !== y) { if (col) x += COL + GAP; closeMo(); if (mo) x += WEEK_GAP - GAP; mo = { m, y, x0: x, n: 0, h: 0 }; col = { x, y: 0, n: 0 }; }
+        else if (col.n >= per) { x += COL + GAP; col = { x, y: 0, n: 0 }; }
+        const h = hOf(e.it);
+        cards.push({ it: e.it, d: e.d, x: col.x, y: col.y, w: COL, h, band: b });
+        col.y += h + GAP; col.n++; mo.n++; mo.h = Math.max(mo.h, col.y - GAP); maxH = Math.max(maxH, col.y - GAP);
+      });
+      if (col) x += COL + GAP;
+      closeMo();
+      b.x1 = x - GAP; b.h = maxH;
+      x += WEEK_GAP * 4;
+    });
+    bands.forEach(b => groups.push({ k: 'mo', x: b.x0, w: b.x1 - b.x0, top: 0, bot: Math.max(...groups.filter(g => g.k === 'wk' && g.x >= b.x0 && g.x < b.x1).map(g => g.bot), 0), t: `${b.name} • ${b.list.length}` }));
+    // the row is centred on the stage, its top a little above the middle
+    const W = Math.max(0, x - WEEK_GAP * 4), dx = -Math.round(W / 2), dy = -Math.round(Math.min(maxH, 900) / 2);
+    cards.forEach(c => { c.x += dx; c.y += dy; });
+    groups.forEach(g => { g.x += dx; g.top += dy; g.bot += dy; });
+    bands.forEach(b => { b.x0 += dx; b.x1 += dx; });
+    let minX = dx, maxX = dx + W, minY = dy, maxY = dy + maxH;
+    if (!cards.length) { minX = -base.HW; maxX = base.HW; minY = -base.HH; maxY = base.HH; }
+    const hdr = world.querySelector('.tg-hdr'); hdr.style.cssText = 'display:none';
+    return { HW: base.HW, HH: base.HH, stello: false, cards, groups, hash: spatial(cards), bySlug: new Map(cards.map((c, i) => [c.it.slug, i])),
+      bounds: { minX, maxX, minY, maxY }, members: { minX, maxX, minY, maxY }, count: base.count, kind: true, bands };
+  }
+  function fitKind(instant, ms = 700) {
+    const b = L.members, s = Math.max(minS(), Math.min(maxS(), VW * .9 / Math.max(1, Math.min(b.maxX - b.minX, 6 * (COL + GAP) * 4)), (VH - botGap() - 60) * .8 / Math.max(1, b.maxY - b.minY)));
+    // start at the left end: the biggest kind, its newest saves
+    const x = b.minX + (VW / 2 - INSET) / s - 40, y = (b.minY + b.maxY) / 2;
+    if (instant) { stopGlide(); cam.x = x; cam.y = y; cam.s = s; apply(); } else flyTo(x, y, s, ms);
   }
   function spatial(cards) {
     const hash = new Map();
@@ -486,9 +542,13 @@
     const fast = glideId && Math.hypot(vel.x, vel.y) > 1400;
     let n = 0; const vr = viewRect(0);
     for (const i of query(vr)) { if (matchSet && !matchSet.has(L.cards[i].it.slug)) continue; n++; }
-    const f = phrase(fast), nar = !!matchSet;
+    const nar = !!matchSet;
+    let f = null;
+    if (VIEW === 'kind') { const b = (L.bands || []).find(b => cam.x >= b.x0 - WEEK_GAP * 2 && cam.x <= b.x1 + WEEK_GAP * 2); f = b ? { main: b.name } : null; }
+    else f = phrase(fast);
     const p = n ? { main: nar ? `${n} match${n === 1 ? '' : 'es'}` : `${n} save${n === 1 ? '' : 's'}`, week: f ? f.main : '' } : { main: nar ? 'No matches here' : 'Nothing saved here', week: '' };
-    const [hy] = homeWeek(); if (YEAR !== hy && p.week && !/\d{4}/.test(p.week)) p.week += ' ' + YEAR;
+    const [hy] = homeWeek(); if (VIEW === 'cal' && YEAR !== hy && p.week && !/\d{4}/.test(p.week)) p.week += ' ' + YEAR;
+    if (SHOW !== 'all') p.main = showName() + ' · ' + p.main;
     const key = p.main + p.week;
     if (key === shown) { pending = null; return; }
     if (!force && shown) {
@@ -508,7 +568,8 @@
   // ---------- camera ----------
   const zoomS = () => VW / COL;
   const outS = r => (VW < 600 ? .3 * VW / r.w : .3 * VH / r.h);
-  const minS = () => { const b = L.bounds; return Math.max(5 / COL, Math.min((VW < 600 ? 56 : 80) / COL, VW * .94 / (b.maxX - b.minX))); };
+  // one row per year (Dec 1 2026): zooming all the way out fits the whole row, down to 1.5px columns
+  const minS = () => { const b = L.bounds, fit = VW * .94 / (b.maxX - b.minX); return Math.max(Math.min(5, Math.max(1.5, fit * COL)) / COL, Math.min((VW < 600 ? 56 : 80) / COL, fit)); };
   const maxS = () => zoomS() * 1.05;
   let anim = null;
   function flyTo(x, y, s, ms = 520, done) {
@@ -824,7 +885,7 @@
     pl.addEventListener('mouseout', e => { if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest('.tg-op, .tg-card')) { hovered = null; drawOverlay(); } });
     bindSearch();
     for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown']) document.addEventListener(ev, poke, { passive: true });
-    label.addEventListener('click', e => { e.stopPropagation(); if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.i >= 0) openItemMenu(); else if (VIEW === 'con') openConMenu(); else openMenu(); });
+    label.addEventListener('click', e => { e.stopPropagation(); if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.i >= 0) openItemMenu(); else openMenu(); });
     bindActs();
     bindConGroups();
     root.querySelector('#tg-list').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) fillItem(+b.dataset.i); });
@@ -858,23 +919,86 @@
   // ---------- jump menu ----------
   const RES_KEY = 'stello.calendar.resume';
   function noteResume() {
-    if (zoomed || anim || !L || VIEW === 'con') return;
+    if (zoomed || anim || !L || VIEW !== 'cal' || SHOW !== 'all') return;
     if (L.stello && Math.hypot(cam.x, cam.y) < L.HW) return;   // looking at Stello is not a place to resume
     let best = null, bd = Infinity;
     L.groups.forEach(g => { if (g.k !== 'wk') return; const d = Math.max(0, g.x - cam.x, cam.x - g.x - g.w) + Math.max(0, g.top - cam.y, cam.y - g.bot); if (d < bd) { bd = d; best = g; } });
     if (!best || bd > 2000) return;
     localStorage.setItem(RES_KEY, JSON.stringify({ y: YEAR, x: cam.x, cy: cam.y, s: cam.s, t: best.t.split(' • ')[0] + (YEAR !== homeWeek()[0] ? ' ' + YEAR : '') }));
   }
+  const CHECK = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5.2l2 2 4-4.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const ARROW = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
   function buildMenu() {
-    let res = null; try { res = JSON.parse(localStorage.getItem(RES_KEY)); } catch { /* none */ }
-    const thisYear = today().getFullYear();
-    let h = (res ? `<button type="button" role="menuitem" data-resume="1">Resume<span>${esc(res.t)}</span></button>` : '') + `<button type="button" role="menuitem" data-recent="1">Recent<span>${App.items().length} saves</span></button>`;
-    // each year is a sub-menu of its months (Arjun, Nov 30 2026): hover, click or → opens it
-    const years = new Map();
-    for (const g of yearsWithItems()) { let y = years.get(g.y); if (!y) years.set(g.y, y = { n: 0, months: [] }); y.n += g.n; y.months.push(g); }
-    menuYears = years;
-    for (const [y, v] of years) h += `<button type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-yr="${y}">${y === thisYear ? 'This year' : y}<span>${v.n}<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>`;
+    const S = store(), views = S ? S.known() : [];
+    // Show: All or a saved view. Arrange: Time, Kind, Free (Free needs a view).
+    let h = `<div class="yr">Show</div><button type="button" role="menuitemradio" aria-checked="${SHOW === 'all'}" data-show="all">All<span>${SHOW === 'all' ? CHECK : App.items().length}</span></button>`;
+    h += views.map(c => `<button type="button" role="menuitemradio" aria-checked="${c.id === SHOW}" data-show="${esc(c.id)}">${esc(c.name)}<span>${c.id === SHOW ? CHECK : ''}</span></button>`).join('');
+    h += `<form class="tg-save"><input type="text" maxlength="80" placeholder="New view" aria-label="New view name"><button type="submit">Add</button></form>`;
+    h += `<div class="yr">Arrange</div>` + [['time', 'Time'], ['kind', 'Kind'], ['free', 'Free']].map(([k, t]) => {
+      const off = k === 'free' && SHOW === 'all';
+      return `<button type="button" role="menuitemradio" aria-checked="${arr() === k}" data-arr="${k}"${off ? ' disabled' : ''}>${t}<span>${arr() === k ? CHECK : off ? 'Pick a view' : ''}</span></button>`;
+    }).join('');
+    if (VIEW === 'cal') {
+      let res = null; try { res = JSON.parse(localStorage.getItem(RES_KEY)); } catch { /* none */ }
+      const thisYear = today().getFullYear();
+      h += `<div class="yr">Jump to</div>` + (res && SHOW === 'all' ? `<button type="button" role="menuitem" data-resume="1">Resume<span>${esc(res.t)}</span></button>` : '') + `<button type="button" role="menuitem" data-recent="1">Recent<span>${SHOWSET ? SHOWSET.size : App.items().length} saves</span></button>`;
+      // each year is a sub-menu of its months (Arjun, Nov 30 2026): hover, click or → opens it
+      const years = new Map();
+      for (const g of yearsWithItems()) { let y = years.get(g.y); if (!y) years.set(g.y, y = { n: 0, months: [] }); y.n += g.n; y.months.push(g); }
+      menuYears = years;
+      for (const [y, v] of years) h += `<button type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-yr="${y}">${y === thisYear ? 'This year' : y}<span>${v.n}${ARROW}</span></button>`;
+    } else if (VIEW === 'kind') {
+      h += `<div class="yr">Jump to</div>` + (L.bands || []).map((b, i) => `<button type="button" role="menuitem" data-band="${i}">${esc(b.name)}<span>${b.list.length}</span></button>`).join('');
+    } else if (VIEW === 'con') {
+      h += `<div class="yr">This view</div><button type="button" role="menuitem" data-con="fresh">Add this week's saves<span>${thisWeek().filter(it => !CON.pos.has(it.slug)).length}</span></button>`;
+      if (CON.id && CON.id !== 'library') h += `<button type="button" role="menuitem" data-con="del">Delete “${esc(CON.name)}”<span></span></button>`;
+    }
     menu.innerHTML = h; closeSub();
+    const f = menu.querySelector('form.tg-save');
+    f.addEventListener('submit', async ev => {
+      ev.preventDefault(); const name = f.querySelector('input').value.trim(); if (!name || !S) return;
+      closeMenu();
+      const id = await S.saveAs(name, [], []);
+      await setShow(id); setArrange('free');
+      App.toast && App.toast(`Added the view “${name}”`);
+    });
+    f.addEventListener('keydown', e => e.stopPropagation());
+    if (S && !buildMenu.asked) { buildMenu.asked = true; S.list().then(() => { if (menu.classList.contains('open') && S.known().length !== views.length) buildMenu(); }).catch(() => {}); }
+  }
+  const arr = () => VIEW === 'con' ? 'free' : VIEW === 'kind' ? 'kind' : 'time';
+  function showName() { if (SHOW === 'all') return 'All'; const S = store(), c = S && S.known().find(c => c.id === SHOW); return c ? c.name : (S && S.id() === SHOW ? S.name() : 'View'); }
+  function refreshShow() {
+    const S = store();
+    SHOWSET = SHOW !== 'all' && S && S.id() === SHOW ? new Set(S.cards().map(c => c.slug)) : SHOW !== 'all' ? new Set() : null;
+  }
+  // Show All or a saved view: the same cards, filtered where they stand.
+  async function setShow(id) {
+    const S = store();
+    if (id !== 'all' && S && S.id() !== id) { conSig = ''; await S.open(id); }
+    SHOW = id; localStorage.setItem(SHOW_KEY, id);
+    if (id === 'all' && VIEW === 'con') { setArrange('time'); return; }
+    if (VIEW === 'con') { refreshShow(); shown = ''; scheduleLabel(); return; }   // the canvas switch above already moved the cards
+    morphTo(() => { refreshShow(); if (VIEW === 'con') { CON = loadCon(); L = conLayout(); } else { pickYear(); layout(); } });
+    shown = ''; scheduleLabel(); fitView();
+  }
+  // A view with nothing in the year on show opens on its newest save's year.
+  function pickYear() {
+    if (!SHOWSET || VIEW !== 'cal') return;
+    if (itemsOfYear(YEAR).length) return;
+    let best = null; for (const it of App.items()) if (SHOWSET.has(it.slug) && (!best || it.added_at > best.added_at)) best = it;
+    if (best) YEAR = isoWeekYear(new Date(best.added_at))[0];
+  }
+  function setArrange(a) {
+    ARR = a; localStorage.setItem(ARR_KEY, a);
+    const C = window.StelloCanvas;
+    if (a === 'free') { if (C && C.setMode) C.setMode('canvas'); else setView('con'); return; }
+    if (VIEW === 'con') { if (C && C.setMode) C.setMode('grid'); else setView(a === 'kind' ? 'kind' : 'cal'); return; }
+    setView(a === 'kind' ? 'kind' : 'cal');
+  }
+  function fitView() {
+    if (VIEW === 'con') fitCon(false);
+    else if (VIEW === 'kind') fitKind(false);
+    else { cam.s = Math.max(minS(), Math.min(maxS(), cam.s)); if (L.stello) flyTo(0, 0, Math.min(cam.s, outS(hdrRect())), 700); else { const b = L.bounds; flyTo((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, minS(), 700); } }
   }
   let menuYears = new Map(), subEl = null;
   function openSub(b, focus) {
@@ -893,11 +1017,14 @@
     if (focus) { const f = subEl.querySelector('button'); if (f) f.focus({ preventScroll: true }); }
   }
   function closeSub() { if (subEl) subEl.classList.remove('open'); if (menu) menu.querySelectorAll('[data-yr]').forEach(x => x.setAttribute('aria-expanded', 'false')); }
-  function openMenu() { buildMenu(); menu.classList.add('open'); label.setAttribute('aria-expanded', 'true'); const b = menu.querySelector('button'); if (b) b.focus({ preventScroll: true }); }
+  function openMenu() { buildMenu.asked = false; buildMenu(); menu.classList.add('open'); label.setAttribute('aria-expanded', 'true'); const b = menu.querySelector('button[aria-checked="true"], button'); if (b) b.focus({ preventScroll: true }); }
   function closeMenu() { closeSub(); if (!menu || !menu.classList.contains('open')) return; menu.classList.remove('open'); label.setAttribute('aria-expanded', 'false'); }
   function onMenu(e) {
     const b = e.target.closest('button'); if (!b || b.closest('form')) return;
     if (b.dataset.con) { closeMenu(); conMenuAct(b); return; }
+    if (b.dataset.show) { closeMenu(); if (b.dataset.show !== SHOW) setShow(b.dataset.show); return; }
+    if (b.dataset.arr) { closeMenu(); if (b.dataset.arr !== arr()) setArrange(b.dataset.arr); return; }
+    if (b.dataset.band != null) { closeMenu(); const bd = L.bands && L.bands[+b.dataset.band]; if (bd) { unfill(); const sc = Math.max(minS(), Math.min(cam.s, VW * .9 / (6 * (COL + GAP)))); flyTo(bd.x0 + (VW / 2 - INSET) / sc - 40, cam.y, sc, 800); } return; }
     if (b.dataset.yr) { openSub(b, e.detail === 0); return; }
     closeMenu();
     if (b.dataset.z != null) { const j = +b.dataset.z; if (!zoomed || j !== zoomed.i) fillItem(j); return; }
@@ -912,6 +1039,7 @@
   }
   function glow(c) { const i = L.bySlug.get(c.it.slug), r = rendered.get(i); if (r) { r.el.classList.add('glow'); setTimeout(() => r.el.classList.remove('glow'), 900); } }
   function goRecent(fill) {
+    if (VIEW === 'kind') { unfill(); fitKind(false); return; }
     if (VIEW === 'con') { unfill(); if (fill) fillStello(); else flyTo(0, 0, Math.min(cam.s, outS(hdrRect())) || outS(hdrRect()), 700); return; }
     const [hy] = homeWeek();
     if (YEAR !== hy) setYear(hy);
@@ -995,7 +1123,7 @@
     // account and add open as popovers above their buttons: a click elsewhere closes them
     document.addEventListener('pointerdown', e => {
       if (!active || !App.toolOpen || !App.toolOpen()) return;
-      if (e.target.closest('.panel-tool, #settings-btn, #import-btn, .card-menu, .toast')) return;
+      if (e.target.closest('.panel-tool, #settings-btn, #folders-btn, #import-btn, .card-menu, .toast')) return;
       App.closeTool();
     });
     addEventListener('resize', placeSugg);
@@ -1092,7 +1220,7 @@
   // The open canvas, or "This week" laid out loosely when it has nothing on it yet.
   function loadCon() {
     const S = store(); if (!S) return freshCon();
-    const cs = S.cards(); if (!cs.length) return freshCon();
+    const cs = S.cards(); if (!cs.length) return { id: S.id(), name: S.name(), pos: new Map(), groups: [], edited: true, off: { x: 0, y: 0 } };
     const k = K(), pos = new Map(cs.map(c => [c.slug, [c.x * k, c.y * k]]));
     // Saved canvases keep their own layout; when it covers the centre, it shows below Stello.
     const hb = hdrBox(); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, covered = false;
@@ -1157,14 +1285,15 @@
     if (zoomed && zoomed.i >= 0) leaveItem(); else if (zoomed) unfill();
     closeMenu(); hovered = null;
     if (v === 'con') newestSeen = App.items()[0] && App.items()[0].slug;
+    if (v === 'con') { const S = store(); if (S && SHOW !== S.id()) { SHOW = S.id(); localStorage.setItem(SHOW_KEY, SHOW); } }
     morphTo(() => {
-      VIEW = v; root.classList.toggle('con', v === 'con');
+      VIEW = v; root.classList.toggle('con', v === 'con'); root.classList.toggle('kind', v === 'kind');
+      refreshShow();
       if (v === 'con') { if (!CON || !CON.edited || (store() && CON.id !== store().id())) CON = loadCon(); L = conLayout(); }
-      else { layout(); }
+      else { pickYear(); layout(); }
     });
     shown = ''; scheduleLabel();
-    if (v === 'con') fitCon(false);
-    else { cam.s = Math.max(minS(), Math.min(maxS(), cam.s)); flyTo(0, 0, Math.min(cam.s, outS(hdrRect())), 700); }
+    fitView();
   }
   // The stored canvas changed (another device, Add to Canvas, a switch): show it as it is now.
   let conSig = '';
@@ -1423,35 +1552,16 @@
     if (!fresh || CON.pos.has(it.slug)) return;
     CON.pos.set(it.slug, [Math.round(cam.x - COL / 2), Math.round(cam.y - hOf(it) / 2)]); CON.edited = true; persistCon([it.slug]);
   }
-  function openConMenu() {
-    const S = store(), unsaved = !CON.id, list = S ? S.known() : [];
-    let h = unsaved
-      ? `<form class="tg-save"><input type="text" maxlength="80" placeholder="${CON.edited ? 'Name this canvas' : 'Change something, then name it'}" aria-label="Canvas name"${CON.edited ? '' : ' disabled'}><button type="submit"${CON.edited ? '' : ' disabled'}>Save</button></form>`
-      : `<div class="yr">Saved as you go</div>`;
-    if (list.length) h += `<div class="yr">Your canvases</div>` + list.map(c => `<button type="button" role="menuitem" data-con="open" data-id="${esc(c.id)}">${esc(c.id === CON.id ? CON.name : c.name)}<span>${c.id === CON.id ? 'open' : ''}</span></button>`).join('');
-    h += `<div class="yr">Start</div><button type="button" role="menuitem" data-con="fresh">This week, laid out loosely<span>${thisWeek().length}</span></button>`;
-    if (CON.id && CON.id !== 'library') h += `<button type="button" role="menuitem" data-con="del">Delete “${esc(CON.name)}”<span></span></button>`;
-    menu.innerHTML = h;
-    const f = menu.querySelector('form.tg-save');
-    if (f) f.addEventListener('submit', async ev => {
-      ev.preventDefault(); const name = f.querySelector('input').value.trim(); if (!name || !S) return;
-      closeMenu();
-      const cards = [...CON.pos.keys()].map(toStore);
-      const id = await S.saveAs(name, cards, CON.groups);
-      CON = loadCon(); conSig = ''; CON.id = id; clearCards(); L = conLayout(); render();
-      shown = ''; scheduleLabel(); App.toast && App.toast(`Saved as “${name}”`);
-    });
-    menu.classList.add('open'); label.setAttribute('aria-expanded', 'true');
-    const first = menu.querySelector('input:not([disabled]), button:not([disabled])'); if (first) first.focus({ preventScroll: true });
-    // the list from the server, once it answers
-    if (S) S.list().then(l => { if (!menu.classList.contains('open') || VIEW !== 'con') return; const known = S.known(); if (known.length !== list.length) openConMenu(); }).catch(() => {});
-  }
   async function conMenuAct(b) {
     const S = store(), a = b.dataset.con;
-    if (a === 'fresh') { morphTo(() => { CON = freshCon(); L = conLayout(); }); fitCon(false, 600); shown = ''; scheduleLabel(); return; }
+    if (a === 'fresh') {   // this week's saves join the view, laid out loosely around what is there
+      const add = thisWeek().filter(it => !CON.pos.has(it.slug)); if (!add.length) return;
+      const avoid = [hdrBox(), ...L.cards.filter(c => !c.ghost).map(c => ({ x: c.x, y: c.y, w: c.w, h: c.h }))];
+      morphTo(() => { loosePlace(add, avoid, 45).forEach((p, slug) => CON.pos.set(slug, p)); CON.edited = true; persistCon(add.map(it => it.slug)); L = conLayout(); });
+      fitCon(false, 600); shown = ''; scheduleLabel(); return;
+    }
     if (!S) return;
-    if (a === 'open') { if (b.dataset.id === CON.id) return; conSig = ''; await S.open(b.dataset.id); return; }
-    if (a === 'del') { if (!confirm(`Delete “${CON.name}”? The saves stay in your library.`)) return; conSig = ''; await S.remove_(); }
+    if (a === 'del') { if (!confirm(`Delete the view “${CON.name}”? Its saves stay in Stello.`)) return; conSig = ''; await S.remove_(); SHOW = 'all'; localStorage.setItem(SHOW_KEY, 'all'); setArrange('time'); }
   }
 
   function setActive(on) {
@@ -1466,10 +1576,17 @@
     measure(); placeFrame();
     if (YEAR == null) {
       YEAR = homeWeek()[0];
+      if (!ARR) ARR = wantView() === 'con' ? 'free' : 'time';   // before Dec 2026: Calendar / Constellation
+      if (wantView() === 'con') { VIEW = 'con'; const S = store(); if (S) SHOW = S.id(); }
+      else if (ARR === 'free') ARR = 'time';
+      if (VIEW !== 'con' && ARR === 'kind') VIEW = 'kind';
+      refreshShow(); pickYear();
+      root.classList.toggle('con', VIEW === 'con'); root.classList.toggle('kind', VIEW === 'kind');
       layout(); renderGroups(); lastSig = itemsSig();
       updateMatch();
-      if (wantView() === 'con') { VIEW = 'con'; root.classList.add('con'); layout(); renderGroups(); fitCon(true); }
-      else if (L.stello) fillStello(true); else { cam.s = minS(); apply(); }
+      if (VIEW === 'con') fitCon(true);
+      else if (VIEW === 'kind') fitKind(true);
+      else if (L.stello && SHOW === 'all') fillStello(true); else { cam.s = minS(); apply(); }
       const restored = App.openSlug && App.openSlug();
       if (!openFromURL(true) && restored) { const i = L.bySlug.get(restored); if (i != null) fillItem(i, true); }
       addEventListener('popstate', () => { if (active) openFromURL(false); });
@@ -1484,8 +1601,14 @@
   function init() {
     App = window.StelloApp; if (!App) return;
     setActive(wantActive());
-    new MutationObserver(() => { setActive(wantActive()); if (active && YEAR != null && wantView() !== VIEW) setView(wantView()); }).observe(html, { attributes: true, attributeFilter: ['class'] });
-    document.addEventListener('stello:canvas', () => { if (active && VIEW === 'con' && !(drag && drag.card)) reloadCon(); });
+    new MutationObserver(() => { setActive(wantActive()); if (active && YEAR != null) { const w = wantView(); if (w === 'con' && VIEW !== 'con') setView('con'); else if (w !== 'con' && VIEW === 'con') setView(ARR === 'kind' ? 'kind' : 'cal'); } }).observe(html, { attributes: true, attributeFilter: ['class'] });
+    document.addEventListener('stello:canvas', () => {
+      if (!active || (drag && drag.card)) return;
+      if (VIEW === 'con') { reloadCon(); return; }
+      if (SHOW === 'all') return;
+      const before = SHOWSET ? SHOWSET.size : -1; refreshShow();
+      if (SHOWSET && SHOWSET.size !== before) { clearCards(); layout(); renderGroups(); apply(); shown = ''; scheduleLabel(); }
+    });
     document.addEventListener('stello:canvas-focus', e => { const slug = e.detail && e.detail.slug; if (!slug) return; const go = () => { const i = L.bySlug.get(slug); if (i != null) { const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); } }; if (VIEW !== 'con') { html.classList.add('view-con'); setTimeout(go, 760); } else go(); });
     document.addEventListener('stello:results', () => { clearTimeout(relayT); relayT = setTimeout(() => relayout(true), 120); });
     document.addEventListener('stello:themechange', () => { if (active && painting) render(); });

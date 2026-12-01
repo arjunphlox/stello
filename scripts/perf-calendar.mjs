@@ -99,6 +99,7 @@ async function main() {
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', e => errors.push(String(e)));
+  if (args.debug) { page.on('console', m => console.error('LOG', m.text())); await page.addInitScript(() => { window.__dbg = 1; }); }
   await page.addInitScript(() => {
     window.__perf = { longTasks: [], first: 0 };
     new PerformanceObserver((l) => l.getEntries().forEach(e => window.__perf.longTasks.push({ start: e.startTime, dur: e.duration }))).observe({ type: 'longtask', buffered: true });
@@ -152,7 +153,8 @@ async function main() {
   await shot('5-whole-year');
   // open the jump menu
   await page.click('#tg-label'); await page.waitForTimeout(300); await shot('6-menu');
-  const oct = await page.$('#tg-menu button:nth-of-type(4)');
+  const yr = await page.$('#tg-menu [data-yr]'); if (yr) { await yr.click(); await page.waitForTimeout(200); }
+  const oct = await page.$('#tg-sub button:nth-of-type(2)');
   if (oct) { await oct.click(); await page.waitForTimeout(shots ? 3000 : 1600); await shot('6b-jumped'); await page.keyboard.press('-'); await page.keyboard.press('-'); await page.waitForTimeout(1200); await shot('6c-weeks'); }
   await page.keyboard.press('Escape'); await page.waitForTimeout(200);
   // back home, open a save with a double click (side panel in this chunk), search
@@ -191,16 +193,27 @@ async function main() {
   // Constellation: the switch, an empty canvas's "this week" start, and back.
   await page.mouse.click(vw / 2, vh / 3); await page.waitForTimeout(400);
   full.a11yList = await page.evaluate(() => document.querySelectorAll('#tg-list li').length);
-  const sw = await page.evaluate(() => [...document.querySelectorAll('.view-switch [data-view]')].map(b => b.dataset.view + ':' + b.title));
-  // Constellation: on the calendar's stage, this week around Stello; the switch must not stall
-  const con = await frames(async () => { await page.click('.view-switch [data-view="canvas"]').catch(() => {}); await page.waitForTimeout(1200); });
-  await shot('12-constellation');
+  await page.click('#tg-top .active-filter-pill').catch(() => {}); await page.waitForTimeout(600);
+  // One Canvas: the pill's Arrange (Time / Kind / Free) and Show (All / a view); switches must not stall
+  const pick = async sel => { await page.click('#tg-label').catch(() => {}); await page.waitForTimeout(300); await page.click('#tg-menu ' + sel).catch(() => {}); await page.waitForTimeout(1400); };
+  await page.click('#tg-label').catch(() => {}); await page.waitForTimeout(300); await shot('12a-menu'); await page.keyboard.press('Escape');
+  const kindSw = await frames(async () => { await pick('[data-arr="kind"]'); });
+  await shot('12b-kind');
+  if (args.debug) console.error('kind transform', await page.evaluate(() => document.getElementById('tg-world').style.transform));
+  const kind = await page.evaluate(() => ({ on: document.getElementById('tg').classList.contains('kind'), label: document.querySelector('#tg-label').textContent.trim(), cards: document.querySelectorAll('#tg-world .tg-card').length }));
+  await pick('[data-show="library"]'); await shot('12c-view-kind');
+  const con = await frames(async () => { await pick('[data-arr="free"]'); });
+  await shot('12d-free');
+  await pick('[data-con="fresh"]'); await shot('12e-free-week');
   const week = await page.evaluate(() => document.querySelector('#tg-label').textContent.trim());
   const onCanvas = await page.evaluate(() => document.querySelectorAll('#tg-world .tg-card').length);
-  await page.click('.view-switch [data-view="grid"]').catch(() => {}); await page.waitForTimeout(1200); await shot('13-back-to-calendar');
-  const back = await page.evaluate(() => !document.getElementById('tg').classList.contains('con'));
+  await pick('[data-show="all"]'); await shot('13-back-to-time');
+  const back = await page.evaluate(() => !document.getElementById('tg').classList.contains('con') && !document.getElementById('tg').classList.contains('kind'));
+  await page.click('#folders-btn').catch(() => {}); await page.waitForTimeout(700); await shot('14-folders');
+  const folders = await page.evaluate(() => { const p = document.querySelector('.panel-tool'); return { btn: document.getElementById('folders-btn').textContent, tool: p && p.dataset.tool, inSettings: !!document.querySelector('#tpl-settings').content.querySelector('.settings-folders') }; });
   full.conSwitch = { over50: con.over50, longTasks: con.longTasks, slowFrames: con.slowFrames };
-  full.constellation = { sw, week, onCanvas, back };
+  full.kindSwitch = { over50: kindSw.over50, longTasks: kindSw.longTasks, slowFrames: kindSw.slowFrames };
+  full.constellation = { kind, week, onCanvas, back, folders };
   console.log(JSON.stringify({ N, full, panelOpened: panel, launch, pan, zoom, errors: errors.slice(0, 5) }, null, 2));
   await browser.close();
 }
