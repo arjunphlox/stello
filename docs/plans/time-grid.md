@@ -15,7 +15,7 @@ One main screen on web, Mac, iPad and iPhone: a pannable, zoomable calendar of d
 - Full view actions: right-click or long-press on the image opens the usual card menu, and a "…" pill in the bar opens the same menu.
 - Bulk select: Shift-drag on desktop, press and hold on touch, and a Select button in the bar.
 - Mac frame: top line at 30 (y 30.5), sides 24, frame to bar 24, bar 24 from the sides and the bottom. Window buttons start at x 24, centred on the top line. The 32pt pill sits 17 after the green button. Smooth 12 corners.
-- Spacing tokens stay 24/16/12 (`--gutter` on web, `StelloLayout.gutter` on Apple).
+- Margins: 20 on every side and screen size (Arjun, Dec 1 2026; was 24/16/12): `--gutter` on web, `StelloLayout.gutter` and the calendar frame/bar constants on Apple. Safe areas still win where bigger (max, never added). Card gaps unchanged.
 
 The other open questions were built as recommended: Needs review and Available offline are the first two tag pills. Non-matches dim during a search. `detail.html` and `?panel=` open the full view, and the full view writes `?item=`. Canvases stay on D1 / CanvasStore until the folder engine moves them. A hidden list of the saves in view serves VoiceOver and keyboard Tab. Library canvas cards, marks and links stay attached to their saves.
 

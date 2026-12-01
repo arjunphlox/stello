@@ -403,9 +403,9 @@ html.arriving-from-login .header {
 
 /* === MAIN CONTENT INNER (header + grid share this wrapper's width/padding) === */
 .content-inner {
-  --gutter: 24px;
+  --gutter: 20px;       /* one margin on every side and size (Arjun, Dec 1 2026) */
   flex: 1 0 auto;       /* fill the column so the bottom bar sits at the bottom */
-  padding: 24px var(--gutter) 0;
+  padding: 20px var(--gutter) 0;
   max-width: 1800px;
   width: 100%;
   box-sizing: border-box;
@@ -1193,14 +1193,8 @@ html.arriving-from-login .header {
 }
 @media (max-width: 768px) {
   .modal-panel { width: 100vw; }
-  .content-inner { --gutter: 16px; padding: 16px var(--gutter) 0; }
-  .header { top: 16px; }
   .masonry-section { gap: 12px; }
   .masonry-col { gap: 12px; }
-}
-@media (max-width: 500px) {
-  .content-inner { --gutter: 12px; padding: 12px var(--gutter) 0; }
-  .header { top: 12px; }
 }
 
 /* Under 768px, panels become full-screen overlays */
@@ -3205,14 +3199,12 @@ html.view-canvas .active-filters { margin-top: 8px; width: fit-content; }
    bottom controls sit the same distance from the edge as the header and grid
    sit from theirs. The top keeps the status bar clear, so it adds both. */
 :root, .content-inner {
-  --gutter: 24px;
+  --gutter: 20px;
   --gap-top: calc(var(--gutter) + env(safe-area-inset-top, 0px));
   --gap-left: max(var(--gutter), env(safe-area-inset-left, 0px));
   --gap-right: max(var(--gutter), env(safe-area-inset-right, 0px));
   --gap-bottom: max(var(--gutter), env(safe-area-inset-bottom, 0px));
 }
-@media (max-width: 768px) { :root, .content-inner { --gutter: 16px; } }
-@media (max-width: 500px) { :root, .content-inner { --gutter: 12px; } }
 .content-inner {
   padding-top: var(--gap-top);
   padding-left: var(--gap-left);
