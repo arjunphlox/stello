@@ -110,7 +110,8 @@ struct ContentView: View {
         }
         .task(priority: .background) {
             // Colours and words from each cover, read after launch, never during an import.
-            guard !WebInboxProcessor.isDisabled else { return }
+            // Unit tests drive the pass themselves; screenshot runs (sample library) keep it.
+            guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
             await ImageInsightsPass.run(container: context.container)
         }
         .onReceive(NotificationCenter.default.publisher(for: SyncBridge.webSavesQueued)) { _ in
