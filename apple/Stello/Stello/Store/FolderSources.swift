@@ -140,6 +140,7 @@ final class FolderSources {
 
     /// Re-reads every reachable folder (changed files only). Call on launch.
     func refreshAll() {
+        folderLog.notice("reading \(self.folders.count) folders again")
         for folder in folders { rescan(folder.id) }
     }
 
@@ -224,7 +225,7 @@ final class FolderSources {
 
     func rescan(_ id: UUID) {
         guard let folder = folders.first(where: { $0.id == id }) else { return }
-        if status[id] == .reading { return }
+        if status[id] == .reading { folderLog.notice("read skipped, still reading \(folder.name, privacy: .public)"); return }
         guard let root = roots[id] ?? resolve(folder) else {
             status[id] = .unreachable("Not reachable. It may have moved: use Replace.")
             return
@@ -255,6 +256,7 @@ final class FolderSources {
         guard let i = folders.firstIndex(where: { $0.id == id }) else { return }
         switch result {
         case .failure(let message):
+            folderLog.notice("read failed \(self.folders[i].name, privacy: .public): \(message, privacy: .public)")
             status[id] = .unreachable(message)
         case .success(var files, let changed):
             // Stello files that changed since the last read (not by Stello's own writes):
@@ -277,6 +279,7 @@ final class FolderSources {
             folders[i].count = Self.countItems(files, found[id])
             folders[i].scannedAt = Date()
             status[id] = .ready
+            folderLog.notice("read \(self.folders[i].name, privacy: .public): \(files.count) files, \(toRead.count) to read, \(changed.count) moved or new")
             Self.saveIndex(id, files)
             persist()
             rebuildLookup()

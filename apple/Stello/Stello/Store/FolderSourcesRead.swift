@@ -87,7 +87,7 @@ extension FolderSources {
                     SyncWire.apply(row, to: item, skipping: [])
                     if fields["images"] != nil { _ = SyncWire.applyImages(row, to: item) }
                     edited += 1
-                    folderLog.info("read edit \(read.path, privacy: .public): \(fields.keys.joined(separator: ","), privacy: .public)")
+                    folderLog.notice("read edit \(read.path, privacy: .public): \(fields.keys.joined(separator: ","), privacy: .public)")
                 }
                 // What the file holds is what Stello has now: don't write it back.
                 log[key] = Written(folderID: id, path: read.path, modified: read.modified, size: read.size, extra: nil)
@@ -100,7 +100,7 @@ extension FolderSources {
                 _ = newItem
                 log[key] = Written(folderID: id, path: read.path, modified: read.modified, size: read.size, extra: nil)
                 added += 1
-                folderLog.info("read new item \(read.path, privacy: .public)")
+                folderLog.notice("read new item \(read.path, privacy: .public)")
             }
         }
         for path in asked { list[path] = nil }
