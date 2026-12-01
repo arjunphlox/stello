@@ -1,0 +1,140 @@
+import Foundation
+import SwiftData
+import os
+
+let folderLog = Logger(subsystem: "com.arjunphlox.Stello", category: "folders")
+
+/// An item in the sync API's field names (the shape `FolderWriter` turns into a file), and
+/// the file operations for folder writes. Shared by the app (`FolderSources`) and the share
+/// extension (`ExtensionFolderWrites`), so both write exactly the same file for an item.
+enum FolderItemWire {
+    static func orderedImages(_ item: Item) -> [ItemImage] {
+        // A stable order (SwiftData keeps none), so the same item always writes the same file.
+        (item.images ?? []).filter { SyncWire.webPath(of: $0) != nil || $0.data != nil }.sorted { a, b in
+            if a.isPrimary != b.isPrimary { return a.isPrimary }
+            let ka = SyncWire.webPath(of: a) ?? a.sourceURL ?? "", kb = SyncWire.webPath(of: b) ?? b.sourceURL ?? ""
+            if ka != kb { return ka < kb }
+            return (a.data?.count ?? 0) < (b.data?.count ?? 0)
+        }
+    }
+
+    /// A picture's type from its first bytes.
+    nonisolated static func contentType(of data: Data) -> String {
+        let b = [UInt8](data.prefix(12))
+        if b.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "image/png" }
+        if b.starts(with: [0x47, 0x49, 0x46]) { return "image/gif" }
+        if b.count >= 12, b[0...3] == [0x52, 0x49, 0x46, 0x46], b[8...11] == [0x57, 0x45, 0x42, 0x50] { return "image/webp" }
+        if b.count >= 12, b[4...7] == [0x66, 0x74, 0x79, 0x70] { return b[8...11] == [0x61, 0x76, 0x69, 0x66] ? "image/avif" : "image/heic" }
+        return "image/jpeg"
+    }
+
+    /// The item in the sync API's field names, as ordered JSON, plus local-only image extensions.
+    static func wire(_ item: Item) -> (FolderWriter.Obj, [Int: String]) {
+        typealias J = FolderWriter.JSON
+        let v = SyncWire.values(of: item)
+        var o = FolderWriter.Obj()
+        o["id"] = .string(item.id.uuidString.lowercased())
+        for f in SyncWire.allFields where !["tags", "images", "snippets", "metadata"].contains(f) { o[f] = J(any: v[f]) }
+        o["metadata"] = item.metadataJSON.flatMap(FolderWriter.parse) ?? .null
+        o["tags"] = .array(item.tags.map {
+            .object(.init([("tag", .string($0.name)), ("category", .string($0.category)), ("weight", .number($0.weight)), ("source", .string($0.source))]))
+        })
+        var exts: [Int: String] = [:]
+        o["images"] = .array(orderedImages(item).enumerated().map { i, image in
+            var row = FolderWriter.Obj()
+            if let path = SyncWire.webPath(of: image) { row["path"] = .string(path) }
+            else if let data = image.data {
+                exts[i] = contentType(of: data).split(separator: "/").last.map { $0 == "jpeg" ? "jpg" : String($0) } ?? "img"
+            }
+            row["source"] = .string(image.source)
+            row["is_primary"] = .bool(image.isPrimary)
+            row["role"] = .string(image.role)
+            if let w = image.width { row["width"] = .number(Double(w)) }
+            if let h = image.height { row["height"] = .number(Double(h)) }
+            if let l = image.label { row["label"] = .string(l) }
+            return .object(row)
+        })
+        o["snippets"] = J(any: v["snippets"])
+        if case .array(let a)? = o["snippets"] {
+            // Keep the web's key order (text, source, added_at).
+            o["snippets"] = .array(a.map { s in .object(.init(["text", "source", "added_at"].compactMap { k in s[k].map { (k, $0) } })) })
+        }
+        return (o, exts)
+    }
+}
+
+/// File operations for folder writes, safe off the main thread.
+nonisolated enum FolderFiles {
+    struct Stat: Sendable { var modified: Double; var size: Int }
+    struct Read: Sendable { var text: String; var modified: Double; var size: Int }
+
+    static func stat(_ url: URL) -> Stat? {
+        guard let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]) else { return nil }
+        return Stat(modified: v.contentModificationDate?.timeIntervalSince1970 ?? 0, size: v.fileSize ?? 0)
+    }
+
+    static func read(_ url: URL) -> Read? {
+        guard let data = try? Data(contentsOf: url), let s = stat(url) else { return nil }
+        return Read(text: String(decoding: data, as: UTF8.self), modified: s.modified, size: s.size)
+    }
+
+    /// Atomic write (temp file + rename), creating folders as needed.
+    @discardableResult
+    static func write(_ data: Data, to url: URL) throws -> Stat {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            // A write can be refused (Code 513) while iCloud Drive is changing the file, e.g.
+            // bringing in a copy from another device. Ask iCloud for a turn, then write again.
+            guard FileManager.default.fileExists(atPath: url.path) else { throw error }
+            folderLog.notice("write refused, trying again with iCloud's turn: \(url.lastPathComponent, privacy: .public) [\(iCloudState(url), privacy: .public)]: \(error.localizedDescription, privacy: .public)")
+            try coordinatedWrite(data, to: url)
+        }
+        return stat(url) ?? Stat(modified: Date().timeIntervalSince1970, size: data.count)
+    }
+
+    /// What iCloud Drive says about a file, for the log when a write is refused.
+    static func iCloudState(_ url: URL) -> String {
+        let keys: Set<URLResourceKey> = [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .ubiquitousItemIsUploadingKey,
+                                         .ubiquitousItemIsDownloadingKey, .ubiquitousItemHasUnresolvedConflictsKey, .isWritableKey]
+        guard let v = try? url.resourceValues(forKeys: keys) else { return "no info" }
+        return "icloud \(v.isUbiquitousItem ?? false), status \(v.ubiquitousItemDownloadingStatus?.rawValue ?? "-"), uploading \(v.ubiquitousItemIsUploading ?? false), downloading \(v.ubiquitousItemIsDownloading ?? false), conflicts \(v.ubiquitousItemHasUnresolvedConflicts ?? false), writable \(v.isWritable ?? false)"
+    }
+
+    /// A write coordinated with iCloud Drive (and anything else presenting the file).
+    static func coordinatedWrite(_ data: Data, to url: URL) throws {
+        var coordError: NSError?
+        var writeError: Error?
+        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forReplacing, error: &coordError) { target in
+            do { try data.write(to: target, options: .atomic) } catch { writeError = error }
+        }
+        if let e = coordError ?? writeError {
+            folderLog.notice("write still refused: \(url.lastPathComponent, privacy: .public) [\(iCloudState(url), privacy: .public)]")
+            throw e
+        }
+    }
+
+    /// Moves a file inside one folder; an existing file at the destination gets a -2, -3… name.
+    static func move(_ from: URL, to: URL) throws {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: from.path) else { return }
+        try fm.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var dest = to
+        var n = 2
+        while fm.fileExists(atPath: dest.path) {
+            dest = to.deletingLastPathComponent().appendingPathComponent("\(to.deletingPathExtension().lastPathComponent)-\(n).\(to.pathExtension)")
+            n += 1
+        }
+        try fm.moveItem(at: from, to: dest)
+    }
+
+    /// Removes .trash/<day> folders older than 30 days.
+    static func clearTrash(root: URL, now: Date = .now) {
+        let trash = root.appendingPathComponent(FolderWriter.trashDir, isDirectory: true)
+        guard let days = try? FileManager.default.contentsOfDirectory(atPath: trash.path) else { return }
+        for day in days where FolderWriter.trashExpired(day, now: now) {
+            try? FileManager.default.removeItem(at: trash.appendingPathComponent(day))
+        }
+    }
+}

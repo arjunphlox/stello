@@ -61,6 +61,8 @@ final class FolderWriteObserver {
         if running { again = true; return }
         running = true
         defer { running = false }
+        // Share-sheet saves already wrote their file: take those first, so they aren't written twice.
+        FolderSources.shared.adoptExtensionWrites()
         repeat {
             again = false
             let tokenData = UserDefaults.standard.data(forKey: Self.tokenKey)

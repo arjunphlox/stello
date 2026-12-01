@@ -123,7 +123,7 @@ enum CaptureService {
         let page = await fetchPage(url: url)
         let og = page?.og ?? OGResult()
         let html = page?.html ?? ""
-        let ogTitle = og.title ?? url.host ?? url.absoluteString
+        let ogTitle = og.title.map(decodeBasicEntities) ?? url.host ?? url.absoluteString
         // Decoded so the panel never shows a raw `&gt;` from og:description.
         let summary = og.description.map { String(decodeBasicEntities($0).prefix(200)) }
         let dom = domain(from: url)
