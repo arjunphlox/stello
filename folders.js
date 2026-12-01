@@ -16,6 +16,11 @@
  *     than 30 days are cleared on the next read.
  *   - The first time writes are possible on this browser, Stello only records what
  *     each item looks like (a baseline), so turning writes on never rewrites the folder.
+ *   - Part 3: per folder, asked on Add, Stello also reads the person's own Markdown, text,
+ *     CSV, bookmark and link files (src/lib/folder-ingest.js). Each new link becomes a plain
+ *     link item, the same id on every device, saved as a Markdown file in that folder. A
+ *     link already saved isn't added twice. The source files stay in the folder but don't
+ *     show in Stello, and are never written, moved or trashed (`copiesOf` leaves them out).
  *
  * Folders open through File System Access, so this works in Chrome, Edge and
  * Arc on a computer. Google Drive and Dropbox come in phase 3. Folder handles
@@ -70,11 +75,20 @@
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id || ''));
   }
 
-  /** Library items a folder holds: people and places files that aren't saves don't count. */
+  /**
+   * Library items a folder holds: people and places files that aren't saves don't count.
+   * Spreadsheets and exports don't show, so an item made from one counts once its own
+   * Markdown file is written.
+   */
   function countItems(files) {
     const ids = new Set();
     for (const e of Object.values(files || {})) if (e && isLibraryId(e.id)) ids.add(e.id.toLowerCase());
     return ids.size;
+  }
+
+  /** The person's own files a folder reads links from (part 3), when it reads them. */
+  function ingestFile(name) {
+    return !!name && !name.startsWith('.') && /\.(md|markdown|txt|webloc|url|csv|html?)$/i.test(name);
   }
 
   /** The folder that takes new saves: the one marked, else the oldest-added. */
@@ -90,18 +104,28 @@
 
   /**
    * Item id → folders that hold it, in the order the folders were added.
-   * `folders` = [{ id, name, addedAt }], `indexes` = { folderId: { path: { id } } }.
+   * `folders` = [{ id, name, addedAt }], `indexes` = { folderId: { files: { path: { id } }, found? } }.
+   * A Stello file is a copy ({ folderId, name, path }); a file of the person's own that
+   * lists the item's link is marked `found: true` (Stello never writes or moves those).
    */
   function buildLookup(folders, indexes) {
     const byItem = new Map();
     const ordered = folders.slice().sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+    const note = (id, loc) => {
+      let list = byItem.get(id);
+      if (!list) byItem.set(id, (list = []));
+      if (!list.some((x) => x.folderId === loc.folderId && !!x.found === !!loc.found)) list.push(loc);
+    };
     for (const f of ordered) {
       const files = (indexes[f.id] && indexes[f.id].files) || {};
       for (const [path, entry] of Object.entries(files)) {
-        if (!entry || !entry.id) continue;
-        let list = byItem.get(entry.id);
-        if (!list) byItem.set(entry.id, (list = []));
-        if (!list.some((x) => x.folderId === f.id)) list.push({ folderId: f.id, name: f.name, path });
+        if (entry && entry.id) note(entry.id, { folderId: f.id, name: f.name, path });
+      }
+    }
+    for (const f of ordered) {
+      const found = (indexes[f.id] && indexes[f.id].found) || {};
+      for (const [path, rec] of Object.entries(found)) {
+        for (const l of (rec && rec.links) || []) if (l && l.id) note(l.id, { folderId: f.id, name: f.name, path, found: true });
       }
     }
     return byItem;
@@ -120,7 +144,7 @@
     return `${d} day${d === 1 ? '' : 's'} ago`;
   }
 
-  const pure = { headerId, headerEntity, isLibraryId, countItems, savesFolder, skipDir, buildLookup, agoLabel };
+  const pure = { headerId, headerEntity, isLibraryId, countItems, ingestFile, savesFolder, skipDir, buildLookup, agoLabel };
   if (typeof window === 'undefined') {
     if (typeof module !== 'undefined') module.exports = pure;
     return;
@@ -174,8 +198,14 @@
   // While a folder is being read: paths Stello wrote (entry) or moved away (null) meanwhile.
   const duringScan = new Map();
 
+  let held = new Set();
+  let heldVersion = 0;   // goes up whenever the set of items the folders hold changes
   function emit() {
     lookup = buildLookup(folders, indexes);
+    const next = new Set();
+    for (const [id, locs] of lookup) if (locs.some((l) => !l.found)) next.add(String(id).toLowerCase());
+    if (next.size !== held.size || [...next].some((id) => !held.has(id))) heldVersion++;
+    held = next;
     document.dispatchEvent(new CustomEvent('stello:folderschange'));
   }
 
@@ -268,6 +298,18 @@
     if (!writer) writer = import(new URL('lib/folder-write.js', document.baseURI).href);
     return writer;
   }
+  let reader = null;
+  /** The shared reader of Stello files changed outside Stello (src/lib/folder-read.js). */
+  function readLib() {
+    if (!reader) reader = import(new URL('lib/folder-read.js', document.baseURI).href);
+    return reader;
+  }
+  let ingester = null;
+  /** The shared reader of the person's own files (src/lib/folder-ingest.js). */
+  function ingestLib() {
+    if (!ingester) ingester = import(new URL('lib/folder-ingest.js', document.baseURI).href);
+    return ingester;
+  }
 
   // ---------------------------------------------------------- scanning
 
@@ -280,25 +322,53 @@
     folder.status = 'reading';
     folder.error = null;
     emit();
+    const firstRead = !indexes[folderId];
     const prev = (indexes[folderId] && indexes[folderId].files) || {};
+    // Stello files that changed since the last read: read in full once the library is in
+    // memory (readFiles), for edits made outside Stello and items Stello doesn't have yet.
+    // On a folder's first read only new items are taken, never edits.
+    const unread = { ...((indexes[folderId] && indexes[folderId].unread) || {}) };
+    const prevFound = (indexes[folderId] && indexes[folderId].found) || {};
+    const ingest = !!folder.ingest;
     const files = {};
+    // The person's own files (part 3, when the folder reads them): unchanged ones keep
+    // their links; changed ones are marked stale and read in full by ingestFolder.
+    const found = {};
     const changed = new Set();
     let pending = [];
+    const maybeFound = (path, file) => {
+      if (!ingest || file.size > 20 * 1024 * 1024) return;
+      const old = prevFound[path];
+      if (old && old.mtime === file.lastModified && old.size === file.size && !old.stale) { found[path] = old; return; }
+      found[path] = { mtime: file.lastModified, size: file.size, links: (old && old.links) || [], stale: true };
+      if (old && old.self) found[path].self = old.self;
+    };
     const flush = async () => {
       const batch = pending; pending = [];
       await Promise.all(batch.map(async ({ path, handle }) => {
         try {
           const file = await handle.getFile();
+          if (!path.endsWith('.md')) { maybeFound(path, file); return; }
           const old = prev[path];
           const isEntity = /^(people|places)\//.test(path);
-          if (old && old.mtime === file.lastModified && old.size === file.size && !(isEntity && !old.ent)) { files[path] = old; return; }
+          // A written note Stello made into an item: still read for the links it lists.
+          const self = ingest && prevFound[path] && prevFound[path].self;
+          if (old && old.mtime === file.lastModified && old.size === file.size && !(isEntity && !old.ent)) {
+            files[path] = old;
+            if (self && self === old.id) maybeFound(path, file);
+            return;
+          }
+          const kept = prevFound[path];
+          if (kept && kept.mtime === file.lastModified && kept.size === file.size && !kept.stale) { if (ingest) found[path] = kept; return; }
           const head = await file.slice(0, 4096).text();
           const id = headerId(head);
-          if (!id) return;
+          if (!id) { maybeFound(path, file); return; }
           const entry = { id, mtime: file.lastModified, size: file.size };
           if (isEntity) entry.ent = headerEntity(head);
           files[path] = entry;
           changed.add(id);
+          if (isLibraryId(id)) unread[path] = unread[path] || (firstRead ? 0 : 1);
+          if (self && self === id) maybeFound(path, file);
         } catch { /* unreadable file: skip */ }
       }));
     };
@@ -306,7 +376,7 @@
       for await (const [name, handle] of dir.entries()) {
         if (handle.kind === 'directory') {
           if (!skipDir(name)) await walk(handle, `${prefix}${name}/`);
-        } else if (name.endsWith('.md') && !name.startsWith('.')) {
+        } else if ((name.endsWith('.md') && !name.startsWith('.')) || (ingest && ingestFile(name))) {
           pending.push({ path: `${prefix}${name}`, handle });
           if (pending.length >= 48) await flush();
         }
@@ -317,7 +387,8 @@
       await flush();
       // Writes and .trash moves Stello made while the read ran win over what it saw.
       for (const [path, entry] of duringScan.get(folderId) || []) { if (entry) files[path] = entry; else delete files[path]; }
-      indexes[folderId] = { id: folderId, files };
+      for (const path of Object.keys(unread)) if (!files[path]) delete unread[path];
+      indexes[folderId] = { id: folderId, files, found, unread };
       folder.count = countItems(files);
       folder.scannedAt = Date.now();
       folder.status = 'granted';
@@ -335,7 +406,215 @@
     if (folder.status === 'granted') {
       clearTrash(folder).catch((e) => console.warn('[folders] trash clear-out failed', e));
       if (changed.size) mergeCopies(changed, folderId).catch((e) => console.warn('[folders] merge failed', e));
+      if (folder.ingest) ingestFolder(folderId).catch((e) => console.warn('[folders] reading files failed', e));
+      readFiles(folderId).catch((e) => console.warn('[folders] reading changed files failed', e));
     }
+  }
+
+  // ---------------------------------------------------------- changes made in the folder (grid part 1)
+
+  const reading = new Set();
+  const readAgain = new Set();
+
+  /**
+   * Reads the Stello files that changed in a folder since it was last read. A file edited
+   * outside Stello updates its item (only the fields the file changed); a file whose item
+   * Stello doesn't have yet adds it. A file Stello wrote itself changes nothing. Only an
+   * item's main copy is read: a copy in a later folder merges into it first (mergeCopies).
+   */
+  async function readFiles(folderId) {
+    const folder = folders.find((f) => f.id === folderId);
+    const ix = indexes[folderId];
+    if (!host || !host.update || !folder || !folder.handle || !ix || !ix.unread) return 0;
+    const paths = Object.keys(ix.unread);
+    if (!paths.length) return 0;
+    if (reading.has(folderId)) { readAgain.add(folderId); return 0; }
+    reading.add(folderId);
+    let done = 0;
+    try {
+      const [R, W] = await Promise.all([readLib(), lib()]);
+      const byId = new Map();
+      for (const it of host.items()) if (it && it.id) byId.set(String(it.id).toLowerCase(), it);
+      const ctx = folderContext(folderId);
+      const edits = [], fresh = [];
+      for (const path of paths) {
+        const takeEdits = ix.unread[path] === 1;
+        const entry = ix.files[path];
+        const id = entry && String(entry.id).toLowerCase();
+        const main = id && copiesOf(entry.id)[0];
+        if (!id || !isLibraryId(id) || !main || main.folderId !== folderId || main.path !== path) { delete ix.unread[path]; continue; }
+        const item = byId.get(id);
+        const last = await get('written', id);
+        if (item && last && last.folderId === folderId && last.path === path && last.mtime === entry.mtime && last.size === entry.size) { delete ix.unread[path]; continue; }
+        if (item && !takeEdits) { delete ix.unread[path]; continue; }
+        const r = await readText(folder.handle, path);
+        if (!r) { delete ix.unread[path]; continue; }
+        if (item) {
+          const e = R.fileEdits(item, r.text, { path, entities: ctx.entities, paths: [...ctx.paths] });
+          if (e) edits.push({ id, path, read: r, change: { id, fields: e.fields, clock: r.mtime } });
+          else await put('written', { id, fp: W.fingerprint(item), folderId, path, mtime: r.mtime, size: r.size, extra: last ? last.extra || null : null });
+        } else {
+          const c = R.itemFromFile(r.text, path, { entities: ctx.entities, modified: r.mtime });
+          if (c) fresh.push({ id, path, read: r, change: { ...c, clock: r.mtime } });
+        }
+        delete ix.unread[path];
+      }
+      // The app updates its copy and sends the changes on; then Stello records what each
+      // file holds, so these items aren't written back to the folder.
+      const record = async (list, items) => {
+        for (const x of list) {
+          const it = items.get(x.id);
+          if (it) await put('written', { id: x.id, fp: W.fingerprint(it), folderId, path: x.path, mtime: x.read.mtime, size: x.read.size, extra: null });
+        }
+      };
+      if (edits.length) { const items = await host.update(edits.map((x) => x.change)); await record(edits, items); done += edits.length; }
+      if (fresh.length) { const items = await host.addFiles(fresh.map((x) => x.change)); await record(fresh, items); done += fresh.length; }
+      await put('indexes', ix);
+      if (done) emit();
+    } finally {
+      reading.delete(folderId);
+    }
+    if (readAgain.delete(folderId)) done += await readFiles(folderId);
+    return done;
+  }
+
+  // ---------------------------------------------------------- the person's own files (part 3)
+
+  // The app hands over the library once it is fully in memory: { items(), push(changes), added(rows) }.
+  let host = null;
+  const ingesting = new Set();
+  const ingestAgain = new Set();
+  // Item id → the folder whose spreadsheet or export it came from: its Markdown file goes there.
+  const origin = new Map();
+
+  /** The library is in memory: read the files of folders that turn them into items. */
+  function setLibrary(h) {
+    host = h;
+    for (const f of folders) if (f.ingest && indexes[f.id]) ingestFolder(f.id).catch((e) => console.warn('[folders] reading files failed', e));
+    for (const f of folders) if (indexes[f.id]) readFiles(f.id).catch((e) => console.warn('[folders] reading changed files failed', e));
+  }
+
+  /**
+   * Reads the changed files of a folder that turns its other files into items, and adds
+   * an item for every link the library doesn't hold yet (no AI, no page reads: plain links
+   * the Mac sorts later). A link already saved just gains this file in its Folder row.
+   * A link that leaves a file keeps its item (Arjun's pick); only the Folder row goes.
+   */
+  async function ingestFolder(folderId) {
+    const folder = folders.find((f) => f.id === folderId);
+    const ix = indexes[folderId];
+    if (!host || !folder || !folder.ingest || !ix || !ix.found || !folder.handle) return 0;
+    if (ingesting.has(folderId)) { ingestAgain.add(folderId); return 0; }
+    const stale = Object.entries(ix.found).filter(([, r]) => r.stale);
+    if (!stale.length) return 0;
+    ingesting.add(folderId);
+    let made = 0;
+    try {
+      const I = await ingestLib();
+      const byKey = new Map();
+      const ids = new Set();
+      for (const it of host.items()) {
+        if (!it || !it.id) continue;
+        ids.add(String(it.id).toLowerCase());
+        if (it.source_url) byKey.set(I.normaliseUrl(it.source_url), it.id);
+      }
+      const now = new Date().toISOString();
+      const fresh = new Map();
+      const undo = [];
+      const notes = [];
+      for (const [path, rec] of stale) {
+        const r = await readText(folder.handle, path);
+        if (!r) continue;
+        // A note with real writing of its own is an item itself (its links still are too).
+        if (!rec.self && I.isWrittenNote(path, r.text)) {
+          const id = await I.noteItemId(path);
+          const note = I.noteItem(path, r.text, { id, modified: r.mtime, now });
+          if (note) {
+            notes.push({ path, note, read: r });
+            if (!ids.has(id)) fresh.set(id, note.change);
+          }
+        }
+        const before = new Set((rec.links || []).map((l) => l.key));
+        const links = I.readLinks(path, r.text, { modified: r.mtime });
+        const out = [];
+        for (const l of links) {
+          let id = byKey.get(l.key);
+          if (!id) {
+            id = await I.linkItemId(l.key);
+            // A link this file listed before whose item was deleted in Stello stays deleted.
+            if (!ids.has(id) && !before.has(l.key) && !fresh.has(id)) fresh.set(id, I.linkChange(l, { id, now }));
+          }
+          out.push({ key: l.key, id });
+        }
+        undo.push([path, rec]);
+        ix.found[path] = { mtime: r.mtime, size: r.size, links: out };
+        if (rec.self) ix.found[path].self = rec.self;
+      }
+      // New items go up 100 at a time. Their clock is the oldest possible, so a link another
+      // device already made into an item (and maybe sorted) is never overwritten.
+      const changes = [...fresh.values()].map((c) => ({ ...c, clock: 1 }));
+      const rows = [];
+      try {
+        for (let i = 0; i < changes.length; i += 100) {
+          const batch = changes.slice(i, i + 100);
+          const res = await host.push(batch);
+          if (!res || !Array.isArray(res.results)) throw new Error('push failed');
+          const applied = new Set(res.results.filter((x) => x.status === 'applied').map((x) => x.id));
+          for (const c of batch) if (applied.has(c.id)) { origin.set(c.id, folderId); rows.push({ id: c.id, ...c.fields }); }
+        }
+      } catch (e) {
+        // Offline or signed out: the files stay to read next time (a re-sent link is a no-op).
+        for (const [path, rec] of undo) ix.found[path] = rec;
+        throw e;
+      }
+      // Written notes get Stello's details at their top, before the grid shows them.
+      for (const { path, note, read } of notes) {
+        const item = rows.find((x) => x.id === note.id) || host.items().find((x) => x && x.id === note.id);
+        if (!item) continue;
+        try {
+          if (await writeNote(folder, path, note, read, item)) ix.found[path].self = note.id;
+        } catch (e) { console.warn('[folders] could not add details to a note', path, e); }
+      }
+      if (rows.length) { made += rows.length; host.added(rows); }
+      folder.count = countItems(ix.files);
+      await put('indexes', ix);
+      await saveFolder(folder);
+      emit();
+    } finally {
+      ingesting.delete(folderId);
+    }
+    if (ingestAgain.delete(folderId)) made += await ingestFolder(folderId);
+    return made;
+  }
+
+  /**
+   * Adds Stello's details at the top of a written note, keeping its text and its own
+   * details. Skipped when the file changed since it was read (the next read tries again).
+   */
+  async function writeNote(folder, path, note, read, item) {
+    if (!writable(folder)) return false;
+    const now = await readText(folder.handle, path);
+    if (!now || now.text !== read.text) return false;
+    const W = await lib();
+    const out = W.itemFile(item, { ...folderContext(folder.id), existing: { path, header: note.extra, body: note.body } });
+    const stat = await writeFile(folder.handle, path, out.text);
+    noteIndexed(folder.id, path, item.id, stat);
+    origin.set(item.id, folder.id);
+    await put('written', { id: item.id, fp: W.fingerprint(item), folderId: folder.id, path, mtime: stat.mtime, size: stat.size, extra: null });
+    if (indexes[folder.id].found && indexes[folder.id].found[path]) Object.assign(indexes[folder.id].found[path], { mtime: stat.mtime, size: stat.size });
+    return true;
+  }
+
+  /** Turn reading the folder's other files on or off. Off keeps the items already made. */
+  async function setIngest(folderId, on) {
+    await load();
+    const folder = folders.find((f) => f.id === folderId);
+    if (!folder || !!folder.ingest === !!on) return;
+    folder.ingest = !!on;
+    if (!on && indexes[folderId]) { delete indexes[folderId].found; await put('indexes', indexes[folderId]); }
+    await saveFolder(folder);
+    emit();
+    if (on && folder.status === 'granted') scan(folderId);
   }
 
   /** Removes .trash/<day> folders older than 30 days. */
@@ -393,8 +672,9 @@
    */
   async function writeItem(item, fp) {
     const W = await lib();
-    const where = foldersFor(item.id).find((l) => writable(folders.find((f) => f.id === l.folderId)));
-    const target = where ? folders.find((f) => f.id === where.folderId) : savesFolder(folders.filter(writable));
+    const where = copiesOf(item.id).find((l) => writable(folders.find((f) => f.id === l.folderId)));
+    const from = origin.get(item.id) && folders.find((f) => f.id === origin.get(item.id));
+    const target = where ? folders.find((f) => f.id === where.folderId) : writable(from) ? from : savesFolder(folders.filter(writable));
     if (!target || !writable(target)) return null;
     const root = target.handle;
     const ctx = folderContext(target.id);
@@ -447,7 +727,8 @@
     if (!item || !item.id || !folders.some(writable)) return Promise.resolve(null);
     return serial(async () => {
       const W = await lib();
-      if (!(await get('meta', 'baseline'))) return null; // turned on by syncLibrary first
+      // Turned on by syncLibrary first; items just made from a folder's files are written anyway.
+      if (!(await get('meta', 'baseline')) && !origin.has(item.id)) return null;
       const fp = W.fingerprint(item);
       const last = await get('written', item.id);
       if (last && last.fp === fp) return null;
@@ -504,7 +785,7 @@
       const W = await lib();
       let merged = 0;
       for (const id of ids) {
-        const locs = foldersFor(id).filter((l) => writable(folders.find((f) => f.id === l.folderId)));
+        const locs = copiesOf(id).filter((l) => writable(folders.find((f) => f.id === l.folderId)));
         if (locs.length < 2 || locs[0].folderId === changedFolderId || !locs.some((l) => l.folderId === changedFolderId)) continue;
         const main = folders.find((f) => f.id === locs[0].folderId);
         const first = await readText(main.handle, locs[0].path);
@@ -520,16 +801,22 @@
         if (text === first.text) continue;
         const stat = await writeFile(main.handle, locs[0].path, text);
         noteIndexed(main.id, locs[0].path, id, stat);
+        // The main copy now holds the other copy's edits: Stello takes them in too.
+        (indexes[main.id].unread || (indexes[main.id].unread = {}))[locs[0].path] = 1;
         merged++;
       }
-      if (merged) { for (const f of folders) if (indexes[f.id]) await put('indexes', indexes[f.id]); emit(); }
+      if (merged) {
+        for (const f of folders) if (indexes[f.id]) await put('indexes', indexes[f.id]);
+        emit();
+        for (const f of folders) if (indexes[f.id] && indexes[f.id].unread) readFiles(f.id).catch(() => {});
+      }
       return merged;
     });
   }
 
   /** Deleted in Stello: every copy goes to its own folder's .trash/<day>/, with its images. */
   function itemDeleted(itemId) {
-    const locs = foldersFor(itemId);
+    const locs = copiesOf(itemId);
     if (!locs.length) return Promise.resolve(0);
     return serial(async () => {
       const W = await lib();
@@ -587,16 +874,23 @@
     return null;
   }
 
-  /** Add a folder: pick, remember, read. Returns the folder, or null when cancelled. */
-  async function add() {
+  /**
+   * Add a folder: pick, then `choose(name)` asks what to read from it (resolves true for
+   * "also its other files", false for Stello items only, null to cancel), remember, read.
+   * Returns the folder, a clash, or null when cancelled.
+   */
+  async function add(choose) {
     await load();
     const handle = await pick();
     if (!handle) return null;
     const clash = await sameAsExisting(handle);
     if (clash) return clash;
+    const ingest = typeof choose === 'function' ? await choose(handle.name) : false;
+    if (ingest == null) return null;
     const folder = {
       id: (crypto.randomUUID && crypto.randomUUID()) || `f-${Date.now()}`,
       name: handle.name, handle, addedAt: Date.now(), takesSaves: !folders.length, count: 0, scannedAt: 0, status: 'granted',
+      ingest: !!ingest,
     };
     folders.push(folder);
     await saveFolder(folder);
@@ -659,16 +953,61 @@
     return folders
       .slice()
       .sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0))
-      .map(({ handle, ...f }) => ({ ...f, takesSaves: !!saves && saves.id === f.id, reading: scanning.has(f.id) }));
+      .map(({ handle, ...f }) => ({ ...f, ingest: !!f.ingest, takesSaves: !!saves && saves.id === f.id, reading: scanning.has(f.id) || ingesting.has(f.id) }));
   }
 
-  /** Folders holding an item: [{ folderId, name, path }], oldest-added folder first. */
+  /** Folders holding an item: [{ folderId, name, path, found? }], oldest-added folder first. */
   function foldersFor(itemId) {
     return (itemId && lookup.get(itemId)) || [];
   }
 
+  /** True when an added folder holds a Stello file for the item: only those show (grid part 1). */
+  function holds(itemId) {
+    return !!itemId && held.has(String(itemId).toLowerCase());
+  }
+
+  /**
+   * Where the folders stand, for the grid: `none` (no folder added), `reading` (added but
+   * not read yet on this browser), `ready`. Unsupported browsers can't open folders.
+   */
+  function state() {
+    if (!supported) return 'unsupported';
+    if (!folders.length) return 'none';
+    return folders.some((f) => indexes[f.id]) ? 'ready' : 'reading';
+  }
+
+  /** Writes items Stello's copy holds but no folder has into the new-saves folder. */
+  function putBack(items) {
+    return serial(async () => {
+      const W = await lib();
+      let wrote = 0;
+      for (const item of items) {
+        if (!item || !item.id || holds(item.id)) continue;
+        try { if (await writeItem(item, W.fingerprint(item))) wrote++; } catch (e) { console.warn('[folders] put back failed', item.id, e); }
+      }
+      if (wrote) emit();
+      return wrote;
+    });
+  }
+
+  // Coming back to Stello re-reads the folders, so edits made meanwhile show up.
+  let lastFocusRead = 0;
+  function readOnReturn() {
+    if (document.visibilityState !== 'visible' || Date.now() - lastFocusRead < 20000) return;
+    lastFocusRead = Date.now();
+    for (const f of folders) if (f.status === 'granted') scan(f.id);
+  }
+  document.addEventListener('visibilitychange', readOnReturn);
+  window.addEventListener('focus', readOnReturn);
+
+  /** Only the item's Stello files: the person's own files are never written or moved. */
+  function copiesOf(itemId) {
+    return foldersFor(itemId).filter((l) => !l.found);
+  }
+
   root.StelloFolders = {
     supported, load, list, add, replace, remove, reconnect, rescan: scan, foldersFor, agoLabel,
-    setSavesFolder, itemChanged, itemDeleted, syncLibrary,
+    setSavesFolder, itemChanged, itemDeleted, syncLibrary, setLibrary, setIngest,
+    holds, state, putBack, heldVersion: () => heldVersion,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
