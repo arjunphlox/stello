@@ -147,10 +147,15 @@ nonisolated enum OnThisDay {
             if m == 2 && dd == 29 && !leap { dd = 28 }
             if m == month && dd == dom {
                 exact.append((c, y))
-            } else if let moved = calendar.date(from: DateComponents(year: year, month: m, day: dd)),
-                      let distance = calendar.dateComponents([.day], from: calendar.startOfDay(for: day), to: moved).day,
-                      abs(distance) <= 3 {
-                near.append((c, y, abs(distance)))
+            } else {
+                // The same month and day placed in this year, last year and next year, so
+                // Dec 31 sits one day from Jan 1.
+                let start = calendar.startOfDay(for: day)
+                let distance = [year - 1, year, year + 1].compactMap { yy -> Int? in
+                    guard let moved = calendar.date(from: DateComponents(year: yy, month: m, day: dd)) else { return nil }
+                    return calendar.dateComponents([.day], from: start, to: moved).day.map(abs)
+                }.min()
+                if let distance, distance <= 3 { near.append((c, y, distance)) }
             }
         }
         if !exact.isEmpty { return (spread(exact, limit: limit), false) }
