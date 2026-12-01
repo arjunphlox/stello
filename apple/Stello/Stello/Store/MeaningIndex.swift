@@ -118,6 +118,11 @@ actor MeaningStore {
     func update(_ sources: [MeaningSource]) {
         guard dimension > 0 else { return }
         for source in sources {
+            // Too little text (a bare link with no summary) matches every query loosely.
+            if source.isThin {
+                if row[source.id] != nil { keepOnly(Set(ids).subtracting([source.id])) }
+                continue
+            }
             guard let v = vector(for: source.text) else { continue }
             let stamp = source.stamp.timeIntervalSinceReferenceDate
             if let r = row[source.id] {
@@ -211,6 +216,8 @@ nonisolated struct MeaningSource: Sendable {
     let id: UUID
     let stamp: Date
     let text: String
+    /// No summary and only a few tags: left out of meaning search.
+    var isThin = false
 }
 
 extension MeaningSource {
@@ -223,7 +230,8 @@ extension MeaningSource {
         if item.kind != ItemKind.link.rawValue { parts.append(item.kind) }
         let tags = item.tags.sorted { $0.weight > $1.weight }.prefix(16).map(\.name)
         if !tags.isEmpty { parts.append(tags.joined(separator: ", ")) }
-        self.init(id: item.id, stamp: item.updatedAt, text: parts.joined(separator: ". "))
+        self.init(id: item.id, stamp: item.updatedAt, text: parts.joined(separator: ". "),
+                  isThin: !WebLibraryImporter.hasSummary(item) && tags.count < 4)
     }
 }
 
@@ -235,6 +243,9 @@ enum MeaningIndexer {
     private static var running = false
     static let batchSize = 50
     static let interval: Duration = .seconds(600)
+    /// Posted on the main thread when fingerprints were added or changed, so an open
+    /// search can run again (the first pass after launch fills the index gradually).
+    static let didChange = Notification.Name("MeaningIndexer.didChange")
 
     /// Runs for the life of the app; call once from a background `.task`.
     static func run(container: ModelContainer) async {
@@ -270,15 +281,19 @@ enum MeaningIndexer {
             for item in page { live.insert(item.id) }
             let stale = await MeaningStore.shared.stale(page.map { (id: $0.id, stamp: $0.updatedAt) })
             pending.append(contentsOf: page.filter { stale.contains($0.id) }.map(MeaningSource.init(item:)))
+            var changed = false
             while pending.count >= batchSize {
                 await MeaningStore.shared.update(Array(pending.prefix(batchSize)))
                 pending.removeFirst(batchSize)
+                changed = true
                 try? await Task.sleep(for: pause)
             }
+            if changed { NotificationCenter.default.post(name: didChange, object: nil) }
         }
         if !pending.isEmpty { await MeaningStore.shared.update(pending) }
         if !Task.isCancelled { await MeaningStore.shared.keepOnly(live) }
         await MeaningStore.shared.saveIfNeeded()
+        NotificationCenter.default.post(name: didChange, object: nil)
     }
 
     private static var isBusy: Bool {

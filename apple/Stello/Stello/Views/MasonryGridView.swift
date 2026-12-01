@@ -105,6 +105,8 @@ struct MasonryGridView: View {
     @State private var searchText = ""
     /// Items the on-device meaning search found for `searchText` (see `MeaningStore`).
     @State private var meaningHits: Set<UUID> = []
+    /// Bumped when new fingerprints land while a search is open, to run it again.
+    @State private var meaningRevision = 0
     @State private var showFilterSheet = false
     @State private var showSettings = false
     @State private var showCapture = false
@@ -225,7 +227,10 @@ struct MasonryGridView: View {
             refreshFilterCaches()
         }
         // Word matches show at once; meaning matches join a moment later, off the main thread.
-        .task(id: searchText) {
+        .onReceive(NotificationCenter.default.publisher(for: MeaningIndexer.didChange)) { _ in
+            if !searchText.isEmpty { meaningRevision &+= 1 }
+        }
+        .task(id: "\(meaningRevision)|\(searchText)") {
             let words = SearchQuery.parse(searchText).text
             var hits: Set<UUID> = []
             if words.count >= 3 {
