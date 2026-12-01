@@ -2,7 +2,6 @@ import Foundation
 import SwiftData
 import os
 
-let folderLog = Logger(subsystem: "com.arjunphlox.Stello", category: "folders")
 
 /// Folder writes (folder engine plan 4b, part 2; web twin: the writing half of `folders.js`).
 /// Saves and edits write the item's v2 file, deletes move copies to `.trash/<day>/`, and
@@ -27,7 +26,7 @@ extension FolderSources {
             .appendingPathComponent("written.json")
     }
     private static var writtenCache: [String: Written]?
-    private var written: [String: Written] {
+    var written: [String: Written] {
         get {
             if let c = Self.writtenCache { return c }
             let loaded = (try? Data(contentsOf: Self.writtenURL)).flatMap { try? JSONDecoder().decode([String: Written].self, from: $0) } ?? [:]
@@ -44,7 +43,7 @@ extension FolderSources {
     var canWrite: Bool { folders.contains { isWritable($0.id) } }
 
     /// Entities (people/places files) and used paths of one folder, from its index.
-    private func context(_ folderID: UUID) -> (entities: [FolderWriter.Entity], paths: Set<String>) {
+    func context(_ folderID: UUID) -> (entities: [FolderWriter.Entity], paths: Set<String>) {
         var entities: [FolderWriter.Entity] = []
         var paths = Set<String>()
         for (path, e) in indexes[folderID] ?? [:] {
@@ -74,7 +73,7 @@ extension FolderSources {
     /// The item's main copy: the oldest-added writable folder holding it, else the file
     /// Stello last wrote for it (the index may not list a file written seconds ago).
     private func mainCopy(_ itemID: UUID) -> Location? {
-        if let loc = locations(for: itemID).first(where: { isWritable($0.folderID) }) { return loc }
+        if let loc = copies(for: itemID).first(where: { isWritable($0.folderID) }) { return loc }
         guard let w = written[itemID.uuidString.lowercased()], isWritable(w.folderID), let root = roots[w.folderID],
               let folder = folders.first(where: { $0.id == w.folderID }) else { return nil }
         let url = root.appendingPathComponent(w.path)
@@ -85,7 +84,7 @@ extension FolderSources {
     private func finishWrites(_ folderIDs: Set<UUID>) {
         for id in folderIDs {
             guard let i = folders.firstIndex(where: { $0.id == id }), let files = indexes[id] else { continue }
-            folders[i].count = Self.countItems(files)
+            folders[i].count = Self.countItems(files, found[id])
             Self.saveIndex(id, files)
         }
         persist()
@@ -97,7 +96,8 @@ extension FolderSources {
     @discardableResult
     func write(_ item: Item) -> String? {
         let main = mainCopy(item.id)
-        guard let folderID = main?.folderID ?? savesFolderID.flatMap({ isWritable($0) ? $0 : nil }) ?? folders.first(where: { isWritable($0.id) })?.id,
+        let from = origin[item.id.uuidString.lowercased()].flatMap { isWritable($0) ? $0 : nil }
+        guard let folderID = main?.folderID ?? from ?? savesFolderID.flatMap({ isWritable($0) ? $0 : nil }) ?? folders.first(where: { isWritable($0.id) })?.id,
               let root = roots[folderID] else { return nil }
         let itemID = item.id.uuidString.lowercased()
         var (entities, paths) = context(folderID)
@@ -189,6 +189,39 @@ extension FolderSources {
         folderLog.info("took \(done.count) share-sheet write(s)")
     }
 
+    /// Adds Stello's details at the top of a written note, keeping its text and its own
+    /// details (web twin: writeNote in folders.js). Skipped when the file changed since it
+    /// was read: the next read tries again.
+    func writeNote(_ item: Item, folderID: UUID, path: String, extra: FolderWriter.Obj, text: String,
+                   modified: Double, size: Int) -> Bool {
+        guard isWritable(folderID), let root = roots[folderID] else { return false }
+        let scoped = root.startAccessingSecurityScopedResource()
+        defer { if scoped { root.stopAccessingSecurityScopedResource() } }
+        let url = root.appendingPathComponent(path)
+        guard let now = FolderFiles.stat(url), now.modified == modified, now.size == size else { return false }
+        let itemID = item.id.uuidString.lowercased()
+        var (entities, paths) = context(folderID)
+        let (wire, localExts) = Self.wire(item)
+        let out = FolderWriter.itemFile(wire, entities: entities, paths: &paths,
+                                        existing: (path, FolderWriter.Copy(header: extra, body: text, modified: modified)), localExts: localExts)
+        do {
+            let stat = try FolderFiles.write(Data(out.text.utf8), to: url)
+            noteIndexed(folderID, path, id: itemID, stat)
+            written[itemID] = Written(folderID: folderID, path: path, modified: stat.modified, size: stat.size, extra: nil)
+            if var seen = found[folderID], seen[path] != nil {
+                seen[path]?.modified = stat.modified
+                seen[path]?.size = stat.size
+                found[folderID] = seen
+            }
+            finishWrites([folderID])
+            folderLog.info("added details to note \(path, privacy: .public)")
+            return true
+        } catch {
+            folderLog.error("could not add details to note \(path, privacy: .public): \(String(describing: error), privacy: .public)")
+            return false
+        }
+    }
+
     /// Copies an item's images into media/: bytes this device holds, else the web copy.
     private func copyMedia(_ item: Item, _ media: [FolderWriter.MediaCopy], root: URL) {
         guard !media.isEmpty else { return }
@@ -214,7 +247,7 @@ extension FolderSources {
     func trash(itemID: UUID) {
         let id = itemID.uuidString.lowercased()
         var touched = Set<UUID>()
-        var locs = locations(for: itemID).filter { isWritable($0.folderID) }
+        var locs = copies(for: itemID).filter { isWritable($0.folderID) }
         if locs.isEmpty, let main = mainCopy(itemID) { locs = [main] }
         if locs.isEmpty { folderLog.info("delete \(id, privacy: .public): no copy in a writable folder") }
         for loc in locs {
@@ -240,19 +273,24 @@ extension FolderSources {
     /// change to the main copy itself pulls nothing in, so a Stello edit is never undone
     /// by an older copy elsewhere. Reads and writes run off the main thread.
     func mergeCopies(_ ids: Set<String>, changedIn: UUID) {
-        var jobs: [(id: String, mainFolder: UUID, files: [URL], mainRel: String)] = []
+        var jobs: [(id: String, mainFolder: UUID, files: [URL], mainRel: String, changedRel: String?)] = []
         for id in ids {
-            let locs = (lookup[id] ?? []).filter { isWritable($0.folderID) }
-            guard locs.count > 1, locs[0].folderID != changedIn, locs.contains(where: { $0.folderID == changedIn }),
+            let locs = (lookup[id] ?? []).filter { !$0.found && isWritable($0.folderID) }
+            guard locs.count > 1, locs[0].folderID != changedIn, let changedLoc = locs.first(where: { $0.folderID == changedIn }),
                   let mainRoot = roots[locs[0].folderID], let rel = relativePath(locs[0], root: mainRoot) else { continue }
-            jobs.append((id, locs[0].folderID, locs.map(\.fileURL), rel))
+            let changedRel = roots[changedIn].flatMap { relativePath(changedLoc, root: $0) }
+            jobs.append((id, locs[0].folderID, locs.map(\.fileURL), rel, changedRel))
         }
+        folderLog.notice("copies changed: \(ids.count), to merge into a main file: \(jobs.count)")
         guard !jobs.isEmpty else { return }
         let work = jobs
         Task.detached(priority: .utility) {
             var results: [(UUID, String, String, FolderFiles.Stat)] = []
+            var failed: [String] = []
             for job in work {
-                guard let first = FolderFiles.read(job.files[0]), var acc = FolderWriter.readCopy(first.text) else { continue }
+                guard let first = FolderFiles.read(job.files[0]), var acc = FolderWriter.readCopy(first.text) else {
+                    folderLog.notice("could not open main file \(job.mainRel, privacy: .public)"); continue
+                }
                 acc.modified = first.modified
                 for url in job.files.dropFirst() {
                     guard let r = FolderFiles.read(url), var copy = FolderWriter.readCopy(r.text) else { continue }
@@ -261,18 +299,42 @@ extension FolderSources {
                 }
                 let text = FolderWriter.copyText(acc)
                 if text == first.text { continue }
-                if let stat = try? FolderFiles.write(Data(text.utf8), to: job.files[0]) { results.append((job.mainFolder, job.mainRel, job.id, stat)) }
+                do {
+                    let stat = try FolderFiles.write(Data(text.utf8), to: job.files[0])
+                    results.append((job.mainFolder, job.mainRel, job.id, stat))
+                    folderLog.notice("merged copies into \(job.mainRel, privacy: .public)")
+                } catch {
+                    folderLog.error("could not merge copies into \(job.mainRel, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    if let rel = job.changedRel { failed.append(rel) }
+                }
+            }
+            if !failed.isEmpty {
+                // The edit stays: Stello takes it straight from the copy that changed.
+                let paths = failed
+                await MainActor.run {
+                    for rel in paths {
+                        self.takeFromCopy.insert("\(changedIn.uuidString)|\(rel)")
+                        self.unread[changedIn, default: [:]][rel] = true
+                    }
+                    Self.saveUnread(changedIn, self.unread[changedIn] ?? [:])
+                    self.readChanged(changedIn)
+                }
             }
             guard !results.isEmpty else { return }
             let done = results
             await MainActor.run {
-                for (folder, rel, id, stat) in done { self.noteIndexed(folder, rel, id: id, stat) }
+                for (folder, rel, id, stat) in done {
+                    self.noteIndexed(folder, rel, id: id, stat)
+                    // The main copy now holds the other copy's edits: Stello takes them in too.
+                    self.unread[folder, default: [:]][rel] = true
+                }
                 self.finishWrites(Set(done.map(\.0)))
+                for folder in Set(done.map(\.0)) { Self.saveUnread(folder, self.unread[folder] ?? [:]); self.readChanged(folder) }
             }
         }
     }
 
-    private func relativePath(_ loc: Location, root: URL) -> String? {
+    func relativePath(_ loc: Location, root: URL) -> String? {
         let base = root.standardizedFileURL.path
         let full = loc.fileURL.standardizedFileURL.path
         return full.hasPrefix(base + "/") ? String(full.dropFirst(base.count + 1)) : nil

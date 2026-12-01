@@ -100,15 +100,6 @@
         <span class="settings-status settings-account-status"></span>
       </div>
     </div>
-    <fieldset class="settings-theme settings-folders">
-      <legend>Folders</legend>
-      <!-- Filled by app.js from folders.js: one row per folder Stello reads. -->
-      <div class="settings-folders-list"></div>
-      <div class="settings-actions">
-        <button class="settings-save settings-folder-add" type="button">Add folder</button>
-      </div>
-      <p class="settings-hint settings-folders-hint"></p>
-    </fieldset>
     <div class="settings-field settings-bookmarklet">
       <label>Save from any page</label>
       <div class="settings-actions">
@@ -119,6 +110,19 @@
     <div class="settings-footer">
       <button class="settings-logout" type="button">Log out</button>
     </div>
+  </template>
+
+  <template id="tpl-folders">
+    <fieldset class="settings-theme settings-folders">
+      <!-- Filled by app.js from folders.js: one row per folder Stello reads. -->
+      <div class="settings-folders-list"></div>
+      <div class="settings-actions">
+        <button class="settings-save settings-folder-add" type="button">Add folder</button>
+      </div>
+      <p class="settings-hint settings-folders-hint"></p>
+      <!-- Items saved in Stello that no added folder holds (grid part 1 check). -->
+      <div class="settings-folders-missing" hidden></div>
+    </fieldset>
   </template>
 
   <template id="tpl-import">
@@ -156,6 +160,7 @@
         <!-- Bottom floating control bar: Add, Filters, Search, Profile -->
         <div class="bottom-bar" role="toolbar" aria-label="Library controls">
           <button class="bar-btn bar-btn-avatar" id="settings-btn" type="button" title="Settings" data-icon="user-circle" aria-label="Settings"></button>
+          <button class="bar-btn bar-folders" id="folders-btn" type="button" title="Folders" aria-label="Folders"></button>
           <label class="bar-search">
             <span class="bar-search-icon" data-icon="magnifying-glass" aria-hidden="true"></span>
             <input type="search" class="search-input" id="search-input" placeholder="Search" aria-label="Search items" autocomplete="off">

@@ -356,10 +356,32 @@ struct BookFactsGuess: Equatable, Sendable {
     var year: Int?
 }
 
+// MARK: - Search suggestions
+
+@available(macOS 27.0, iOS 27.0, *)
+@Generable(description: "Words to try in a search of a designer's saved links.")
+struct SearchWordSet: Equatable, Sendable {
+
+    @Guide(description: """
+    8 to 12 SINGLE lowercase words (never phrases) that a matching save's title, summary \
+    or tags would likely contain: synonyms, closely related things, near colour shades. \
+    Specific nouns and adjectives only. Never generic words such as design, style, visual, \
+    inspiration, aesthetic, pattern, colour, image, layout or text.
+    """, .count(8...12))
+    var words: [String]
+}
+
 // MARK: - Instruction strings (each carries ONE worked exemplar)
 
 @available(macOS 27.0, iOS 27.0, *)
 enum EnrichmentInstructions {
+
+    static let searchWords = """
+    You help someone search their own library of saved links (design, type, products, \
+    places, tools). Given what they typed, suggest single words they could search for \
+    instead to find what they mean. Example: "a place that sells cappuccino" → coffee, \
+    cafe, espresso, barista, latte, roastery, bakery, mug.
+    """
 
     static let vision = """
     You are Stello's visual tagger. You look at a single cover image from a designer's \
@@ -581,6 +603,16 @@ enum EnrichmentInstructions {
 
 @available(macOS 27.0, iOS 27.0, *)
 enum EnrichmentRunner {
+
+    static func suggestSearchWords(for query: String) async throws -> [String] {
+        let session = LanguageModelSession(instructions: EnrichmentInstructions.searchWords)
+        let response = try await session.respond(
+            to: "Search: \(query)",
+            generating: SearchWordSet.self,
+            options: GenerationOptions(sampling: .greedy)
+        )
+        return response.content.words
+    }
 
     static func enrichVision(cover: CGImage) async throws -> VisionTags {
         let session = LanguageModelSession(instructions: EnrichmentInstructions.vision)

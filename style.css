@@ -483,6 +483,12 @@ html.arriving-from-login .header {
   transition: background 0.15s, color 0.15s, transform 0.15s;
 }
 .bar-btn svg { width: 18px; height: 18px; display: block; }
+/* The folder button (one Canvas, Dec 2026): the folders Stello reads, beside the
+   account button where the Calendar / Constellation switch was. */
+.bar-btn.bar-folders { width: auto; max-width: 220px; border-radius: 999px; padding: 0 14px 0 12px; gap: 8px; font: inherit; font-size: 0.88rem; }
+.bar-folders .folders-btn-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-folders .folders-btn-dot { position: absolute; top: 8px; left: 26px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg-secondary); }
+@media (max-width: 500px) { .bar-btn.bar-folders { width: 44px; padding: 0; justify-content: center; } .bar-folders .folders-btn-name { display: none; } }
 .bar-btn-avatar svg { width: 24px; height: 24px; }
 .bar-btn:hover { background: color-mix(in srgb, var(--card-hover) 85%, transparent); }
 .bar-btn:active { transform: scale(0.96); }
@@ -2868,7 +2874,6 @@ h1, h2, h3, h4, h5, h6, th, summary, dt { font-weight: 500; }
    grid; the grid/canvas switch sits right of the search field. One world
    layer is moved with a CSS transform; lines and far-out colour blocks are
    drawn on one screen-space <canvas>. */
-.view-switch,
 .lc-zoom {
   flex: 0 0 auto;
   display: flex;
@@ -2883,7 +2888,6 @@ h1, h2, h3, h4, h5, h6, th, summary, dt { font-weight: 500; }
   backdrop-filter: blur(20px) saturate(160%);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
-.view-switch button,
 .lc-zoom button {
   height: 36px;
   min-width: 36px;
@@ -2899,10 +2903,7 @@ h1, h2, h3, h4, h5, h6, th, summary, dt { font-weight: 500; }
   align-items: center;
   justify-content: center;
 }
-.view-switch button svg { width: 18px; height: 18px; display: block; }
-.view-switch button:hover,
 .lc-zoom button:hover { color: var(--text); background: color-mix(in srgb, var(--card-hover) 70%, transparent); }
-.view-switch button.is-on { background: var(--accent); color: var(--accent-contrast); }
 .lc-zoom { display: none; }
 .lc-zoom .lc-zoom-pct { min-width: 52px; color: var(--text); font-variant-numeric: tabular-nums; }
 html.view-canvas .lc-zoom { display: flex; }
@@ -3284,9 +3285,6 @@ html:not(.view-canvas) .grid-container .card.on-canvas .card-visual-area::after 
 .lc.is-relayout .lc-card, .lc-card.is-landing { transition: transform 0.45s cubic-bezier(.2, .8, .2, 1), opacity 0.3s; }
 
 /* Phones: the bar keeps room for search; canvas controls scroll in one row. */
-@media (max-width: 500px) {
-  .view-switch button { padding: 0 6px; min-width: 32px; }
-}
 
 /* === One size at every zoom ===
    The world layer is scaled by the zoom; everything that is text or a control
@@ -3409,7 +3407,6 @@ html.is-carrying, html.is-carrying * { user-select: none; -webkit-user-select: n
 }
 .lc-atoast button:last-child { background: var(--accent); color: var(--accent-contrast); }
 @media (max-width: 768px) {
-  .view-switch [data-view="split"] { display: none; }
   .grid-container .card[data-slug] { -webkit-touch-callout: none; }
 }
 html.is-carrying .header { visibility: hidden; }
@@ -3468,6 +3465,15 @@ html.is-carrying .header { visibility: hidden; }
 }
 .settings-folder-action:hover { text-decoration: underline; }
 .settings-folder-action[data-act="remove"] { color: var(--text-dim); }
+/* Part 3: asked once per folder on Add (Stello items only, or also its other files). */
+.settings-folder-ask { display: flex; flex-direction: column; gap: 8px; }
+.settings-folder-ask .settings-hint { margin: 0; }
+/* Grid part 1: items saved in Stello that no folder holds, with a way to put them back. */
+.settings-folders-missing { display: flex; flex-direction: column; gap: 6px; }
+.settings-folders-missing[hidden] { display: none; }
+.settings-folders-missing-text { font-size: 0.7rem; color: var(--text-dim); margin: 0; }
+.settings-folders-missing-buttons { display: flex; gap: 12px; flex-wrap: wrap; }
+.settings-folders-missing-list { margin: 0; padding-left: 16px; max-height: 180px; overflow: auto; font-size: 0.7rem; color: var(--text-dim); }
 
 /* === GRID SELECTION + BULK ACTIONS ===
    Drag a box across the grid, or ⌘/Ctrl-click, Shift-click, ⌘A. Touch:
@@ -3652,3 +3658,7 @@ html.is-selecting .toast { bottom: calc(var(--gap-bottom, 16px) + 60px); }
   .tag-editor-opt { padding: 10px 12px; }
   .tag-editor-chip button { width: 24px; height: 24px; padding: 5px; }
 }
+
+/* Grid part 1: no folder added yet, or the folders hold no items. */
+.folders-empty-note { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; max-width: 360px; text-align: center; font-size: 0.8rem; color: var(--text-dim); pointer-events: none; }
+.folders-empty-note[hidden] { display: none; }
