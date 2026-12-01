@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import SwiftData
 #if os(macOS)
 import AppKit
