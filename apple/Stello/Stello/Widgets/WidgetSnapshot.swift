@@ -124,6 +124,10 @@ nonisolated enum WidgetPictures {
     static func fnv(_ s: String) -> UInt64 {
         var h: UInt64 = 0xcbf29ce484222325
         for b in s.utf8 { h ^= UInt64(b); h = h &* 0x100000001b3 }
+        // splitmix64 finish: a one-letter change (the next day) reshuffles everything.
+        h ^= h >> 30; h = h &* 0xbf58476d1ce4e5b9
+        h ^= h >> 27; h = h &* 0x94d049bb133111eb
+        h ^= h >> 31
         return h
     }
 }
