@@ -180,9 +180,6 @@ struct FoundationModelsEnricher: Enricher {
 
     static func mapVisionTags(_ tags: VisionTags) -> [VisionTagSpec] {
         var specs: [VisionTagSpec] = []
-        for t in tags.color {
-            specs.append(VisionTagSpec(name: t.tag, category: "color", weight: t.weight))
-        }
         for t in tags.style {
             specs.append(VisionTagSpec(name: t.tag, category: "style", weight: t.weight))
         }

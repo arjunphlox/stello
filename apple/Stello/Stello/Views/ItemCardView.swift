@@ -871,40 +871,9 @@ struct ItemCardView: View {
         #endif
     }
 
+    /// A colour tag's swatch (the shared names in `ColourNames`), or nil for other names.
     static func namedColor(_ name: String) -> Color? {
-        switch name.lowercased() {
-        case "red":                      return Color(hex: "#e5484d")
-        case "coral":                    return Color(hex: "#e5664d")
-        case "orange":                   return Color(hex: "#f76b15")
-        case "amber", "gold":            return Color(hex: "#ffc53d")
-        case "mustard":                  return Color(hex: "#d6a417")
-        case "yellow":                   return Color(hex: "#f5d90a")
-        case "lime":                     return Color(hex: "#bdee63")
-        case "green":                    return Color(hex: "#46a758")
-        case "sage":                     return Color(hex: "#8aa37b")
-        case "mint":                     return Color(hex: "#86ead4")
-        case "teal":                     return Color(hex: "#12a594")
-        case "cyan":                     return Color(hex: "#00a2c7")
-        case "blue":                     return Color(hex: "#3e63dd")
-        case "navy":                     return Color(hex: "#273e89")
-        case "slate", "slate-blue":      return Color(hex: "#5a7596")
-        case "indigo", "iris":           return Color(hex: "#5b5bd6")
-        case "purple", "violet":         return Color(hex: "#8e4ec6")
-        case "mauve":                    return Color(hex: "#b58392")
-        case "magenta", "pink":          return Color(hex: "#d6409f")
-        case "blush":                    return Color(hex: "#e093b6")
-        case "brown":                    return Color(hex: "#ad7f58")
-        case "tan", "beige":             return Color(hex: "#c9aa7e")
-        case "cream", "ivory":           return Color(hex: "#e9e2cf")
-        case "terracotta":               return Color(hex: "#c4623d")
-        case "burgundy", "maroon":       return Color(hex: "#8b2f3b")
-        case "olive":                    return Color(hex: "#6b6f30")
-        case "charcoal":                 return Color(hex: "#3b3a37")
-        case "gray", "grey", "neutral":  return Color(hex: "#8d8d86")
-        case "white":                    return Color(hex: "#e8e8e6")
-        case "black":                    return Color(hex: "#1a1a17")
-        default:                         return nil
-        }
+        ColourNames.hex(for: name).map { Color(hex: $0) }
     }
 }
 
