@@ -5,6 +5,7 @@
 
   // --- Icons (Phosphor regular, 16x16) ---
   const ICONS = {
+    'folder-simple': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M216,72H131.31L104,44.69A15.86,15.86,0,0,0,92.69,40H40A16,16,0,0,0,24,56V200.62A15.4,15.4,0,0,0,39.38,216H216.89A15.13,15.13,0,0,0,232,200.89V88A16,16,0,0,0,216,72ZM40,56H92.69l16,16H40ZM216,200H40V88H216Z"/></svg>',
     'gear': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm88-29.84q.06-2.16,0-4.32l14.92-18.64a8,8,0,0,0,1.48-7.06,107.21,107.21,0,0,0-10.88-26.25,8,8,0,0,0-6-3.93l-23.72-2.64q-1.48-1.56-3-3L186,40.54a8,8,0,0,0-3.94-6,107.71,107.71,0,0,0-26.25-10.87,8,8,0,0,0-7.06,1.49L130.16,40Q128,40,125.84,40L107.2,25.11a8,8,0,0,0-7.06-1.48A107.6,107.6,0,0,0,73.89,34.51a8,8,0,0,0-3.93,6L67.32,64.27q-1.56,1.49-3,3L40.54,70a8,8,0,0,0-6,3.94,107.71,107.71,0,0,0-10.87,26.25,8,8,0,0,0,1.49,7.06L40,125.84Q40,128,40,130.16L25.11,148.8a8,8,0,0,0-1.48,7.06,107.21,107.21,0,0,0,10.88,26.25,8,8,0,0,0,6,3.93l23.72,2.64q1.49,1.56,3,3L70,215.46a8,8,0,0,0,3.94,6,107.71,107.71,0,0,0,26.25,10.87,8,8,0,0,0,7.06-1.49L125.84,216q2.16.06,4.32,0l18.64,14.92a8,8,0,0,0,7.06,1.48,107.21,107.21,0,0,0,26.25-10.88,8,8,0,0,0,3.93-6l2.64-23.72q1.56-1.48,3-3L215.46,186a8,8,0,0,0,6-3.94,107.71,107.71,0,0,0,10.87-26.25,8,8,0,0,0-1.49-7.06Zm-16.1-6.5a73.93,73.93,0,0,1,0,8.68,8,8,0,0,0,1.74,5.48l14.19,17.73a91.57,91.57,0,0,1-6.23,15L187,173.11a8,8,0,0,0-5.1,2.64,74.11,74.11,0,0,1-6.14,6.14,8,8,0,0,0-2.64,5.1l-2.51,22.58a91.32,91.32,0,0,1-15,6.23l-17.74-14.19a8,8,0,0,0-5-1.75h-.48a73.93,73.93,0,0,1-8.68,0,8,8,0,0,0-5.48,1.74L100.45,215.8a91.57,91.57,0,0,1-15-6.23L82.89,187a8,8,0,0,0-2.64-5.1,74.11,74.11,0,0,1-6.14-6.14,8,8,0,0,0-5.1-2.64L46.43,170.6a91.32,91.32,0,0,1-6.23-15l14.19-17.74a8,8,0,0,0,1.74-5.48,73.93,73.93,0,0,1,0-8.68,8,8,0,0,0-1.74-5.48L40.2,100.45a91.57,91.57,0,0,1,6.23-15L69,82.89a8,8,0,0,0,5.1-2.64,74.11,74.11,0,0,1,6.14-6.14A8,8,0,0,0,82.89,69L85.4,46.43a91.32,91.32,0,0,1,15-6.23l17.74,14.19a8,8,0,0,0,5.48,1.74,73.93,73.93,0,0,1,8.68,0,8,8,0,0,0,5.48-1.74L155.55,40.2a91.57,91.57,0,0,1,15,6.23L173.11,69a8,8,0,0,0,2.64,5.1,74.11,74.11,0,0,1,6.14,6.14,8,8,0,0,0,5.1,2.64l22.58,2.51a91.32,91.32,0,0,1,6.23,15l-14.19,17.74A8,8,0,0,0,199.87,123.66Z"/></svg>',
     'cloud-arrow-down': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"><path d="M80,128a80,80,0,1,1,80,80H72A56,56,0,1,1,85.92,97.74"/><path d="M144,112v56"/><path d="M120,144l24,24,24-24"/></svg>',
     'plus': '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"/></svg>',
@@ -2887,6 +2888,8 @@
     document.getElementById('filter-panel-btn')?.addEventListener('click', () => PanelManager.openTool('filters'));
     document.getElementById('import-btn')?.addEventListener('click', () => PanelManager.openTool('import'));
     document.getElementById('settings-btn')?.addEventListener('click', () => PanelManager.openTool('settings'));
+    document.getElementById('folders-btn')?.addEventListener('click', () => PanelManager.openTool('folders'));
+    FolderButton.init();
 
     // Render tool bodies when the tool panel opens
     document.addEventListener('toolpanel:rendered', (e) => {
@@ -2898,6 +2901,8 @@
         loadSettingsIntoPanel();
       } else if (type === 'import') {
         bindImportPanelBody();
+      } else if (type === 'folders') {
+        bindFoldersPanel();
       }
     });
 
@@ -3519,6 +3524,103 @@
   })();
 
   // --- Settings tool panel body (wired when the panel opens) ---
+  // The folder button's label: the one folder's name, or "N folders"; a dot when a
+  // folder needs attention (no access, can't be read).
+  const FolderButton = {
+    init() {
+      const $b = document.getElementById('folders-btn'), F = window.StelloFolders;
+      if (!$b) return;
+      const paint = () => {
+        const rows = F && F.supported ? F.list() : [];
+        const name = !F || !F.supported ? 'Folders' : rows.length === 0 ? 'Add folder' : rows.length === 1 ? rows[0].name : `${rows.length} folders`;
+        const warn = rows.some(f => f.status === 'needs-access' || f.status === 'error');
+        $b.innerHTML = `${icon('folder-simple')}<span class="folders-btn-name">${escHtml(name)}</span>${warn ? '<span class="folders-btn-dot" aria-hidden="true"></span>' : ''}`;
+        $b.setAttribute('aria-label', `Folders: ${name}${warn ? ', one needs attention' : ''}`);
+        $b.title = rows.map(f => f.name).join(', ') || 'Folders';
+      };
+      document.addEventListener('stello:folderschange', paint);
+      if (F && F.supported) F.load().then(paint); else paint();
+    },
+  };
+
+  // The bottom bar's folder button (one Canvas, Dec 2026) opens this popover: the
+  // folders Stello reads, add / replace / remove. It was a section of Settings.
+  function bindFoldersPanel() {
+    // Folders (folder engine plan 4b): the folders Stello reads and writes, with add /
+    // replace / remove and the one that takes new saves. The grid still comes from D1.
+    const $panel = document.querySelector('.panel-tool[data-tool="folders"]');
+    if (!$panel) return;
+    const $folders = $panel.querySelector('.settings-folders');
+    if ($folders) {
+      const F = window.StelloFolders;
+      const $list = $folders.querySelector('.settings-folders-list');
+      const $add = $folders.querySelector('.settings-folder-add');
+      const $hint = $folders.querySelector('.settings-folders-hint');
+      const paint = () => {
+        if (!$folders.isConnected) { document.removeEventListener('stello:folderschange', paint); return; }
+        if (!F || !F.supported) {
+          $list.innerHTML = '';
+          $add.hidden = true;
+          $hint.textContent = 'Folders open in Chrome, Edge or Arc on a computer. Google Drive and Dropbox come next.';
+          return;
+        }
+        const rows = F.list();
+        $list.innerHTML = rows.map(f => {
+          const state = f.reading ? 'Reading…'
+            : f.status === 'needs-access' ? 'Not reachable: allow access again'
+            : f.status === 'error' ? (f.error || 'Couldn’t read this folder')
+            : `${(f.count || 0).toLocaleString()} item${f.count === 1 ? '' : 's'} · read ${F.agoLabel(f.scannedAt)}`;
+          const saves = f.takesSaves ? '<span class="settings-folder-saves">New saves go here</span>'
+            : rows.length > 1 ? '<button type="button" class="settings-folder-action settings-folder-saves-btn" data-act="saves">Use for new saves</button>' : '';
+          return `<div class="settings-theme-row settings-folder" data-folder="${escAttr(f.id)}">
+            <div class="settings-folder-text">
+              <span class="settings-folder-name">${escHtml(f.name)}</span>
+              <span class="settings-folder-meta">${escHtml(state)}</span>
+              ${saves}
+            </div>
+            <div class="settings-folder-actions">
+              ${f.status === 'needs-access' ? '<button type="button" class="settings-folder-action" data-act="reconnect">Allow</button>' : ''}
+              <button type="button" class="settings-folder-action" data-act="replace">Replace</button>
+              <button type="button" class="settings-folder-action" data-act="remove">Remove</button>
+            </div>
+          </div>`;
+        }).join('');
+        $hint.textContent = rows.length
+          ? 'New saves and edits are written to these folders. Removing a folder only hides it here; its files stay as they are.'
+          : 'Add the folders your Stello items live in, such as iCloud Drive/Stello.';
+      };
+      const folderClashToast = (r) => {
+        if (r.duplicate) showToast(`${r.duplicate.name} is already added`);
+        else if (r.covered) showToast(`Already covered by ${r.covered.name}`);
+        else if (r.covers) showToast(`That folder holds ${r.covers.name}, which is already added`);
+      };
+      document.addEventListener('stello:folderschange', paint);
+      if (F && F.supported) F.load().then(paint); else paint();
+      $add.addEventListener('click', async () => {
+        try {
+          const r = await F.add();
+          if (r) folderClashToast(r);
+        } catch { showToast('Couldn’t open that folder'); }
+      });
+      $list.addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-act]');
+        const row = b && b.closest('[data-folder]');
+        if (!row) return;
+        const id = row.dataset.folder;
+        try {
+          if (b.dataset.act === 'reconnect') await F.reconnect(id);
+          if (b.dataset.act === 'saves') await F.setSavesFolder(id);
+          if (b.dataset.act === 'replace') {
+            const r = await F.replace(id);
+            if (r) folderClashToast(r);
+          }
+          if (b.dataset.act === 'remove') { await F.remove(id); showToast('Folder removed. Its files are untouched.'); }
+        } catch { showToast('Couldn’t change that folder'); }
+      });
+    }
+
+  }
+
   async function loadSettingsIntoPanel() {
     const $panel = document.querySelector('.panel-tool[data-tool="settings"]');
     if (!$panel) return;
@@ -3618,77 +3720,6 @@
         $link.addEventListener('click', () => Stello.signInWithApple({ link: true }));
       }
     })();
-
-    // Folders (folder engine plan 4b): the folders Stello reads and writes, with add /
-    // replace / remove and the one that takes new saves. The grid still comes from D1.
-    const $folders = $panel.querySelector('.settings-folders');
-    if ($folders) {
-      const F = window.StelloFolders;
-      const $list = $folders.querySelector('.settings-folders-list');
-      const $add = $folders.querySelector('.settings-folder-add');
-      const $hint = $folders.querySelector('.settings-folders-hint');
-      const paint = () => {
-        if (!$folders.isConnected) { document.removeEventListener('stello:folderschange', paint); return; }
-        if (!F || !F.supported) {
-          $list.innerHTML = '';
-          $add.hidden = true;
-          $hint.textContent = 'Folders open in Chrome, Edge or Arc on a computer. Google Drive and Dropbox come next.';
-          return;
-        }
-        const rows = F.list();
-        $list.innerHTML = rows.map(f => {
-          const state = f.reading ? 'Reading…'
-            : f.status === 'needs-access' ? 'Not reachable: allow access again'
-            : f.status === 'error' ? (f.error || 'Couldn’t read this folder')
-            : `${(f.count || 0).toLocaleString()} item${f.count === 1 ? '' : 's'} · read ${F.agoLabel(f.scannedAt)}`;
-          const saves = f.takesSaves ? '<span class="settings-folder-saves">New saves go here</span>'
-            : rows.length > 1 ? '<button type="button" class="settings-folder-action settings-folder-saves-btn" data-act="saves">Use for new saves</button>' : '';
-          return `<div class="settings-theme-row settings-folder" data-folder="${escAttr(f.id)}">
-            <div class="settings-folder-text">
-              <span class="settings-folder-name">${escHtml(f.name)}</span>
-              <span class="settings-folder-meta">${escHtml(state)}</span>
-              ${saves}
-            </div>
-            <div class="settings-folder-actions">
-              ${f.status === 'needs-access' ? '<button type="button" class="settings-folder-action" data-act="reconnect">Allow</button>' : ''}
-              <button type="button" class="settings-folder-action" data-act="replace">Replace</button>
-              <button type="button" class="settings-folder-action" data-act="remove">Remove</button>
-            </div>
-          </div>`;
-        }).join('');
-        $hint.textContent = rows.length
-          ? 'New saves and edits are written to these folders. Removing a folder only hides it here; its files stay as they are.'
-          : 'Add the folders your Stello items live in, such as iCloud Drive/Stello.';
-      };
-      const folderClashToast = (r) => {
-        if (r.duplicate) showToast(`${r.duplicate.name} is already added`);
-        else if (r.covered) showToast(`Already covered by ${r.covered.name}`);
-        else if (r.covers) showToast(`That folder holds ${r.covers.name}, which is already added`);
-      };
-      document.addEventListener('stello:folderschange', paint);
-      if (F && F.supported) F.load().then(paint); else paint();
-      $add.addEventListener('click', async () => {
-        try {
-          const r = await F.add();
-          if (r) folderClashToast(r);
-        } catch { showToast('Couldn’t open that folder'); }
-      });
-      $list.addEventListener('click', async (e) => {
-        const b = e.target.closest('[data-act]');
-        const row = b && b.closest('[data-folder]');
-        if (!row) return;
-        const id = row.dataset.folder;
-        try {
-          if (b.dataset.act === 'reconnect') await F.reconnect(id);
-          if (b.dataset.act === 'saves') await F.setSavesFolder(id);
-          if (b.dataset.act === 'replace') {
-            const r = await F.replace(id);
-            if (r) folderClashToast(r);
-          }
-          if (b.dataset.act === 'remove') { await F.remove(id); showToast('Folder removed. Its files are untouched.'); }
-        } catch { showToast('Couldn’t change that folder'); }
-      });
-    }
 
     // Bookmarklet (the web's Share Extension): opens save.html in a small window with
     // the page's link and title. Dragged to the bookmarks bar; a click here does nothing.
@@ -3877,8 +3908,8 @@
     }
 
     // ---- Tool panel rendering ----
-    const TOOL_TITLES = { filters: 'Filters', settings: 'Settings', import: 'Import URLs' };
-    const TOOL_TEMPLATES = { filters: 'tpl-filters', settings: 'tpl-settings', import: 'tpl-import' };
+    const TOOL_TITLES = { filters: 'Filters', settings: 'Settings', import: 'Import URLs', folders: 'Folders' };
+    const TOOL_TEMPLATES = { filters: 'tpl-filters', settings: 'tpl-settings', import: 'tpl-import', folders: 'tpl-folders' };
 
     function renderToolPanel(type) {
       const tpl = document.getElementById(TOOL_TEMPLATES[type]);
@@ -3950,13 +3981,14 @@
     }
 
     function updateToolButtons() {
-      ['filter-panel-btn', 'import-btn', 'settings-btn'].forEach(id => {
+      ['filter-panel-btn', 'import-btn', 'settings-btn', 'folders-btn'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.classList.remove('is-active');
       });
       const activeId = state.tool === 'filters' ? 'filter-panel-btn'
         : state.tool === 'import' ? 'import-btn'
         : state.tool === 'settings' ? 'settings-btn'
+        : state.tool === 'folders' ? 'folders-btn'
         : null;
       if (activeId) document.getElementById(activeId)?.classList.add('is-active');
     }
