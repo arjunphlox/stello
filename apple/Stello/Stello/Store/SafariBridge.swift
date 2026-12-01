@@ -63,6 +63,7 @@ enum SafariBridge {
         defaults?.set(out, forKey: bookmarksKey)
         defaults?.set(problems, forKey: bookmarksKey + ".problems")
         defaults?.set(sources.folders.count, forKey: bookmarksKey + ".folderCount")
+        sources.publishSavesTarget()
     }
 
     static func handle(_ data: Data) -> Data {

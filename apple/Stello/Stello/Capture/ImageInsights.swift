@@ -9,7 +9,7 @@ import Vision
 /// so it runs off the main thread; `ImageInsightsPass` feeds it and stores the results.
 nonisolated enum ImageInsights {
     /// Bump to re-read every item (`Item.imageInsightsVersion`).
-    static let version = 1
+    static let version = Item.currentImageInsightsVersion
 
     struct Swatch: Equatable, Sendable {
         /// The colour itself, `#rrggbb`.

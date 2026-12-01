@@ -112,3 +112,22 @@ extension Item: Hashable {
     static func == (lhs: Item, rhs: Item) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
 }
+
+// MARK: - Read from the cover (ImageInsights)
+
+extension Item {
+    /// Bump to re-read every item's cover (`imageInsightsVersion`).
+    nonisolated static let currentImageInsightsVersion = 1
+
+    /// The cover's main colours, `#rrggbb`, biggest first (`paletteJSON`).
+    var palette: [String] {
+        guard let json = paletteJSON, let list = try? JSONDecoder().decode([String].self, from: Data(json.utf8)) else { return [] }
+        return list
+    }
+
+    /// `paletteJSON` for a list of colours; nil when there are none.
+    nonisolated static func encodePalette(_ hexes: [String]) -> String? {
+        guard !hexes.isEmpty, let data = try? JSONEncoder().encode(hexes) else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+}

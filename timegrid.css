@@ -101,7 +101,7 @@ html:not(.view-calendar) #tg { display: none; }
 .tg-tb:hover { background: color-mix(in srgb, var(--card-hover) 85%, transparent); }
 #tg.fc .tg-tb { display: grid; }
 #tg.fc #tg-label { max-width: calc(100% - 52px); }
-#tg.fc #tg-top { max-width: calc(100% - 2 * var(--gutter, 24px) - 112px); }
+#tg.fc #tg-top { max-width: calc(100% - 2 * var(--gutter, 20px) - 112px); }
 #tg-menu [aria-current], #tg-sub [aria-current] { background: color-mix(in srgb, var(--text) 6%, transparent); }
 /* detail view, 4 s idle: the toolbar and the bottom bar fade out until the pointer moves */
 #tg-top, #tg-nav, html.view-calendar .bottom-bar { transition: opacity .2s; }
@@ -151,7 +151,7 @@ html.view-calendar .main-layout:has(.panel-tool) .content-inner { padding-right:
 html.view-calendar .panel-tool[data-tool="settings"] fieldset:has(#grid-columns) { display: none; }
 
 /* Saves in view, for screen readers and keyboard Tab: hidden until a button in it has focus */
-#tg-list:focus-within { clip: auto; width: auto; height: auto; margin: 0; overflow: auto; white-space: normal; z-index: 30; left: calc(var(--tg-inset, 24px) + 12px); top: 76px; max-height: 50vh; max-width: 320px; padding: 6px; border-radius: 12px; background: var(--bg-raised, #1d1d1d); border: 1px solid var(--border, rgba(255,255,255,.12)); }
+#tg-list:focus-within { clip: auto; width: auto; height: auto; margin: 0; overflow: auto; white-space: normal; z-index: 30; left: calc(var(--tg-inset, 20px) + 12px); top: 76px; max-height: 50vh; max-width: 320px; padding: 6px; border-radius: 12px; background: var(--bg-raised, #1d1d1d); border: 1px solid var(--border, rgba(255,255,255,.12)); }
 #tg-list ul { list-style: none; margin: 0; padding: 0; }
 #tg-list button { display: block; width: 100%; text-align: left; font: inherit; font-size: 13px; color: var(--text-primary, #eee); background: none; border: 0; border-radius: 8px; padding: 6px 8px; cursor: pointer; }
 #tg-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

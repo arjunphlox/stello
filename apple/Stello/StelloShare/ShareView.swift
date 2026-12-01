@@ -2,18 +2,31 @@ import SwiftUI
 
 enum SharePhase {
     case saving
-    case saved(title: String?)
+    /// folder: the folder the files went into; nil when the app writes them on its next open.
+    case saved(title: String?, folder: String?)
     case error(String)
+}
+
+/// What the person typed after saving: added to every saved item on Done.
+struct ShareEdits {
+    var note: String = ""
+    var tagsText: String = ""
+    var tags: [String] { tagsText.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
+    var isEmpty: Bool { note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && tags.isEmpty }
 }
 
 struct ShareView: View {
     let phase: SharePhase
     let onCancel: () -> Void
-    /// Canvases to offer after a web link is saved (empty: close on its own).
+    /// Canvases to offer after web links are saved.
     var canvases: [SafariSaveInbox.CanvasEntry] = []
     var onCanvas: ((SafariSaveInbox.CanvasEntry) -> Void)? = nil
-    var onDone: (() -> Void)? = nil
+    var onDone: ((ShareEdits) -> Void)? = nil
     @State private var picked: String?
+    @State private var edits = ShareEdits()
+    /// Any tap or typing keeps the sheet open; untouched, it closes on its own.
+    @State private var touched = false
+    @FocusState private var focused: Bool
 
     var body: some View {
         ZStack {
@@ -29,11 +42,11 @@ struct ShareView: View {
                     Text("Saving to Stello…")
                         .font(.headline.weight(.medium))
 
-                case .saved(let title):
+                case .saved(let title, let folder):
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 44))
                         .foregroundStyle(.green)
-                    Text("Saved ✓")
+                    Text("Saved")
                         .font(.headline.weight(.medium))
                     if let title {
                         Text(title)
@@ -42,8 +55,20 @@ struct ShareView: View {
                             .lineLimit(2)
                             .multilineTextAlignment(.center)
                     }
+                    Text(folder.map { "In your \($0) folder" } ?? "Goes into your folder when Stello opens")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    editFields
                     if !canvases.isEmpty {
                         canvasRow
+                    }
+                    Button("Done") { onDone?(edits) }
+                        .buttonStyle(.bordered)
+                        .frame(minHeight: 44)
+                    if !touched, canvases.isEmpty {
+                        Text("Closes in a moment. Tap to add a note or tags.")
+                            .font(.footnote)
+                            .foregroundStyle(.tertiary)
                     }
 
                 case .error(let message):
@@ -61,10 +86,49 @@ struct ShareView: View {
                 }
             }
             .padding(32)
+            .frame(maxWidth: 480)
+        }
+        .simultaneousGesture(TapGesture().onEnded { touched = true })
+        .onChange(of: focused) { _, isFocused in if isFocused { touched = true } }
+        .onChange(of: edits.note) { touched = true }
+        .onChange(of: edits.tagsText) { touched = true }
+        .task(id: phaseKey) {
+            // With canvases to pick from, it waits for a tap or Done (as before).
+            guard phaseKey == "saved", canvases.isEmpty else { return }
+            try? await Task.sleep(for: .seconds(3))
+            if !touched { onDone?(edits) }
         }
     }
 
-    /// "Add to a canvas": one tap puts the saved link on that canvas too.
+    private var phaseKey: String {
+        switch phase {
+        case .saving: "saving"
+        case .saved: "saved"
+        case .error: "error"
+        }
+    }
+
+    /// A note and tags for what was just saved.
+    private var editFields: some View {
+        VStack(spacing: 8) {
+            TextField("Add a note", text: $edits.note, axis: .vertical)
+                .lineLimit(1...4)
+                .focused($focused)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+            TextField("Tags, separated by commas", text: $edits.tagsText)
+                .textInputAutocapitalization(.never)
+                .focused($focused)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+        }
+        .font(.subheadline)
+        .padding(.top, 4)
+    }
+
+    /// "Add to a canvas": one tap puts the saved links on that canvas too.
     private var canvasRow: some View {
         VStack(spacing: 12) {
             Text(picked.map { "Added to \($0)" } ?? "Add to a canvas")
@@ -76,6 +140,7 @@ struct ShareView: View {
                     ForEach(canvases, id: \.id) { canvas in
                         Button {
                             guard picked == nil else { return }
+                            touched = true
                             picked = canvas.name
                             onCanvas?(canvas)
                         } label: {
@@ -92,10 +157,6 @@ struct ShareView: View {
                 }
                 .padding(.horizontal, 4)
             }
-            .frame(maxWidth: 420)
-            Button("Done") { onDone?() }
-                .buttonStyle(.bordered)
-                .frame(minHeight: 44)
         }
     }
 }

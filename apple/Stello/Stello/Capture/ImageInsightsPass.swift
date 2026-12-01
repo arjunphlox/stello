@@ -100,19 +100,9 @@ enum ImageInsightsPass {
             tags.append(ItemTag(name: s.name, category: "color", weight: ImageInsights.weight(forShare: s.share), source: "pixel"))
         }
         if tags != current { item.tags = tags }
-        let palette = paletteJSON(result.swatches.map(\.hex))
+        let palette = Item.encodePalette(result.swatches.map(\.hex))
         if item.paletteJSON != palette { item.paletteJSON = palette }
         if item.imageText != result.text { item.imageText = result.text }
-    }
-
-    nonisolated static func paletteJSON(_ hexes: [String]) -> String? {
-        guard !hexes.isEmpty, let data = try? JSONEncoder().encode(hexes) else { return nil }
-        return String(decoding: data, as: UTF8.self)
-    }
-
-    static func palette(of item: Item) -> [String] {
-        guard let json = item.paletteJSON, let list = try? JSONDecoder().decode([String].self, from: Data(json.utf8)) else { return [] }
-        return list
     }
 
     /// True when someone used the keyboard or pointer in the last few seconds. iPhone and

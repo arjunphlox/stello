@@ -95,7 +95,7 @@ struct ImageInsightsTests {
         #expect(colours.first { $0.name == "pink" }?.source == "manual")
         #expect(colours.first { $0.name == "navy" }?.source == "pixel")
         #expect(item.tags.contains { $0.name == "editorial" })
-        #expect(ImageInsightsPass.palette(of: item) == ["#1f2f6b", "#ff4fa3"])
+        #expect(item.palette == ["#1f2f6b", "#ff4fa3"])
         #expect(item.imageText == "SALE 50%")
     }
 
@@ -129,7 +129,7 @@ struct ImageInsightsTests {
         let context = ModelContext(container)
         let item = Item(title: "Screenshot")
         context.insert(item)
-        item.paletteJSON = ImageInsightsPass.paletteJSON(["#ffffff", "#0a84ff"])
+        item.paletteJSON = Item.encodePalette(["#ffffff", "#0a84ff"])
         item.imageText = "Sign in\nForgot password?"
         let (wire, exts) = FolderSources.wire(item)
         var paths = Set<String>()
@@ -144,7 +144,7 @@ struct ImageInsightsTests {
         let copy = Item(title: "")
         context.insert(copy)
         SyncWire.apply(row, to: copy, skipping: [])
-        #expect(ImageInsightsPass.palette(of: copy) == ["#ffffff", "#0a84ff"])
+        #expect(copy.palette == ["#ffffff", "#0a84ff"])
         #expect(copy.imageText == "Sign in\nForgot password?")
         #expect(copy.imageInsightsVersion == ImageInsights.version)
     }

@@ -92,6 +92,7 @@
               ],
             },
             { "path": "RuleBasedFallbackEnricher.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "SaveToStelloIntent.swift", "target-membership": [ "Stello/compile-sources" ] },
             {
               "path": "RuleTagger.swift",
               "target-membership": [
@@ -195,7 +196,27 @@
             { "path": "FolderSourcesRead.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "FolderReader.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "FolderWriteObserver.swift", "target-membership": [ "Stello/compile-sources" ] },
-            { "path": "FolderWriter.swift", "target-membership": [ "Stello/compile-sources" ] },
+            {
+              "path": "FolderWriter.swift",
+              "target-membership": [
+                "Stello/compile-sources",
+                "StelloShare/compile-sources",
+              ],
+            },
+            {
+              "path": "FolderItemWire.swift",
+              "target-membership": [
+                "Stello/compile-sources",
+                "StelloShare/compile-sources",
+              ],
+            },
+            {
+              "path": "ExtensionFolderWrites.swift",
+              "target-membership": [
+                "Stello/compile-sources",
+                "StelloShare/compile-sources",
+              ],
+            },
             { "path": "SafariBridge.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "SafariInbox.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "ItemFilter.swift", "target-membership": [ "Stello/compile-sources" ] },
@@ -223,7 +244,13 @@
             { "path": "ProfileSync.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "SyncAPI.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "SyncBridge.swift", "target-membership": [ "Stello/compile-sources" ] },
-            { "path": "SyncWire.swift", "target-membership": [ "Stello/compile-sources" ] },
+            {
+              "path": "SyncWire.swift",
+              "target-membership": [
+                "Stello/compile-sources",
+                "StelloShare/compile-sources",
+              ],
+            },
             { "path": "WebInboxProcessor.swift", "target-membership": [ "Stello/compile-sources" ] },
           ],
         }, {

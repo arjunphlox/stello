@@ -115,7 +115,7 @@ enum SyncWire {
     static func webPath(of image: ItemImage) -> String? {
         if let p = image.remotePath { return p }
         guard let url = image.sourceURL.flatMap(URL.init(string:)) else { return nil }
-        if url.host == SyncAPI.baseURL.host, url.path.hasPrefix("/img/") { return url.path }
+        if url.host == WorkerSorter.baseURL.host, url.path.hasPrefix("/img/") { return url.path }
         // An external cover we never stored (og:image URL): the web can show it as is.
         if image.data == nil, url.scheme?.hasPrefix("http") == true { return url.absoluteString }
         return nil
@@ -184,14 +184,14 @@ enum SyncWire {
         // Only a folder file carries these (a new item read from a file); D1 rows never do.
         var hasInsights = false
         if !skip.contains("palette"), let p = v["palette"] {
-            set("palette", \.paletteJSON, (p as? [String]).flatMap(ImageInsightsPass.paletteJSON))
+            set("palette", \.paletteJSON, (p as? [String]).flatMap(Item.encodePalette))
             if !(p is NSNull) { hasInsights = true }
         }
         if !skip.contains("image_text"), let t = v["image_text"] {
             set("image_text", \.imageText, (t as? String).flatMap { $0.isEmpty ? nil : $0 })
             if !(t is NSNull) { hasInsights = true }
         }
-        if hasInsights, item.imageInsightsVersion < ImageInsights.version { item.imageInsightsVersion = ImageInsights.version }
+        if hasInsights, item.imageInsightsVersion < Item.currentImageInsightsVersion { item.imageInsightsVersion = Item.currentImageInsightsVersion }
     }
 
     /// Image rows the item should gain or lose to match the row. New images come back
@@ -216,7 +216,7 @@ enum SyncWire {
                 label: entry["label"] as? String, role: entry["role"] as? String ?? "cover"
             )
             image.remotePath = path.hasPrefix("/img/") ? path : nil
-            image.sourceURL = path.hasPrefix("http") ? path : SyncAPI.baseURL.appending(path: String(path.dropFirst())).absoluteString
+            image.sourceURL = path.hasPrefix("http") ? path : WorkerSorter.baseURL.appending(path: String(path.dropFirst())).absoluteString
             context.insert(image)
             image.item = item
             downloads.append((image, path))
@@ -235,7 +235,7 @@ enum SyncWire {
         context.insert(item)
         apply(row, to: item, skipping: [])
         if queueClassify, needsClassify(item) {
-            item.enrichmentStatus = WebLibraryImporter.awaitingClassifyStatus
+            item.enrichmentStatus = WorkerSorter.unsortedStatus
         }
         let downloads = applyImages(row, to: item)
         return (item, downloads)
