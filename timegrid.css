@@ -111,7 +111,7 @@ html.tg-fc.tg-idle #tg-top, html.tg-fc.tg-idle #tg-nav, html.view-calendar.tg-fc
 html.view-calendar.tg-fc #tg-acts { display: flex; }
 html.view-calendar.tg-fc .bottom-bar .bar-search,
 html.view-calendar.tg-fc .bottom-bar #filter-panel-btn,
-html.view-calendar.tg-fc .bottom-bar .view-switch { display: none; }
+html.view-calendar.tg-fc .bottom-bar .bar-folders { display: none; }
 #tg-acts a, #tg-acts button { flex: 0 1 auto; min-width: 0; height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 22px; background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--text); font: inherit; font-size: 14px; display: flex; gap: 8px; align-items: center; cursor: pointer; text-decoration: none; white-space: nowrap; }
 #tg-acts svg { width: 17px; height: 17px; flex: none; }
 #tg-acts a:hover, #tg-acts button:hover { background: color-mix(in srgb, var(--bg-secondary) 85%, var(--text) 8%); }
