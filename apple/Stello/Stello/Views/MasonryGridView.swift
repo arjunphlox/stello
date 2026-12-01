@@ -202,6 +202,10 @@ struct MasonryGridView: View {
             // The sheet is the compact (iPhone) Settings; wider layouts show the side
             // panel, so -screenshotSettingsPanel there must not open both.
             let args = ProcessInfo.processInfo.arguments
+            // Screenshot runs: `-screenshotSearch "blue packaging from march"` types a search.
+            if let i = args.firstIndex(of: "-screenshotSearch"), i + 1 < args.count {
+                searchText = args[i + 1]
+            }
             let wantsSettings = args.contains(where: {
                 ["-screenshotSettings", "-screenshotUserPrefs", "-screenshotSettingsPanel",
                  "-screenshotAccentsDark", "-screenshotAccentsLight"].contains($0)
