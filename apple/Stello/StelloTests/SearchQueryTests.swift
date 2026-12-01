@@ -62,4 +62,16 @@ struct SearchQueryTests {
                                       selectedTagNames: [], now: now)
         #expect(result.map(\.title) == ["Blue packaging box"])
     }
+
+    @Test("A tapped word keeps the time phrase")
+    func tappedWordKeepsTime() {
+        #expect(SearchQuery.parse("cappuccino place from march").replacingWords(with: "espresso") == "espresso from march")
+        #expect(SearchQuery.parse("cappuccino place").replacingWords(with: "espresso") == "espresso")
+    }
+
+    @Test("Suggested words are single, new and specific")
+    func suggestedWordsCleaned() {
+        let words = SearchSuggestions.clean(["Coffee", "coffee shop", "design", "Latte!", "cup"], excluding: ["shop"])
+        #expect(words == ["coffee", "latte", "cup"])
+    }
 }

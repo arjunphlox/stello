@@ -6,6 +6,8 @@ nonisolated struct SearchQuery: Equatable, Sendable {
     /// Lowercased words left after the time phrase is taken out.
     let words: [String]
     let time: SearchTime?
+    /// The time phrase as typed ("from march"), kept when a suggested word replaces the words.
+    var timeText: String? = nil
 
     var isEmpty: Bool { words.isEmpty && time == nil }
 
@@ -23,8 +25,13 @@ nonisolated struct SearchQuery: Equatable, Sendable {
         var tokens = raw.lowercased()
             .split(whereSeparator: { $0.isWhitespace || $0 == "," })
             .map(String.init)
-        let time = takeTime(from: &tokens)
-        return SearchQuery(words: tokens, time: time)
+        let taken = takeTime(from: &tokens)
+        return SearchQuery(words: tokens, time: taken?.time, timeText: taken?.text)
+    }
+
+    /// The search after tapping a suggested word: that word, plus any time phrase.
+    func replacingWords(with word: String) -> String {
+        [word, timeText].compactMap { $0 }.joined(separator: " ")
     }
 
     // MARK: - Time phrases
@@ -38,7 +45,7 @@ nonisolated struct SearchQuery: Equatable, Sendable {
     ]
 
     /// Finds the first time phrase, removes it (and a "from"/"in" before it) from `tokens`.
-    private static func takeTime(from tokens: inout [String]) -> SearchTime? {
+    private static func takeTime(from tokens: inout [String]) -> (time: SearchTime, text: String)? {
         for i in tokens.indices {
             let word = tokens[i]
             var found: (SearchTime, Int)?   // time, tokens used from i
@@ -65,8 +72,9 @@ nonisolated struct SearchQuery: Equatable, Sendable {
             guard let (time, used) = found else { continue }
             var start = i
             if start > 0, leadIns.contains(tokens[start - 1]) { start -= 1 }
+            let text = tokens[start..<(i + used)].joined(separator: " ")
             tokens.removeSubrange(start..<(i + used))
-            return time
+            return (time, text)
         }
         return nil
     }
