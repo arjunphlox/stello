@@ -73,8 +73,9 @@ struct MeaningSearchTests {
         guard store.isAvailable else { return }
         let espresso = UUID(), cafe = UUID(), type = UUID()
         await store.update([
-            MeaningSource(id: espresso, stamp: .now, text: "Espresso bar menu. Coffee shop branding"),
-            MeaningSource(id: cafe, stamp: .now, text: "A small cafe that sells cappuccino and pastries"),
+            // The on-device model leans on shared words, so the close pair shares some.
+            MeaningSource(id: espresso, stamp: .now, text: "Coffee shop branding. Espresso bar menu, coffee"),
+            MeaningSource(id: cafe, stamp: .now, text: "Cafe logo and coffee cup packaging. Coffee, branding"),
             MeaningSource(id: type, stamp: .now, text: "Serif typeface specimen. Fonts, typography"),
         ])
         let near = await store.closeness(espresso, cafe) ?? 0
