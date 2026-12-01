@@ -194,8 +194,10 @@
             { "path": "SafariInbox.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "ItemFilter.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "ItemSearchBlob.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "MeaningIndex.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "OptacosImporter.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "SampleCoverGenerator.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "SearchQuery.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "SeedData.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "ScaleCheck.swift", "target-membership": [ "Stello/compile-sources" ] },
             {
@@ -332,6 +334,7 @@
         { "path": "ResourceKindTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "RevisitTrackingTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "SearchBlobTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
+        { "path": "MeaningSearchTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "ProfileSyncTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "CanvasDocTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "CanvasLayer2Tests.swift", "target-membership": [ "StelloTests/compile-sources" ] },

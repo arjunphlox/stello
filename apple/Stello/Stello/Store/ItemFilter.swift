@@ -7,13 +7,22 @@ enum ItemFilter {
         searchText: String,
         selectedTagNames: Set<String>,
         selectedWeekKey: String? = nil,
-        needsReviewOnly: Bool = false
+        needsReviewOnly: Bool = false,
+        meaningHits: Set<UUID> = [],
+        now: Date = .now
     ) -> [Item] {
         var result = items
 
-        if !searchText.isEmpty {
-            let q = searchText.lowercased()
-            result = result.filter { ItemSearchBlob.build(for: $0).contains(q) }
+        // Words: every word appears in the item's text. Meaning: the on-device
+        // fingerprints (`MeaningStore.search`) found it close to the words. A time
+        // phrase ("from March", "last week") narrows both by the date saved.
+        let query = SearchQuery.parse(searchText)
+        if !query.isEmpty {
+            result = result.filter { item in
+                guard query.matchesTime(item.addedAt, now: now) else { return false }
+                if query.words.isEmpty { return true }
+                return meaningHits.contains(item.id) || query.matchesWords(ItemSearchBlob.build(for: item))
+            }
         }
 
         if !selectedTagNames.isEmpty {

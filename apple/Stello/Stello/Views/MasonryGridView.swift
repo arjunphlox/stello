@@ -103,6 +103,8 @@ struct MasonryGridView: View {
     private var isCompactPhone: Bool { !embedInPanelLayout && horizontalSizeClass == .compact }
 
     @State private var searchText = ""
+    /// Items the on-device meaning search found for `searchText` (see `MeaningStore`).
+    @State private var meaningHits: Set<UUID> = []
     @State private var showFilterSheet = false
     @State private var showSettings = false
     @State private var showCapture = false
@@ -143,7 +145,8 @@ struct MasonryGridView: View {
             allItems,
             searchText: searchText,
             selectedTagNames: selectedTagNames,
-            needsReviewOnly: needsReviewOnly
+            needsReviewOnly: needsReviewOnly,
+            meaningHits: meaningHits
         )
         cachedTagFilteredItems = tagFiltered
         // The calendar dims what doesn't match.
@@ -214,7 +217,23 @@ struct MasonryGridView: View {
         }
         .onChange(of: searchText) { _, text in
             if !text.isEmpty { libraryWindow?.loadAll() }
+            meaningHits = []
             refreshFilterCaches()
+        }
+        // Word matches show at once; meaning matches join a moment later, off the main thread.
+        .task(id: searchText) {
+            let words = SearchQuery.parse(searchText).text
+            var hits: Set<UUID> = []
+            if words.count >= 3 {
+                try? await Task.sleep(for: .milliseconds(200))
+                if Task.isCancelled { return }
+                hits = Set(await MeaningStore.shared.search(words).keys)
+                if Task.isCancelled { return }
+            }
+            if hits != meaningHits {
+                meaningHits = hits
+                refreshFilterCaches()
+            }
         }
         .onChange(of: selectedTagNames) { _, _ in refreshFilterCaches() }
         // Search, filters and the timeline work on the whole library.
