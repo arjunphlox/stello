@@ -7,13 +7,20 @@ enum ItemFilter {
         searchText: String,
         selectedTagNames: Set<String>,
         selectedWeekKey: String? = nil,
-        needsReviewOnly: Bool = false
+        needsReviewOnly: Bool = false,
+        now: Date = .now
     ) -> [Item] {
         var result = items
 
-        if !searchText.isEmpty {
-            let q = searchText.lowercased()
-            result = result.filter { ItemSearchBlob.build(for: $0).contains(q) }
+        // Every word appears somewhere in the item's text, in any order. A time
+        // phrase ("from March", "last week") narrows by the date saved.
+        let query = SearchQuery.parse(searchText)
+        if !query.isEmpty {
+            result = result.filter { item in
+                guard query.matchesTime(item.addedAt, now: now) else { return false }
+                if query.words.isEmpty { return true }
+                return query.matchesWords(ItemSearchBlob.build(for: item))
+            }
         }
 
         if !selectedTagNames.isEmpty {
