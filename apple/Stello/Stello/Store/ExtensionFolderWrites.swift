@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import os
 
 /// Saves made outside the app (the iPhone/iPad share sheet) write their own file into the
 /// folder that takes new saves, so the save reaches the folder (and iCloud Drive, and every
