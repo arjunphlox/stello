@@ -8,10 +8,52 @@ import AppKit
 import UIKit
 #endif
 
+/// The calendar's detail view and its Details: the picture picked in the Details'
+/// pictures (first in the panel, Arjun Nov 30 2026) shows in the detail view.
+@MainActor @Observable final class DetailViewState {
+    static let shared = DetailViewState()
+    /// The save the detail view shows; nil while it's closed.
+    var slug: String?
+    /// The picture it shows when that isn't the cover.
+    var id: PersistentIdentifier?
+    var selection: Binding<PersistentIdentifier?> { Binding(get: { self.id }, set: { self.id = $0 }) }
+    /// The detail view's toolbar and bottom bar hide after 4 s with no pointer movement
+    /// or touch (Arjun, Nov 30 2026); moving or touching brings them back.
+    var chromeHidden = false
+    @ObservationIgnored var lastActivity = Date()
+    @ObservationIgnored private var idleLoop: Task<Void, Never>?
+    static let idleDelay: TimeInterval = 4
+
+    /// Pointer moved, a touch, a key or a scroll: show the chrome and restart the wait.
+    func poke() {
+        lastActivity = Date()
+        if chromeHidden { withAnimation(.easeOut(duration: 0.2)) { chromeHidden = false } }
+    }
+    /// Runs while the detail view is open (slug set).
+    func startIdle() {
+        poke()
+        guard idleLoop == nil else { return }
+        idleLoop = Task { @MainActor [weak self] in
+            while let self, self.slug != nil, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(500))
+                if !self.chromeHidden, self.slug != nil, Date().timeIntervalSince(self.lastActivity) >= Self.idleDelay {
+                    withAnimation(.easeOut(duration: 0.3)) { self.chromeHidden = true }
+                }
+            }
+            self?.idleLoop = nil
+        }
+    }
+    func stopIdle() { idleLoop?.cancel(); idleLoop = nil; chromeHidden = false }
+}
+
 /// Cover image + horizontal thumbnail strip with PhotosPicker add control.
 struct DetailImageStrip: View {
     @Bindable var item: Item
     var bleedsToTop: Bool = false
+    /// The detail view's pictures (calendar, first in its Details): thumbnails, Add and
+    /// Set as cover only; the picture they pick shows in the detail view through `selection`.
+    var stripOnly = false
+    var selection: Binding<PersistentIdentifier?>? = nil
     @Environment(\.appTheme) private var theme
     @Environment(\.modelContext) private var context
 
@@ -26,7 +68,7 @@ struct DetailImageStrip: View {
     }
 
     private var displayedImage: ItemImage? {
-        if let id = previewImageID,
+        if let id = selection?.wrappedValue ?? previewImageID,
            let match = images.first(where: { $0.persistentModelID == id }) {
             return match
         }
@@ -40,8 +82,29 @@ struct DetailImageStrip: View {
 
     var body: some View {
         VStack(spacing: bleedsToTop ? 8 : 8) {
-            mainImage
-            thumbnailStrip
+            if !stripOnly { mainImage }
+            if stripOnly {
+                HStack(spacing: 8) {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(images, id: \.persistentModelID) { image in thumbnailButton(for: image) }
+                            addImageControl
+                        }
+                    }
+                    if let displayed = displayedImage, !displayed.isPrimary, displayed.hasRenderableCoverData {
+                        Button { setAsCover(displayed) } label: {
+                            Label("Set as cover", systemImage: "scope")
+                                .font(.karst(size: 13)).foregroundStyle(theme.textPrimary)
+                                .padding(.horizontal, 12).frame(height: 32)
+                                .background(Capsule().fill(theme.surfaceRaised))
+                                .overlay(Capsule().stroke(theme.border, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            } else {
+                thumbnailStrip
+            }
         }
         .overlay {
             if isDropTargeted {
@@ -118,6 +181,7 @@ struct DetailImageStrip: View {
         let isPreview = displayedImage?.persistentModelID == image.persistentModelID
         return Button {
             previewImageID = image.persistentModelID
+            selection?.wrappedValue = image.persistentModelID
         } label: {
             ZStack(alignment: .bottomTrailing) {
                 if image.hasRenderableCoverData {
@@ -174,6 +238,7 @@ struct DetailImageStrip: View {
             img.isPrimary = img.persistentModelID == image.persistentModelID
         }
         previewImageID = image.persistentModelID
+        selection?.wrappedValue = nil   // the cover shows
         item.updatedAt = .now
         try? context.save()
     }
@@ -187,6 +252,7 @@ struct DetailImageStrip: View {
         if item.images == nil { item.images = [] }
         item.images?.append(img)
         previewImageID = img.persistentModelID
+        selection?.wrappedValue = img.persistentModelID
         item.updatedAt = .now
         try? context.save()
     }

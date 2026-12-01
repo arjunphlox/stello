@@ -40,8 +40,31 @@ Every chunk must pass both tests before it merges:
 
 Budgets: launch to first view under 1 s, no stall over 50 ms while panning on web, under 100 ms on the Mac check, memory under 500 MB.
 
+## Done after the chunks (PRs #132–#135, 2026-11-30)
+
+- Constellation lives on the calendar's own stage (prototype): frame, pill (names the canvas; Save, your canvases, This week, Delete), the Stello card at the centre, this week laid out loosely, saves glide between views, Recent dot only, drag to move, lines to related saves, drop to group, group pills (+ Maybe), faint search matches, Near it on this canvas, On canvas. Canvases stay on D1 / CanvasStore (274-wide units, scaled to the calendar's 200). The old canvas screen no longer shows.
+- Full view: a thumbnail strip between the picture and the bar (tap, Set as cover, Add); Details no longer repeats the picture; iPhone Details sit under the picture in a rounded box; short pictures sit mid-frame; a black pill behind the Mac window buttons.
+- Old grid and Split removed (web and Apple). `CanvasViewMode.split` stays only to read old settings.
+- HTML entities decode on load and import (web, Worker, folder reader, Apple + a one-time repair).
+- Calendar: right-click works on web cards; Mac edge dots show their label; hover titles are light in both themes and hide on small cards; zoomed out, each week and month sits in a rounded box.
+
+## Toolbar and detail view (2026-11-30)
+
+- No outline and no edge dots (calendar and Constellation); the jump menu's Recent / This week replace the Recent dot.
+- The top toolbar is liquid glass at the bottom bar's height (44 web and iPhone, 40 Mac and iPad), one gutter from the top; the Mac window buttons centre on it.
+- "Detail view" (was full view): the picture starts one gutter below the toolbar and ends one gutter above the bar; older / newer sit at the top right on the toolbar's line.
+- The pictures (thumbnails, Add, Set as cover) are the first section of Details (web panel, Mac panel, iPhone inline box); the strip under the picture is gone.
+- An empty day's dot is as wide as its 24 slot, so dots sit 16 apart like saves and columns (at least 3 px on screen).
+
+## Detail view polish and no empty days (2026-11-30)
+
+- The Stello card's fill uses the detail view's box (below the toolbar), all four corners round; no backing behind the Mac window buttons.
+- Detail view: after 4 s with no pointer movement, touch, key or scroll, the toolbar (Mac window buttons too) and the bottom bar fade out; any of those brings them back. Touch devices: a tap.
+- Stello title in card units across the card's longer side, so a tall iPhone card keeps the wide card's proportions; the tagline shows once the title is 30.
+- Jump menu: each year is a sub-menu of its months; every count on its label's line.
+- Only days with saves get a column: no empty-day dots, and empty weeks and rows take no room.
+
 ## Still open
 
-- Constellation does not yet show the Stello card at its centre, and it has no "Save as" for a changed canvas. It starts empty with an "Add this week's saves" button. It does not fill itself, because a canvas that is still loading from the server could look empty.
-- The old grid's code is still in the tree behind the calendar switch. Remove it once the calendar has run for a while.
-- The `view-split` CSS and the Apple `CanvasViewMode.split` case are kept only so old saved settings still read.
+- Apple canvas count before and after (Arjun to check the canvas list).
+- The Constellation's old extras (Similarity / Intent layers, notes, links, marks, export) don't show; their data stays in the canvas files.

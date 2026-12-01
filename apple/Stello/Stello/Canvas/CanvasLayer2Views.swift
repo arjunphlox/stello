@@ -127,7 +127,14 @@ struct CanvasDocBox: View {
                         renaming = true
                     }
                 }
-                Button("Save as a New Canvas") { Task { await store.newCanvas(copy: true) } }
+                Button("Save as a New Canvas…") {
+                    // The copy opens and asks for its name; the pill then shows it (web: the same).
+                    Task {
+                        await store.newCanvas(copy: true)
+                        newName = store.doc.name
+                        renaming = true
+                    }
+                }
                 Button("Rename…") {
                     newName = store.doc.name
                     renaming = true

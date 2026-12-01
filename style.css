@@ -443,47 +443,6 @@ html.arriving-from-login .header {
 }
 .grid-sentinel { height: 1px; }
 
-/* === WEEK TIMELINE (left gutter, Mac app parity) ===
-   Lives in the content-inner's left padding. One bar per week spans that
-   week's cards; hover thickens it and shows the week, click filters. */
-.timeline {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(-1 * var(--gutter, 24px));
-  width: var(--gutter, 24px);
-  cursor: pointer;
-  z-index: 5;
-  touch-action: none; /* touch drags scrub weeks instead of scrolling */
-}
-.timeline-bars { position: absolute; inset: 0; pointer-events: none; }
-.timeline-bar {
-  position: absolute;
-  left: calc((var(--gutter, 24px) - 3px) / 2);
-  width: 3px;
-  border-radius: 1.5px;
-  background: color-mix(in srgb, var(--text-dim) 50%, transparent);
-  transition: width 0.2s ease-out, background 0.2s ease-out;
-}
-.timeline-bar.is-spy { background: color-mix(in srgb, var(--accent) 55%, transparent); }
-.timeline-bar.is-selected { background: var(--accent); }
-.timeline-bar.is-hover { background: var(--accent); width: 5px; }
-.timeline-label {
-  position: absolute;
-  left: calc((var(--gutter, 24px) - 3px) / 2 + 9px);
-  padding: 4px 8px;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--accent-contrast);
-  box-shadow: 0 0 0 0.5px rgba(255, 255, 255, 0.45);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.2;
-  white-space: nowrap;
-  pointer-events: none;
-  z-index: 60;
-}
-.timeline-label[hidden] { display: none; }
 
 /* === BOTTOM FLOATING CONTROL BAR (Mac app parity) ===
    Add · Filters · Search · Profile. Sticky to the bottom of the grid
@@ -2609,6 +2568,18 @@ button.sub-ref:hover { border-color: var(--accent); }
 }
 .sub-add-tile svg { width: 16px; height: 16px; }
 .sub-add-tile:hover { color: var(--text); }
+/* The detail view's pictures, first in the panel: thumbnails, Add, Set as cover */
+.sub-pics { flex-direction: row; align-items: center; gap: 8px; }
+.sub-pics .sub-thumbs { flex: 1 1 auto; min-width: 0; padding: 0; }
+.sub-pics-cover {
+  flex: none; display: inline-flex; align-items: center; gap: 4px;
+  height: 32px; padding: 0 12px;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--card-bg); color: var(--text);
+  font: inherit; font-size: 0.75rem; cursor: pointer;
+}
+.sub-pics-cover svg { width: 12px; height: 12px; }
+.sub-pics-cover:hover { background: var(--card-hover); }
 .sub-notes h1, .sub-notes h2, .sub-notes h3, .sub-notes h4 {
   font-size: 0.9rem; font-weight: 500; color: var(--text); margin: 0.6em 0 0.2em;
 }
@@ -2776,28 +2747,6 @@ button.sub-ref:hover { border-color: var(--accent); }
 .card:has(.card-review-badge) .card-url-pill { max-width: calc(100% - 44px); }
 .active-filter-review { background: var(--text); color: var(--bg); }
 
-/* ---- Settings: grid columns (Mac: Grid stepper) ---- */
-.grid-columns { justify-content: space-between; }
-.grid-columns .grid-columns-label { color: var(--text); font-size: 0.78rem; }
-.grid-columns-stepper {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  overflow: hidden;
-  background: var(--card-bg);
-}
-.grid-columns-stepper button {
-  width: 30px;
-  height: 26px;
-  border: 0;
-  background: transparent;
-  color: var(--text);
-  font-size: 0.9rem;
-  cursor: pointer;
-}
-.grid-columns-stepper button + button { border-left: 1px solid var(--border); }
-.grid-columns-stepper button:hover:not(:disabled) { background: var(--border); }
-.grid-columns-stepper button:disabled { opacity: 0.35; cursor: default; }
 .settings-hint { margin: 0; font-size: 0.7rem; color: var(--text-dim); }
 
 /* === PROFILE HEADER (settings) — the Mac's ProfileHeaderRow === */
@@ -3282,33 +3231,6 @@ html.view-canvas .bottom-bar {
 }
 html.view-canvas .main-layout:has(.panel) .bottom-bar { right: 12px; }
 
-/* === Split view: grid on the left half, canvas on the right === */
-/* The canvas is a panel inside the app, like the item panel: inset from the
-   edges by the same gap as the header and grid, rounded, with its own
-   controls and zoom inside it. */
-html.view-split .main-content { flex: 0 0 46%; max-width: 46%; }
-html.view-split .content-inner { padding-right: 12px; }
-html.view-split .main-layout > .lc {
-  position: relative; inset: auto; flex: 1 1 auto; min-width: 0;
-  margin: var(--gap-top) var(--gap-right) var(--gap-bottom) 12px;
-  border: 1px solid var(--border); border-radius: 12px;
-  background: var(--bg-secondary);
-}
-html.view-split .main-layout > .lc .lc-stage { border-radius: inherit; }
-html.view-split .main-layout:has(.panel) .main-content { flex-basis: 34%; max-width: 34%; }
-html.view-split .main-layout:has(.panel) > .lc { margin-right: 12px; }
-html.view-split .lc-controls { top: 12px; right: 12px; }
-html.view-split .lc > .lc-zoom { display: flex; position: absolute; z-index: 6; right: 12px; bottom: 12px; }
-@media (max-width: 768px) {
-  /* Phones: grid on top, canvas panel below. */
-  html.view-split .main-layout { flex-direction: column; }
-  html.view-split .main-content { flex: 0 0 50%; max-width: none; height: 50%; }
-  html.view-split .content-inner { padding-right: var(--gap-right); }
-  html.view-split .main-layout > .lc { margin: 0 var(--gap-right) var(--gap-bottom) var(--gap-left); }
-  html.view-split .lc > .lc-zoom { display: none !important; }
-  html.view-split .lc-controls { left: 12px; right: 12px; top: 12px; bottom: auto; }
-}
-html.view-split .lc-hint { display: none; }
 .lc-stage.is-drop-target { box-shadow: inset 0 0 0 2px var(--accent); }
 .lc-drag-ghost {
   position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; border-radius: 10px; overflow: hidden;
@@ -3316,18 +3238,35 @@ html.view-split .lc-hint { display: none; }
 }
 .lc-drag-ghost img, .lc-drag-ghost > div { width: 100%; height: 100%; object-fit: cover; display: block; }
 html.is-dragging-in, html.is-dragging-in * { cursor: grabbing !important; user-select: none; }
-html.view-split .grid-container .card[data-slug] { cursor: grab; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-html.view-split .grid-container .card img { -webkit-user-drag: none; }
 .grid-container .card.is-picked { transform: scale(0.96); opacity: 0.6; transition: transform 0.15s, opacity 0.15s; }
 .grid-container .card.on-canvas .card-visual-area::after {
   content: ''; position: absolute; top: 10px; left: 10px; width: 10px; height: 10px; border-radius: 50%;
   background: var(--accent); box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.35); z-index: 3;
 }
-html:not(.view-split):not(.view-canvas) .grid-container .card.on-canvas .card-visual-area::after { display: none; }
+html:not(.view-canvas) .grid-container .card.on-canvas .card-visual-area::after { display: none; }
+
+/* The Stello card at the centre of Constellation (world units, like the
+   calendar's: title 5.5% of the width, count and tagline 1.5%, inset 2%). */
+.lc-stello {
+  position: absolute; border-radius: 8px; background: var(--accent); pointer-events: none;
+  color: var(--accent-contrast); overflow: hidden;
+}
+.lc-st-t {
+  position: absolute; left: 11px; bottom: 11px; font-size: 31px; line-height: .8;
+  letter-spacing: -.03em; white-space: nowrap;
+}
+.lc-st-t sup {
+  position: relative; top: -3px; padding-left: 2px; font-size: 8.5px; letter-spacing: 0; vertical-align: top;
+  color: color-mix(in srgb, var(--accent-contrast) 55%, transparent);
+}
+.lc-st-g {
+  position: absolute; right: 11px; bottom: 11px; font-size: 8.5px; line-height: 1; white-space: nowrap;
+  color: color-mix(in srgb, var(--accent-contrast) 55%, transparent);
+}
 
 /* Empty canvas */
 .lc-empty-state {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 4;
+  position: absolute; left: 50%; bottom: 110px; transform: translateX(-50%); z-index: 4;
   width: min(360px, calc(100% - 48px)); text-align: center; color: var(--text-secondary);
 }
 .lc-empty-state[hidden] { display: none; }
@@ -3347,8 +3286,6 @@ html:not(.view-split):not(.view-canvas) .grid-container .card.on-canvas .card-vi
 /* Phones: the bar keeps room for search; canvas controls scroll in one row. */
 @media (max-width: 500px) {
   .view-switch button { padding: 0 6px; min-width: 32px; }
-  html.view-split .lc-controls, html.view-canvas .lc-controls { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; justify-content: flex-start; }
-  html.view-split .lc-controls > * , html.view-canvas .lc-controls > * { flex: 0 0 auto; }
 }
 
 /* === One size at every zoom ===
@@ -3390,10 +3327,9 @@ html:not(.view-split):not(.view-canvas) .grid-container .card.on-canvas .card-vi
   border-radius: 999px; background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); border: 1px solid var(--border);
   -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
-html.view-canvas .lc-docbox, html.view-split .lc > .lc-docbox { display: inline-flex; }
+html.view-canvas .lc-docbox { display: inline-flex; }
 .lc-docbox { display: none; flex: 0 1 auto; min-width: 0; align-items: center; gap: 8px; }
 .lc-docbox .lc-doc { display: inline-flex; }
-html.view-split .lc > .lc-docbox { position: absolute; z-index: 6; left: 12px; bottom: 12px; max-width: calc(100% - 240px); }
 html.view-canvas .bottom-bar .lc-docbox { max-width: 312px; }
 .lc-exp { position: relative; flex: none; }
 .lc-exp-btn {
@@ -3725,3 +3661,7 @@ html.is-selecting .toast { bottom: calc(var(--gap-bottom, 16px) + 60px); }
   .tag-editor-opt { padding: 10px 12px; }
   .tag-editor-chip button { width: 24px; height: 24px; padding: 5px; }
 }
+
+/* Grid part 1: no folder added yet, or the folders hold no items. */
+.folders-empty-note { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; max-width: 360px; text-align: center; font-size: 0.8rem; color: var(--text-dim); pointer-events: none; }
+.folders-empty-note[hidden] { display: none; }

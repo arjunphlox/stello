@@ -17,6 +17,8 @@ final class CanvasStore {
     private(set) var rev = 0
     /// Set when another device's copy replaced ours; the view shows it once.
     var notice: String?
+    /// What Constellation shows on the calendar's stage (TimeGridConstellation.swift).
+    var con: ConstellationCanvas?
 
     /// Grid, Split or Canvas (web `stello.view`). Phones treat Split as Canvas.
     var viewMode: CanvasViewMode {
@@ -318,9 +320,10 @@ final class CanvasStore {
         guard !fresh.isEmpty else { return [] }
         let w = CanvasMetrics.cardWidth, gap = CanvasMetrics.cardGap
         let box = bounds(height: height)
-        let x0 = box.map { ($0.maxX + 120).rounded() } ?? 0
-        let y0 = box.map { $0.minY.rounded() } ?? 80
         let columns = max(1, min(4, Int(Double(fresh.count).squareRoot().rounded(.up))))
+        // An empty canvas: under the Stello card, centred on it (web `addMany`).
+        let x0 = box.map { ($0.maxX + 120).rounded() } ?? (-(CGFloat(columns) * w + CGFloat(columns - 1) * gap) / 2).rounded()
+        let y0 = box.map { $0.minY.rounded() } ?? (CanvasMetrics.stelloSize.height / 2 + 120)
         var tops = [CGFloat](repeating: y0, count: columns)
         change { d in
             for slug in fresh {
@@ -343,12 +346,35 @@ final class CanvasStore {
         if viewMode == .grid { viewMode = .canvas }
     }
 
-    /// World bounds of everything on the canvas.
+    /// World bounds of everything on the canvas, the Stello card included.
     func bounds(height: (String) -> CGFloat) -> CGRect? {
+        guard !doc.cards.isEmpty else { return nil }
+        let cards = cardBounds(height: height) ?? .null
+        return cards.union(Self.stelloRect(in: doc, cards: cards, height: height))
+    }
+
+    private func cardBounds(height: (String) -> CGFloat) -> CGRect? {
         guard !doc.cards.isEmpty else { return nil }
         return doc.cards.reduce(CGRect.null) { box, c in
             box.union(CGRect(x: c.x, y: c.y, width: CanvasMetrics.cardWidth, height: height(c.slug)))
         }
+    }
+
+    /// The Stello card (web canvas.js `stelloBox`): at the centre of the canvas while
+    /// no card covers it, else just above the cards. Never stored in the doc.
+    static func stelloRect(in d: CanvasDoc, cards: CGRect? = nil, height: (String) -> CGFloat) -> CGRect {
+        let size = CanvasMetrics.stelloSize
+        let centre = CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height)
+        let clear = centre.insetBy(dx: -40, dy: -40)
+        let covered = d.cards.contains { c in
+            CGRect(x: c.x, y: c.y, width: CanvasMetrics.cardWidth, height: height(c.slug)).intersects(clear)
+        }
+        guard covered else { return centre }
+        let box = cards ?? d.cards.reduce(CGRect.null) { b, c in
+            b.union(CGRect(x: c.x, y: c.y, width: CanvasMetrics.cardWidth, height: height(c.slug)))
+        }
+        return CGRect(x: (box.midX - size.width / 2).rounded(), y: (box.minY - 120 - size.height - 40).rounded(),
+                      width: size.width, height: size.height)
     }
 
     // MARK: - Layer 2: marks, links, notes
@@ -654,7 +680,7 @@ final class CanvasStore {
         if let data = try? JSONEncoder().encode(Array(slim)) { UserDefaults.standard.set(data, forKey: Self.listKey) }
     }
 
-    private func remember(_ id: String, _ name: String?, drop: Bool = false) {
+    func remember(_ id: String, _ name: String?, drop: Bool = false) {
         var list = known.filter { $0.id != id }
         if !drop { list.insert(.init(id: id, name: name ?? "Untitled canvas"), at: 0) }
         saveKnown(list)

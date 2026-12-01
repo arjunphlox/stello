@@ -346,7 +346,7 @@
     renderStats();
     injectHeaderIcons();
     bindEvents();
-    startGridColsObserver();   // sizes the columns, then renders the grid
+    renderGrid();
     PanelManager.init();
     // Folder sources: load the saved list + index, then keep the open panel's Folder rows current.
     if (window.StelloFolders && window.StelloFolders.supported) {
@@ -404,6 +404,14 @@
       kindLine: (item) => window.StelloPanel.kindLineFor(item),
       dominantColor,
       // The grid card's pill, review badge and post badges, for the calendar's screen layer.
+      // The full view's thumbnail strip (timegrid.js): set the cover, add a picture.
+      setCover: async (slug, path) => { const u = await postItemUpdate(slug, { primary_image_path: path }); if (u) { PanelManager.refreshItem(slug); document.dispatchEvent(new CustomEvent('stello:results')); } return u; },
+      addImage: async (slug, file) => {
+        const base64 = await fileToBase64(file); if (!base64) return null;
+        const u = await postItemUpdate(slug, { manual_image_upload: { base64, mime: file.type || 'image/jpeg' } });
+        if (u) PanelManager.refreshItem(slug);
+        return u;
+      },
       cardChromeHTML: (item) => { const c = cardChrome(item); return (item.has_image && item.image_path ? postBadgesHTML(item) : '') + c.reviewBadge + c.urlPill; },
       glyphTileHTML: (item) => {
         const g = glyphTileFor(item);
@@ -512,6 +520,7 @@
     if (status && status !== 'vision_done' && status !== 'candidates_done') return true;
     const text = (item.title || '') + ' ' + (item.summary || '');
     if (/&#\d|&#x|&amp;|&quot;|&lt;|&gt;/i.test(text)) return true;
+    if (item._entities) return true;
     // Vision-done items with no image → nothing to do
     return false;
   }
@@ -706,6 +715,27 @@
     return String(s).replace(/([^a-zA-Z0-9_-])/g, '\\$1');
   }
 
+  // HTML entities left in titles and descriptions by older imports (&amp;,
+  // &#39;, and twice-escaped ones like &amp;#x27;) show as text on display.
+  const NAMED_ENTITIES = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", mdash: '—', ndash: '–', hellip: '…', middot: '·', copy: '©', reg: '®', trade: '™', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“' };
+  function decodeEntities(s) {
+    if (typeof s !== 'string' || !s.includes('&')) return s;
+    let out = s;
+    for (let pass = 0; pass < 3 && out.includes('&'); pass++) {
+      const next = out.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, ref) => {
+        if (ref[0] === '#') {
+          const code = ref[1] === 'x' || ref[1] === 'X' ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
+          try { return code > 0 ? String.fromCodePoint(code) : m; } catch { return m; }
+        }
+        const v = NAMED_ENTITIES[ref.toLowerCase()];
+        return v == null ? m : v;
+      });
+      if (next === out) break;
+      out = next;
+    }
+    return out;
+  }
+
   /** Normalize an item row from /api/items to match the frontend shape */
   function normalizeItem(row) {
     const tags = parseJsonField(row.tags, []);
@@ -720,8 +750,13 @@
     // pixels arrive, preventing column-count reflow on load.
     const image_width = primary?.width || null;
     const image_height = primary?.height || null;
+    const title = decodeEntities(row.title), summary = decodeEntities(row.summary);
     return {
       ...row,
+      title,
+      summary,
+      // still escaped on the server: the re-enrichment drip fixes the stored copy
+      _entities: title !== row.title || summary !== row.summary,
       tags,
       images,
       snippets,
@@ -1071,150 +1106,47 @@
     return weeks;
   }
 
-  // ---- Continuous masonry + week timeline (Mac app parity) ----
-  // The grid is one continuous masonry (no per-week sections), rendered in
-  // batches as you scroll. Week grouping lives in the left-gutter timeline:
-  // one bar per ISO week, spanning that week's cards. Hover shows the week,
-  // click filters the grid to it — same model as the native app.
-  //
-  // The column count is set at full window width (auto by breakpoint, or
-  // your pinch choice) and never changes when the side panel or the Split
-  // canvas opens: the cards narrow instead. Only a pinch changes columns.
-  const BATCH = 120;
-  const ZOOM_KEY = 'stello.gridColumns';   // 0 = auto; 1…12 = pinch choice
-  const MIN_COLS = 1, MAX_COLS = 12;
-  let zoomCols = (() => {
-    const n = parseInt(localStorage.getItem(ZOOM_KEY) || '0', 10);
-    return Number.isFinite(n) && n >= MIN_COLS && n <= MAX_COLS ? n : 0;
-  })();
-  let selectedWeek = null;        // 'YYYY-Wnn' week filter, or null
-  let filteredCache = [];          // getFilteredItems() snapshot for the current render
-  let renderedCount = 0;
-  let gridCols = 0;
-  let gridColsAtFullWidth = 0;    // column count with no panel open (sets card width)
-  let cardWidth = 0;
-  let panelExtra = 0;              // px the open panel grows to absorb leftover space
-  let colHeights = [];             // running estimated column heights (px)
-  let weekScrollMemory = null;     // { scrollTop, count } to restore after clearing a week filter
+  // ---- Results ----
+  // The calendar (timegrid.js) draws the saves; this keeps the filtered list
+  // (`StelloApp.filtered()`) and tells it when the list changes. The old
+  // masonry grid, its week timeline and pinch zoom were removed once the
+  // calendar replaced them (2026-11-30).
+  let selectedWeek = null;        // 'YYYY-Wnn' week filter, or null (its pill can still clear it)
+  let filteredCache = [];          // getFilteredItems() snapshot for the current results
+  const renderedCount = 0;         // no grid cards are rendered any more
+  const cardWidth = 250;
 
   const isSearchActive = () => !!(searchQuery || activeTags.length > 0 || selectedWeek);
 
-  function computeGridCols(width) {
-    if (width <= 500) return 2;
-    if (width <= 768) return 3;
-    if (width <= 1200) return 4;
-    return 5;
-  }
-  function gridGap() {
-    const sec = $grid.querySelector('.masonry-section');
-    const g = sec ? parseFloat(getComputedStyle(sec).columnGap) : NaN;
-    return Number.isFinite(g) ? g : (window.innerWidth <= 768 ? 12 : 24);
-  }
-  function isOverlayPanelMode() { return window.innerWidth <= 768; }
-
-  // Grid width with no panel and no Split — the auto column count comes from it.
-  function windowGridWidth() {
-    const mc = document.querySelector('.main-content');
-    const inner = document.querySelector('.content-inner');
-    const cs = getComputedStyle(inner);
-    const padL = parseFloat(cs.paddingLeft) || 0;
-    const maxW = parseFloat(cs.maxWidth);
-    const sb = mc ? (mc.offsetWidth - mc.clientWidth) : 0;
-    const innerW = Math.min(window.innerWidth - sb, Number.isFinite(maxW) ? maxW : Infinity);
-    return Math.max(0, innerW - 2 * padL);
-  }
-  // Grid width with no panel open (half the window in Split).
-  function fullGridWidth() {
-    const mc = document.querySelector('.main-content');
-    const inner = document.querySelector('.content-inner');
-    const cs = getComputedStyle(inner);
-    const padL = parseFloat(cs.paddingLeft) || 0;
-    const maxW = parseFloat(cs.maxWidth);
-    const sb = mc ? (mc.offsetWidth - mc.clientWidth) : 0;
-    // Split view: the grid owns only its half of the window.
-    const base = document.documentElement.classList.contains('view-split') && mc ? mc.clientWidth - sb : window.innerWidth - sb;
-    const innerW = Math.min(base, Number.isFinite(maxW) ? maxW : Infinity);
-    return Math.max(0, innerW - 2 * padL);
-  }
-  function fitCols(avail, cw, gap) {
-    return Math.max(1, Math.floor((avail + gap + 0.5) / (cw + gap)));
-  }
-  function colsWidth(cols, cw, gap) { return cols * cw + (cols - 1) * gap; }
-
   function estimateCardHeight(item) {
-    const w = cardWidth || 250;
+    const w = cardWidth;
     if (item.image_width && item.image_height) return w * (item.image_height / item.image_width);
     if (item.has_image) return w * (630 / 1200);
     return Math.min(242, w);
   }
 
-  function scaffoldHTML(cols) {
-    let html = '<div class="masonry-section">';
-    for (let i = 0; i < cols; i++) html += '<div class="masonry-col"></div>';
-    return html + '</div>';
-  }
-
-  // Append the next batch of filtered items, packed into the shortest column.
-  function appendBatch(n) {
-    const section = $grid.querySelector('.masonry-section');
-    if (!section) return;
-    const cols = section.children;
-    if (!cols.length) return;
-    // Re-sync the running heights with real layout once per batch, so
-    // estimate drift from earlier batches doesn't accumulate.
-    for (let i = 0; i < cols.length; i++) colHeights[i] = cols[i].offsetHeight;
-    const end = Math.min(filteredCache.length, renderedCount + n);
-    const buckets = Array.from({ length: cols.length }, () => []);
-    for (let i = renderedCount; i < end; i++) {
-      const item = filteredCache[i];
-      let best = 0;
-      for (let c = 1; c < colHeights.length; c++) if (colHeights[c] < colHeights[best]) best = c;
-      buckets[best].push(renderCard(item, i));
-      colHeights[best] += estimateCardHeight(item) + gridGap();
-    }
-    buckets.forEach((b, i) => { if (b.length) cols[i].insertAdjacentHTML('beforeend', b.join('')); });
-    renderedCount = end;
-  }
-
-  // Render (or re-render) the grid from scratch. `minCount` keeps at least
-  // that many cards rendered — used to hold scroll position on reflow.
-  function renderGrid(opts) {
-    opts = opts || {};
-    // A re-render the person didn't ask for (a folder changed) keeps their place.
-    const mcKeep = opts.keepScroll ? document.querySelector('.main-content') : null;
-    if (mcKeep) {
-      const top = mcKeep.scrollTop;
-      opts = { ...opts, keepScroll: false, minCount: Math.max(opts.minCount || 0, renderedCount) };
-      renderGrid(opts);
-      mcKeep.scrollTop = top;
-      return;
-    }
+  function renderGrid() {
     filteredCache = getFilteredItems();
-    if (filteredCache.length === 0) {
-      $grid.innerHTML = `<div class="no-results">${escHtml(emptyGridText())}</div>`;
-      renderedCount = 0;
-      scheduleTimeline();
-      PanelManager.refreshAfterGridRender();
-      document.dispatchEvent(new CustomEvent('stello:results'));
-      return;
-    }
-    const cols = gridCols || 1;
-    $grid.innerHTML = scaffoldHTML(cols);
-    colHeights = new Array(cols).fill(0);
-    renderedCount = 0;
-    const want = Math.max(BATCH, opts.minCount || 0);
-    while (renderedCount < Math.min(want, filteredCache.length)) appendBatch(BATCH);
-
-    if (opts.stagger !== false) {
-      $grid.querySelectorAll('.card').forEach((c, j) => { if (j < 60) c.style.setProperty('--idx', j); });
-    }
+    showFolderEmptyNote();
     PanelManager.refreshAfterGridRender();
     const openSlug = PanelManager.getOpenSlug();
     syncHighlightsToOpenPanels(openSlug ? [openSlug] : []);
-    scheduleTimeline();
     updateFilterButtonState();
-    requestAnimationFrame(fillViewport);
     document.dispatchEvent(new CustomEvent('stello:results'));
+  }
+  /** When the folders hold no items (or none are added), a note over the calendar says why. */
+  function showFolderEmptyNote() {
+    let note = document.getElementById('folders-empty-note');
+    const empty = !allItems.some(inFolders);
+    if (!empty) { if (note) note.hidden = true; return; }
+    if (!note) {
+      note = document.createElement('div');
+      note.id = 'folders-empty-note';
+      note.className = 'folders-empty-note';
+      document.body.appendChild(note);
+    }
+    note.textContent = emptyGridText();
+    note.hidden = false;
   }
 
   /** Why the grid is empty: no folder yet, a browser that can't open folders, or filters. */
@@ -1228,386 +1160,24 @@
     return 'Your folders hold no Stello items yet.';
   }
 
-  // Keep rendering until the sentinel is past the viewport bottom.
-  function fillViewport() {
-    const mc = document.querySelector('.main-content');
-    const sentinel = document.getElementById('grid-sentinel');
-    if (!mc || !sentinel) return;
-    // Grid hidden (canvas view): the sentinel sits at the top and would look
-    // "in view" forever, rendering the whole library. Fill only a visible grid.
-    const grid = document.querySelector('.grid-container');
-    if (!grid || grid.offsetParent === null || !grid.getClientRects().length) return;
-    let guard = 0;
-    while (renderedCount < filteredCache.length && guard++ < 40) {
-      const r = sentinel.getBoundingClientRect();
-      if (r.top > mc.getBoundingClientRect().bottom + 1500) break;
-      appendBatch(BATCH);
-      PanelManager.refreshAfterGridRender();
-    }
-    scheduleTimeline();
-  }
-
-  // Older pages streamed in after first paint: extend the list in place.
-  function appendOlderWeeks() {
-    filteredCache = getFilteredItems();
-    if (renderedCount === 0) { renderGrid(); return; }
-    fillViewport();
-    document.dispatchEvent(new CustomEvent('stello:results'));
-  }
-
-  // Reflow for a column-count change, keeping the first visible card in place.
-  function reflowGrid() {
-    const mc = document.querySelector('.main-content');
-    let anchor = null, anchorTop = 0;
-    if (mc && mc.scrollTop > 0) {
-      const top = mc.getBoundingClientRect().top + 140;
-      for (const card of $grid.querySelectorAll('.card')) {
-        const r = card.getBoundingClientRect();
-        if (r.bottom > top) { anchor = card.dataset.slug; anchorTop = r.top; break; }
-      }
-    }
-    renderGrid({ minCount: renderedCount, stagger: false });
-    if (anchor && mc) {
-      const el = $grid.querySelector(`.card[data-slug="${cssSelectorEscape(anchor)}"]`);
-      if (el) mc.scrollTop += el.getBoundingClientRect().top - anchorTop;
-    }
-  }
-
-  // Recompute card width + column count. Called on resize, panel
-  // open/close and pinch. Re-renders only when the column count changes.
-  function updateGridCols() {
-    const mc = document.querySelector('.main-content');
-    const inner = document.querySelector('.content-inner');
-    if (!mc || !inner) return;
-    const gap = gridGap();
-    const wide = windowGridWidth();
-    // A pinch choice made on a wide window shouldn't crush cards on a
-    // narrow one: keep cards at least 110px wide at full window width.
-    const maxFit = Math.max(1, Math.floor((wide + gap) / (110 + gap)));
-    const baseCols = Math.min(zoomCols || computeGridCols(wide), maxFit);
-    gridColsAtFullWidth = baseCols;
-    applyCardDensity(baseCols);
-
-    // Same columns with a panel or Split open; the cards take the width left.
-    setPanelExtra(0);
-    const panelOpen = !!document.querySelector('#panels-container .panel');
-    const avail = panelOpen && !isOverlayPanelMode() ? ($grid.clientWidth || fullGridWidth()) : fullGridWidth();
-    const cols = baseCols;
-    cardWidth = Math.max(40, (avail - gap * (cols - 1)) / cols);
-    document.documentElement.style.setProperty('--card-w', cardWidth + 'px');
-    document.documentElement.style.setProperty('--grid-cols', String(cols));
-    if (cols !== gridCols) {
-      gridCols = cols;
-      reflowGrid();
-    } else {
-      scheduleTimeline();
-    }
-  }
-  // The Mac card's zoom rules (ItemCardView.swift): past 5 columns the title
-  // shrinks 16 → 12 pt and the link pill 11 → 9 pt; past 9 columns the card
-  // overlays (title, link pill, review mark, post marks) hide. Keyed to the
-  // card size (base columns), which stays fixed when the panel opens.
-  function applyCardDensity(cols) {
-    const title = cols <= 5 ? 16 : Math.max(12, 16 - (cols - 5));
-    const pill = cols <= 5 ? 11 : Math.max(9, 11 - 0.5 * (cols - 5));
-    const root = document.documentElement;
-    root.style.setProperty('--card-title-scale', (title / 16).toFixed(4));
-    root.style.setProperty('--card-pill-scale', (pill / 11).toFixed(4));
-    root.classList.toggle('cards-dense', cols > 9);
-  }
-  function setPanelExtra(px) {
-    px = Math.round(px);
-    if (Math.abs(px - panelExtra) < 1) return;
-    panelExtra = px;
-    PanelManager.applyWidth && PanelManager.applyWidth();
-  }
-  function getPanelExtra() { return isOverlayPanelMode() ? 0 : panelExtra; }
-
-  function startGridColsObserver() {
-    updateGridCols();
-    const mc = document.querySelector('.main-content');
-    if (!mc) return;
-    let raf = 0;
-    const kick = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(updateGridCols); };
-    if (typeof ResizeObserver === 'function') {
-      new ResizeObserver(kick).observe(mc);
-      // Card heights settle as images load — keep timeline bars in step.
-      new ResizeObserver(scheduleTimeline).observe($grid);
-    } else {
-      window.addEventListener('resize', kick);
-    }
-    // Progressive rendering as the sentinel nears the viewport.
-    const sentinel = document.getElementById('grid-sentinel');
-    if (sentinel && typeof IntersectionObserver === 'function') {
-      new IntersectionObserver((entries) => {
-        if (entries.some(e => e.isIntersecting)) fillViewport();
-      }, { root: mc, rootMargin: '0px 0px 1500px 0px' }).observe(sentinel);
-    }
-    mc.addEventListener('scroll', () => {
-      if (!spyRaf) spyRaf = requestAnimationFrame(() => { spyRaf = 0; updateScrollSpy(); });
-    }, { passive: true });
-    bindTimeline();
-    bindPinchZoom();
-  }
-
-  // ---- Pinch zoom (trackpad pinch, Ctrl/⌘+scroll, touch pinch, +/− keys) ----
-  // Spread → fewer, bigger cards. Pinch → more, smaller cards. Same
-  // direction and 1…12 range as the Mac app. Saved per browser.
-  function currentBaseCols() { return gridColsAtFullWidth || zoomCols || computeGridCols(fullGridWidth()); }
-  function setZoomCols(n) {
-    n = Math.max(MIN_COLS, Math.min(MAX_COLS, n));
-    if (n === currentBaseCols() && zoomCols) return;
-    zoomCols = n;
-    try { localStorage.setItem(ZOOM_KEY, String(n)); } catch { /* silent */ }
-    updateGridCols();
-  }
-  function stepZoom(delta) { setZoomCols(currentBaseCols() + delta); }
-  // Settings stepper (Mac: Grid section, 0 = Auto, 1…12 columns).
-  function setGridColumns(n) {
-    if (n <= 0) {
-      zoomCols = 0;
-      try { localStorage.removeItem(ZOOM_KEY); } catch { /* silent */ }
-      updateGridCols();
-    } else setZoomCols(n);
-  }
-
-  function bindPinchZoom() {
-    const mc = document.querySelector('.main-content');
-    if (!mc) return;
-    // Chrome/Firefox/Edge (and Safari 17+) report trackpad pinch as a
-    // ctrlKey wheel event. ⌘+scroll on a mouse is treated the same way.
-    let wheelAccum = 0, wheelTimer = 0;
-    mc.addEventListener('wheel', (e) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
-      e.preventDefault();
-      wheelAccum += e.deltaY;
-      clearTimeout(wheelTimer);
-      wheelTimer = setTimeout(() => { wheelAccum = 0; }, 250);
-      const STEP = 40;
-      while (wheelAccum <= -STEP) { wheelAccum += STEP; stepZoom(-1); }
-      while (wheelAccum >= STEP) { wheelAccum -= STEP; stepZoom(1); }
-    }, { passive: false });
-
-    // Safari's proprietary gesture events (older Safari, no ctrl-wheel).
-    let gestureBase = null;
-    const onGesture = (scale) => {
-      if (gestureBase == null) gestureBase = currentBaseCols();
-      const target = Math.round(gestureBase / Math.max(0.2, scale));
-      if (target !== currentBaseCols()) setZoomCols(target);
-    };
-    mc.addEventListener('gesturestart', (e) => { e.preventDefault(); gestureBase = currentBaseCols(); });
-    mc.addEventListener('gesturechange', (e) => { e.preventDefault(); onGesture(e.scale); });
-    mc.addEventListener('gestureend', (e) => { e.preventDefault(); gestureBase = null; });
-
-    // Two-finger touch pinch (iPad, phones, touchscreens).
-    let touchStart = null;
-    const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
-    mc.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 2) touchStart = { d: dist(e.touches), cols: currentBaseCols() };
-    }, { passive: true });
-    mc.addEventListener('touchmove', (e) => {
-      if (!touchStart || e.touches.length !== 2) return;
-      e.preventDefault();
-      const scale = dist(e.touches) / Math.max(1, touchStart.d);
-      const target = Math.round(touchStart.cols / Math.max(0.2, scale));
-      if (target !== currentBaseCols()) setZoomCols(target);
-    }, { passive: false });
-    mc.addEventListener('touchend', (e) => { if (e.touches.length < 2) touchStart = null; });
-
-    document.addEventListener('keydown', (e) => {
-      if (e.target && e.target.matches && e.target.matches('input, textarea, [contenteditable]')) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === '+' || e.key === '=') { e.preventDefault(); stepZoom(-1); }
-      else if (e.key === '-' || e.key === '_') { e.preventDefault(); stepZoom(1); }
-      else if (e.key === '/') { e.preventDefault(); $search.focus(); }
-    });
-  }
-
-  // ---- Week timeline ----
-  const BAR_GAP = 4, BAR_MIN = 6;
-  let timelineRaf = 0, spyRaf = 0, lastTimelineAt = -Infinity, lastBarsHTML = '';
-  let barLayouts = [];            // [{ key, label, top, bottom }] sorted by top, grid-container coords
-  let hoverWeek = null;
-  let spyWeek = null;
+  // Older pages streamed in after first paint.
+  function appendOlderWeeks() { renderGrid(); }
+  // "/" puts the cursor in search (kept from the old grid's key handler).
+  document.addEventListener('keydown', (e) => {
+    if (e.target && e.target.matches && e.target.matches('input, textarea, [contenteditable]')) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === '/') { const s = document.getElementById('search-input'); if (s) { e.preventDefault(); s.focus(); } }
+  });
+  function getPanelExtra() { return 0; }
 
   function weekLabelFor(key) {
     const it = filteredCache.find(i => getWeekKey(i.added_at) === key);
     return (it && formatWeekLabel(it.added_at)) || 'Undated';
   }
-
-  function scheduleTimeline() {
-    // At most one layout pass per ~150 ms: card heights settle on every
-    // frame while scrolling, and each pass reads layout.
-    if (timelineRaf) return;
-    const wait = Math.max(0, lastTimelineAt + 150 - performance.now());
-    const run = () => { timelineRaf = requestAnimationFrame(() => { timelineRaf = 0; lastTimelineAt = performance.now(); layoutTimeline(); }); };
-    if (wait > 0) { timelineRaf = -1; setTimeout(run, wait); } else run();
-  }
-
-  function layoutTimeline() {
-    const container = document.querySelector('.grid-container');
-    const $bars = document.getElementById('timeline-bars');
-    if (!container || !$bars) return;
-    const base = container.getBoundingClientRect().top;
-    const ranges = new Map();
-    const extend = (key, top, bottom) => {
-      const cur = ranges.get(key);
-      if (!cur) ranges.set(key, { top, bottom });
-      else { if (top < cur.top) cur.top = top; if (bottom > cur.bottom) cur.bottom = bottom; }
-    };
-    // Cards sit in each column in date order, so a week is one run of
-    // cards per column: measure only the first and last card of each run,
-    // not every card (that made each batch cost grow with cards rendered).
-    for (const col of $grid.querySelectorAll('.masonry-col')) {
-      let runKey = null, runFirst = null, runLast = null;
-      const flush = () => {
-        if (!runFirst) return;
-        const a = runFirst.getBoundingClientRect();
-        const b = runLast === runFirst ? a : runLast.getBoundingClientRect();
-        if (a.height || b.height) extend(runKey, a.top - base, b.bottom - base);
-      };
-      for (const card of col.children) {
-        const slug = card.dataset && card.dataset.slug;
-        const item = slug && itemsBySlug[slug];
-        if (!item) continue;
-        const key = getWeekKey(item.added_at);
-        if (key !== runKey) { flush(); runKey = key; runFirst = card; }
-        runLast = card;
-      }
-      flush();
-    }
-    const raw = [...ranges.entries()].map(([key, r]) => ({ key, top: r.top, bottom: r.bottom }))
-      .sort((a, b) => a.top - b.top);
-    // Masonry interleaves weeks across columns, so ranges overlap; stack
-    // bars top-to-bottom with a small gap, like the Mac timeline does.
-    let prevBottom = -Infinity;
-    barLayouts = raw.map(b => {
-      let top = b.top;
-      if (top < prevBottom + BAR_GAP) top = prevBottom + BAR_GAP;
-      const bottom = Math.max(top + BAR_MIN, b.bottom);
-      prevBottom = bottom;
-      return { key: b.key, top, bottom };
-    });
-    // Read the scroll-spy line before writing, so the write doesn't force
-    // a second layout.
-    const spyLine = scrollSpyLine(container);
-    const html = barLayouts.map(b =>
-      `<div class="timeline-bar" data-week="${b.key}" style="top:${b.top}px;height:${b.bottom - b.top}px"></div>`
-    ).join('');
-    if (html !== lastBarsHTML) { $bars.innerHTML = html; lastBarsHTML = html; }
-    applyTimelineStates();
-    updateScrollSpy(spyLine);
-  }
-
-  // Bands split at the middle of each inter-bar gap, so every point over
-  // a bar (or just around it) resolves to that bar.
-  function weekAtY(y) {
-    if (!barLayouts.length) return null;
-    for (let i = 0; i < barLayouts.length; i++) {
-      const next = barLayouts[i + 1];
-      if (!next) return barLayouts[i].key;
-      if (y < (barLayouts[i].bottom + next.top) / 2) return barLayouts[i].key;
-    }
-    return barLayouts[barLayouts.length - 1].key;
-  }
-
-  function applyTimelineStates() {
-    const $bars = document.getElementById('timeline-bars');
-    if (!$bars) return;
-    for (const el of $bars.children) {
-      const k = el.dataset.week;
-      el.classList.toggle('is-hover', k === hoverWeek);
-      el.classList.toggle('is-selected', k === selectedWeek);
-      el.classList.toggle('is-spy', k === spyWeek && k !== hoverWeek && k !== selectedWeek);
-    }
-    const $label = document.getElementById('timeline-label');
-    if (!$label) return;
-    const bar = hoverWeek && barLayouts.find(b => b.key === hoverWeek);
-    if (!bar) { $label.hidden = true; return; }
-    // Top-aligned with the bar, but kept below the sticky header so long
-    // weeks that start above the fold still show their label.
-    const container = document.querySelector('.grid-container');
-    const header = document.querySelector('.header');
-    const visibleTop = header
-      ? header.getBoundingClientRect().bottom - container.getBoundingClientRect().top + 8
-      : 0;
-    $label.textContent = weekLabelFor(hoverWeek);
-    $label.style.top = Math.min(bar.bottom - 10, Math.max(bar.top, visibleTop)) + 'px';
-    $label.hidden = false;
-  }
-
-  function scrollSpyLine(container) {
-    const header = document.querySelector('.header');
-    return (header ? header.getBoundingClientRect().bottom : 0) + 16 - container.getBoundingClientRect().top;
-  }
-
-  function updateScrollSpy(knownLine) {
-    const container = document.querySelector('.grid-container');
-    if (!container || !barLayouts.length) { spyWeek = null; return; }
-    const line = typeof knownLine === 'number' ? knownLine : scrollSpyLine(container);
-    const next = weekAtY(line);
-    if (next !== spyWeek) { spyWeek = next; applyTimelineStates(); }
-    else if (hoverWeek) applyTimelineStates();
-  }
-
   function setWeekFilter(key) {
-    const mc = document.querySelector('.main-content');
-    if (key && !selectedWeek && mc) weekScrollMemory = { scrollTop: mc.scrollTop, count: renderedCount };
     selectedWeek = key;
-    hoverWeek = null;
     renderActiveFilters();
-    if (key) {
-      renderGrid({ stagger: false });
-      if (mc) mc.scrollTop = 0;
-    } else {
-      const mem = weekScrollMemory;
-      weekScrollMemory = null;
-      renderGrid({ stagger: false, minCount: mem ? mem.count : 0 });
-      if (mc && mem) mc.scrollTop = mem.scrollTop;
-    }
-  }
-
-  function bindTimeline() {
-    const tl = document.getElementById('timeline');
-    const container = document.querySelector('.grid-container');
-    if (!tl || !container) return;
-    const yOf = (e) => e.clientY - container.getBoundingClientRect().top;
-    tl.addEventListener('pointermove', (e) => {
-      const k = weekAtY(yOf(e));
-      if (k !== hoverWeek) { hoverWeek = k; applyTimelineStates(); }
-    });
-    tl.addEventListener('pointerleave', (e) => {
-      if (e.pointerType === 'touch') return;
-      hoverWeek = null; applyTimelineStates();
-    });
-    // Touch: drag along the bars to scrub weeks (the label follows the
-    // finger); lifting the finger toggles that week's filter, like the
-    // iPhone app's scrub gesture. The click that follows is swallowed.
-    let touchScrub = false;
-    tl.addEventListener('pointerdown', (e) => {
-      if (e.pointerType !== 'touch') return;
-      touchScrub = true;
-      try { tl.setPointerCapture(e.pointerId); } catch {}
-      hoverWeek = weekAtY(yOf(e)); applyTimelineStates();
-    });
-    const endScrub = (e, commit) => {
-      if (!touchScrub) return;
-      touchScrub = false;
-      const k = commit ? weekAtY(yOf(e)) : null;
-      hoverWeek = null; applyTimelineStates();
-      if (k) setWeekFilter(selectedWeek === k ? null : k);
-      suppressClick = true;
-      setTimeout(() => { suppressClick = false; }, 400);
-    };
-    let suppressClick = false;
-    tl.addEventListener('pointerup', (e) => endScrub(e, true));
-    tl.addEventListener('pointercancel', (e) => endScrub(e, false));
-    tl.addEventListener('click', (e) => {
-      if (suppressClick) { suppressClick = false; return; }
-      const k = weekAtY(yOf(e));
-      if (!k) return;
-      setWeekFilter(selectedWeek === k ? null : k);
-    });
+    renderGrid();
   }
 
   function updateFilterButtonState() {
@@ -1924,6 +1494,34 @@
     </div>`;
   }
 
+  // The detail view's pictures, first in the panel (Arjun, Nov 30 2026; they were a
+  // strip under the picture): thumbnails with a cover dot, Add, and Set as cover when
+  // the detail view shows another one. A tap shows that picture in the detail view.
+  function shownPicturePath(item) {
+    const cal = window.StelloCalendar && window.StelloCalendar.shownPath && window.StelloCalendar.shownPath(item.slug);
+    return cal || (panelPreview.slug === item.slug ? panelPreview.path : null);
+  }
+  function picturesCardHTML(item) {
+    const images = (item.images || []).filter(i => i && i.path);
+    const seeded = images.length === 0 && item.image_path
+      ? [{ path: item.image_path, source: 'og', is_primary: true }] : images;
+    const cover = seeded.find(i => i.is_primary) || seeded[0] || null;
+    const sp = shownPicturePath(item);
+    const shown = (sp && seeded.find(i => i.path === sp)) || cover;
+    const thumbs = seeded.map(img => `<button type="button" class="sub-thumb js-preview${shown && img.path === shown.path ? ' is-active' : ''}" data-path="${escAttr(img.path)}" aria-label="${img === cover ? 'Cover picture' : 'Picture'}">
+        <img src="${escAttr(img.path)}" alt="">${img === cover ? '<span class="sub-cover-dot"></span>' : ''}
+      </button>`).join('');
+    const setCover = shown && cover && shown.path !== cover.path
+      ? `<button type="button" class="sub-pics-cover js-set-cover" data-path="${escAttr(shown.path)}">${icon('crosshair')}Set as cover</button>` : '';
+    return `<section class="sub-card sub-pics" aria-label="Pictures">
+      <div class="sub-thumbs">${thumbs}
+        <label class="sub-thumb sub-add-tile" aria-label="Add a picture">${icon('plus')}<span>Add</span>
+          <input type="file" accept="image/*" class="sr-only">
+        </label>
+      </div>${setCover}
+    </section>`;
+  }
+
   function topImagesHTML(item, panel) {
     const typed = panel.isTyped ? imagesWithRoles(item, panel.topRoles) : [];
     const inner = typed.length
@@ -2052,8 +1650,9 @@
   // then Why save? / Tags / Key snippets / Actions.
   function buildPanelBodyHTML(item) {
     const panel = panelLayoutFor(item);
+    // The picture itself shows in the detail view; its thumbnails come first here.
     return `<div class="sub-grid">
-      ${topImagesHTML(item, panel)}
+      ${picturesCardHTML(item)}
       ${headerCardHTML(panel.header)}
       ${panel.cards.map(c => cardHTML(item, c)).join('')}
       ${enrichmentCardsHTML(item, panel)}
@@ -2090,6 +1689,7 @@
       const preview = t.closest('.js-preview');
       if (preview) {
         panelPreview.slug = slug; panelPreview.path = preview.dataset.path;
+        if (window.StelloCalendar && window.StelloCalendar.showPicture) window.StelloCalendar.showPicture(slug, preview.dataset.path);
         rerenderPanelBody(bodyEl, item);
         return;
       }
@@ -2145,7 +1745,10 @@
       });
       if (updated) {
         const newest = [...updated.images].reverse().find(i => i.source === 'manual');
-        if (newest) { panelPreview.slug = slug; panelPreview.path = newest.path; }
+        if (newest) {
+          panelPreview.slug = slug; panelPreview.path = newest.path;
+          if (window.StelloCalendar && window.StelloCalendar.showPicture) window.StelloCalendar.showPicture(slug, newest.path);
+        }
         rerenderPanelBody(bodyEl, updated);
       }
     });
@@ -2592,6 +2195,8 @@
 
     function init() {
       document.addEventListener('contextmenu', (e) => {
+        // The calendar opened this menu for its own card or full view already.
+        if (e.defaultPrevented) return;
         const card = e.target.closest && e.target.closest('.card[data-slug]');
         if (!card) { close(); return; }
         e.preventDefault();
@@ -2645,7 +2250,6 @@
     const count = () => selected.size;
     const isOn = () => selected.size > 0;
     const gridVisible = () => !html.classList.contains('view-canvas');
-    const isSplit = () => html.classList.contains('view-split');
     const cardEl = (slug) => $grid.querySelector(`.card[data-slug="${cssSelectorEscape(slug)}"]`);
     const items = () => [...selected].map(s => itemsBySlug[s]).filter(Boolean);
     const plural = (n, one, many) => `${n} ${n === 1 ? one : (many || one + 's')}`;
@@ -2734,7 +2338,6 @@
         if (!container.contains(e.target) || e.target.closest('.timeline, button, a, input, textarea, .bottom-bar')) return;
         const startCard = e.target.closest('.card[data-slug]');
         // Split view: dragging a card carries it to the canvas, so a box starts only between cards.
-        if (startCard && isSplit()) return;
         // No text selection or image drag from a press on the grid.
         e.preventDefault();
         const keep = e.shiftKey || e.metaKey || e.ctrlKey;
@@ -2813,7 +2416,7 @@
         window.addEventListener('pointercancel', up);
       });
       // No browser image drag or text selection while a box could start.
-      mc.addEventListener('dragstart', (e) => { if (!isSplit() && e.target.closest && e.target.closest('.grid-container .card')) e.preventDefault(); });
+      mc.addEventListener('dragstart', (e) => { if (e.target.closest && e.target.closest('.grid-container .card')) e.preventDefault(); });
     }
 
     // ---- Touch: press and hold a card, let go to select it ----
@@ -3575,6 +3178,7 @@
     itemsBySlug[item.slug] = item;
     folderWrite(item);
     renderStats();
+    renderGrid();   // the calendar places it at the top of today
   }
 
   // Returns the saved item (or the one you already had), or null. `quiet`: no toast.
@@ -4138,24 +3742,6 @@
       renderThemeControls();
     };
     document.addEventListener('stello:themechange', onThemeChange);
-
-    // Grid columns stepper.
-    const $cols = $panel.querySelector('#grid-columns');
-    if ($cols) {
-      const $label = $cols.querySelector('.grid-columns-label');
-      const paint = () => {
-        $label.textContent = zoomCols === 0 ? 'Auto' : `${zoomCols} column${zoomCols === 1 ? '' : 's'}`;
-        $cols.querySelector('[data-step="-1"]').disabled = zoomCols === 0;
-        $cols.querySelector('[data-step="1"]').disabled = zoomCols === MAX_COLS;
-      };
-      paint();
-      $cols.addEventListener('click', (e) => {
-        const b = e.target.closest('[data-step]');
-        if (!b) return;
-        setGridColumns(Math.max(0, Math.min(MAX_COLS, zoomCols + Number(b.dataset.step))));
-        paint();
-      });
-    }
 
     // Account: which sign-in methods are linked, link Apple ID.
     (async () => {

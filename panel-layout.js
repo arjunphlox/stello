@@ -14,15 +14,27 @@
 
   // ---------------------------------------------------------------- helpers
 
-  const ENTITIES = [
-    ['&nbsp;', ' '], ['&amp;', '&'], ['&lt;', '<'], ['&gt;', '>'],
-    ['&quot;', '"'], ['&#39;', "'"], ['&apos;', "'"],
-    ['&mdash;', '—'], ['&ndash;', '–'],
-    ['&rsquo;', '’'], ['&lsquo;', '‘'], ['&rdquo;', '”'], ['&ldquo;', '“'],
-  ];
+  const NAMED = {
+    nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'",
+    mdash: '—', ndash: '–', hellip: '…', middot: '·', copy: '©', reg: '®', trade: '™',
+    rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“',
+  };
+  // Named and numeric entities (&amp; &#39; &#x27;), twice over for text that
+  // was escaped twice (&amp;#x27;). Same rules as decodeEntities in app.js.
   function decodeEntities(s) {
     let out = String(s);
-    for (const [e, r] of ENTITIES) out = out.split(e).join(r);
+    for (let pass = 0; pass < 3 && out.includes('&'); pass++) {
+      const next = out.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, ref) => {
+        if (ref[0] === '#') {
+          const code = ref[1] === 'x' || ref[1] === 'X' ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
+          try { return code > 0 ? String.fromCodePoint(code) : m; } catch { return m; }
+        }
+        const v = NAMED[ref.toLowerCase()];
+        return v == null ? m : v;
+      });
+      if (next === out) break;
+      out = next;
+    }
     return out;
   }
 

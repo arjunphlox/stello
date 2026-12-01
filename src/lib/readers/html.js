@@ -93,7 +93,17 @@ export function decodeBasicEntities(s) {
   let out = String(s ?? '');
   if (!out.includes('&')) return out;
   out = out.replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
-  return out.replace(LATER_ENTITIES_RE, (e) => ENTITY_MAP[e]);
+  out = out.replace(LATER_ENTITIES_RE, (e) => ENTITY_MAP[e]);
+  return decodeNumericEntities(out);
+}
+
+/** &#39; and &#x27; (also what is left of a twice-escaped &amp;#x27;). */
+export function decodeNumericEntities(s) {
+  if (!s.includes('&#')) return s;
+  return s.replace(/&#(x[0-9a-f]+|\d+);/gi, (m, ref) => {
+    const code = ref[0] === 'x' || ref[0] === 'X' ? parseInt(ref.slice(1), 16) : parseInt(ref, 10);
+    try { return code > 0 ? String.fromCodePoint(code) : m; } catch { return m; }
+  });
 }
 
 /**
