@@ -24,6 +24,12 @@ enum SyncWire {
         \Item.imagesChangedAt: "images", \Item.snippetsChangedAt: "snippets",
     ]
 
+    /// Fields kept in the item's folder file but not in the web copy (D1): what the Apple
+    /// apps read from the cover (`ImageInsights`). Folder writes watch these too.
+    nonisolated(unsafe) static let folderOnlyFieldForKeyPath: [PartialKeyPath<Item>: String] = [
+        \Item.paletteJSON: "palette", \Item.imageText: "image_text",
+    ]
+
     /// One row from `/api/sync/pull`. Values stay as parsed JSON (`NSNull` for null).
     nonisolated struct Row: @unchecked Sendable {
         let id: UUID
@@ -175,6 +181,17 @@ enum SyncWire {
                 }
             }
         }
+        // Only a folder file carries these (a new item read from a file); D1 rows never do.
+        var hasInsights = false
+        if !skip.contains("palette"), let p = v["palette"] {
+            set("palette", \.paletteJSON, (p as? [String]).flatMap(ImageInsightsPass.paletteJSON))
+            if !(p is NSNull) { hasInsights = true }
+        }
+        if !skip.contains("image_text"), let t = v["image_text"] {
+            set("image_text", \.imageText, (t as? String).flatMap { $0.isEmpty ? nil : $0 })
+            if !(t is NSNull) { hasInsights = true }
+        }
+        if hasInsights, item.imageInsightsVersion < ImageInsights.version { item.imageInsightsVersion = ImageInsights.version }
     }
 
     /// Image rows the item should gain or lose to match the row. New images come back

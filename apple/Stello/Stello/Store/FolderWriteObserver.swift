@@ -137,7 +137,7 @@ final class FolderWriteObserver {
                 case .insert(let insert as DefaultHistoryInsert<Item>):
                     if let id = itemID(insert.changedPersistentIdentifier) { note(id, .changed) }
                 case .update(let update as DefaultHistoryUpdate<Item>):
-                    let fields = Set(update.updatedAttributes.compactMap { SyncWire.fieldForKeyPath[$0] })
+                    let fields = Set(update.updatedAttributes.compactMap { SyncWire.fieldForKeyPath[$0] ?? SyncWire.folderOnlyFieldForKeyPath[$0] })
                     guard !fields.isEmpty, !fields.isSubset(of: notEdits), let id = itemID(update.changedPersistentIdentifier) else { continue }
                     note(id, .changed)
                 case .delete(let delete as DefaultHistoryDelete<Item>):

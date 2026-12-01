@@ -108,6 +108,11 @@ struct ContentView: View {
                 await WebLibraryImporter.classifyPending(context: context, coordinator: enrichmentCoordinator)
             }
         }
+        .task(priority: .background) {
+            // Colours and words from each cover, read after launch, never during an import.
+            guard !WebInboxProcessor.isDisabled else { return }
+            await ImageInsightsPass.run(container: context.container)
+        }
         .onReceive(NotificationCenter.default.publisher(for: SyncBridge.webSavesQueued)) { _ in
             // New web saves arrived as plain links: give them kinds now, not next launch.
             guard !WebInboxProcessor.isDisabled else { return }

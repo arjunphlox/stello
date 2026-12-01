@@ -360,6 +360,10 @@ extension FolderSources {
             // Keep the web's key order (text, source, added_at).
             o["snippets"] = .array(a.map { s in .object(.init(["text", "source", "added_at"].compactMap { k in s[k].map { (k, $0) } })) })
         }
+        // What the Apple apps read from the cover (folder file only, not the web copy).
+        let palette = ImageInsightsPass.palette(of: item)
+        o["palette"] = palette.isEmpty ? .null : .array(palette.map { .string($0) })
+        o["image_text"] = item.imageText.map { .string($0) } ?? .null
         return (o, exts)
     }
 }

@@ -15,6 +15,15 @@ final class Item {
     /// Readability-lite page text captured for AI enrichment + search — distinct from
     /// `bodyMarkdown`, which is user-authored content rendered as a "Notes" card.
     var extractedText: String?
+    /// Words read from the item's cover by Vision (`ImageInsights`), for search. Written to
+    /// the item's file as `image_text`.
+    var imageText: String?
+    /// The cover's main colours as JSON `["#rrggbb", …]`, biggest first, read from its
+    /// pixels (`ImageInsights`). Written to the item's file as `palette`.
+    var paletteJSON: String?
+    /// `ImageInsights.version` once the background pass has read this item's cover
+    /// (0 = not yet). Bumping the version re-reads every item.
+    var imageInsightsVersion: Int = 0
     /// `active`, or `gone` when the source page answered 404/410 (item + saved image kept).
     var status: String = "active"
     var needsReview: Bool = true
