@@ -7,8 +7,6 @@ nonisolated struct SearchQuery: Equatable, Sendable {
     let words: [String]
     let time: SearchTime?
 
-    /// The words as one line, for the meaning search.
-    var text: String { words.joined(separator: " ") }
     var isEmpty: Bool { words.isEmpty && time == nil }
 
     /// Every word must appear somewhere in the item's text.

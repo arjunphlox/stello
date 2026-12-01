@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import Stello
 
-@Suite("Meaning search")
-struct MeaningSearchTests {
+@Suite("Search query")
+struct SearchQueryTests {
     private static var calendar: Calendar {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "UTC")!
@@ -53,35 +53,13 @@ struct MeaningSearchTests {
         #expect(result.map(\.title) == ["Blue tin packaging"])
     }
 
-    @Test("Meaning hits join word hits, and the time phrase narrows both")
-    func meaningHitsJoin() {
+    @Test("The time phrase narrows word matches")
+    func timeNarrowsWords() {
         let now = Self.date(2026, 12, 1)
-        let tin = Item(title: "Teal tea tin", addedAt: Self.date(2026, 3, 4))
         let box = Item(title: "Blue packaging box", addedAt: Self.date(2026, 3, 9))
         let late = Item(title: "Blue packaging, later", addedAt: Self.date(2026, 6, 9))
-        let other = Item(title: "Kerning notes", addedAt: Self.date(2026, 3, 1))
-        let result = ItemFilter.apply(
-            [tin, box, late, other], searchText: "blue packaging from march",
-            selectedTagNames: [], meaningHits: [tin.id], now: now
-        )
-        #expect(Set(result.map(\.title)) == ["Teal tea tin", "Blue packaging box"])
-    }
-
-    @Test("Fingerprints put close meanings closer")
-    func fingerprintsRankByMeaning() async {
-        let store = MeaningStore()
-        guard store.isAvailable else { return }
-        let espresso = UUID(), cafe = UUID(), type = UUID()
-        await store.update([
-            // The on-device model leans on shared words, so the close pair shares some.
-            MeaningSource(id: espresso, stamp: .now, text: "Coffee shop branding. Espresso bar menu, coffee"),
-            MeaningSource(id: cafe, stamp: .now, text: "Cafe logo and coffee cup packaging. Coffee, branding"),
-            MeaningSource(id: type, stamp: .now, text: "Serif typeface specimen. Fonts, typography"),
-        ])
-        let near = await store.closeness(espresso, cafe) ?? 0
-        let far = await store.closeness(espresso, type) ?? 0
-        #expect(near > far)
-        await store.keepOnly([type])
-        #expect(await store.count == 1)
+        let result = ItemFilter.apply([box, late], searchText: "blue packaging from march",
+                                      selectedTagNames: [], now: now)
+        #expect(result.map(\.title) == ["Blue packaging box"])
     }
 }

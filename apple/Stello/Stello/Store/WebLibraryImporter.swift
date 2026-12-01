@@ -181,7 +181,7 @@ final class WebLibraryImporter {
     }
 
     /// True when someone used the keyboard or pointer in the last few seconds.
-    static var userIsActive: Bool {
+    private static var userIsActive: Bool {
         #if os(macOS)
         guard let anyInput = CGEventType(rawValue: ~0) else { return true }
         return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput) < 5

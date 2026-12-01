@@ -80,8 +80,6 @@ struct ContentView: View {
                 await WebLibraryImporter.classifyPending(context: context, coordinator: enrichmentCoordinator)
             }
         }
-        // Meaning fingerprints for search, kept up to date in the background.
-        .task(priority: .background) { await MeaningIndexer.run(container: context.container) }
         .onReceive(NotificationCenter.default.publisher(for: SyncBridge.webSavesQueued)) { _ in
             // New web saves arrived as plain links: give them kinds now, not next launch.
             guard !WebInboxProcessor.isDisabled else { return }
