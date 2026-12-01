@@ -10,5 +10,9 @@ struct StelloWidgetBundle: WidgetBundle {
 
     var body: some Widget {
         ViewPicturesWidget()
+        SaveCopiedControl()
+        #if os(iOS)
+        AddToStelloLockWidget()
+        #endif
     }
 }

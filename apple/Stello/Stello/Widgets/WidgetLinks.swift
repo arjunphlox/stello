@@ -9,6 +9,8 @@ final class WidgetLinks {
 
     /// A save to open in the detail view. The calendar takes it and sets it back to nil.
     var openSlug: String?
+    /// The Lock Screen widget asked for the add screen. ContentView opens it and sets it back.
+    var openCapture = false
 
     /// Returns false for links that aren't Stello's (files dropped on the app, say).
     func handle(_ url: URL) -> Bool {
@@ -17,6 +19,8 @@ final class WidgetLinks {
         case .item(let slug):
             CanvasStore.shared.viewMode = .grid
             openSlug = slug
+        case .capture:
+            openCapture = true
         }
         return true
     }

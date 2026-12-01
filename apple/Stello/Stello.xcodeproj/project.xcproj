@@ -107,6 +107,13 @@
             { "path": "RuleBasedFallbackEnricher.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "SaveToStelloIntent.swift", "target-membership": [ "Stello/compile-sources" ] },
             {
+              "path": "SaveCopiedIntent.swift",
+              "target-membership": [
+                "Stello/compile-sources",
+                "StelloWidgets/compile-sources",
+              ],
+            },
+            {
               "path": "RuleTagger.swift",
               "target-membership": [
                 "Stello/compile-sources",
@@ -360,6 +367,7 @@
       "children": [
         { "path": "StelloWidgetBundle.swift", "target-membership": [ "StelloWidgets/compile-sources" ] },
         { "path": "ViewPicturesWidget.swift", "target-membership": [ "StelloWidgets/compile-sources" ] },
+        { "path": "SaveControls.swift", "target-membership": [ "StelloWidgets/compile-sources" ] },
         { "path": "WidgetStyle.swift", "target-membership": [ "StelloWidgets/compile-sources" ] },
         { "path": "Info.plist" },
         { "path": "StelloWidgets.entitlements" },
@@ -588,6 +596,7 @@
           "@executable_path/../../../../Frameworks",
         ],
         "MARKETING_VERSION": "1.0",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "$(inherited) STELLO_WIDGETS",
         "PRODUCT_BUNDLE_IDENTIFIER": "com.arjunphlox.Stello.Widgets",
         "REGISTER_APP_GROUPS": "YES",
         "SDKROOT": "auto",
