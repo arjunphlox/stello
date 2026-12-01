@@ -2,6 +2,7 @@
 
 Dated decisions, newest first. Moved out of `CLAUDE.md` on 2026-10-27. Add new lines at the top.
 
+- 2026-12-01 · Margins standardized to 20 on all sides, every app and size (was 24/16/12 by width; Mac calendar 24) · safe areas still win where bigger; card gaps unchanged
 - 2026-11-29 · Time grid becomes the main screen (Arjun) · the calendar of day columns replaces the scrolling week grid on web, Mac, iPad and iPhone; Grid / Split / Canvas becomes Calendar / Constellation and Split is removed; one year at a time, rows sized to their busiest day, side-by-side compare dropped, new saves land in today with a Show toast. Plan and the rest of the decisions: `docs/plans/time-grid.md`
 - 2026-11-28 · Written notes as items (Arjun's picks) · a Markdown note with about 50+ words of its own writing becomes an item, with Stello's details added at the top of that same file (its text and own details kept); its web addresses still become items; link lists stay hidden
 - 2026-11-28 · Folder ingest, chunk 1 (Arjun's picks) · asked per folder on Add: Stello items only, or also its other files; links in Markdown, text, CSV, bookmark and link files become plain-link items (no AI, same id on every device), kept live; a link removed from a file keeps its item; headings and bookmark folders become subject tags (collections are retired); the person's own files are never written or moved. Images and PDFs follow as chunk 2

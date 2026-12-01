@@ -82,7 +82,7 @@ struct TimeGridView: View {
     #else
     static let shotSlow: Double = 1
     #endif
-    static let inset: CGFloat = 16
+    static let inset: CGFloat = 20   // 20 on every side (Arjun, Dec 1 2026)
     static let radius: CGFloat = 14
     /// Mac: the frame sits 24 in on the sides, the top and above the bar (top line through the window buttons'
     /// centre, where macOS puts them in a short title bar) with a 12 smooth corner,
