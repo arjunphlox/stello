@@ -1095,7 +1095,9 @@
   function placeSugg() {
     const bar = document.querySelector('.bottom-bar'); if (!bar || !sugg) return;
     const r = bar.getBoundingClientRect();
-    sugg.style.left = r.left + 'px'; sugg.style.width = r.width + 'px'; sugg.style.bottom = (innerHeight - r.top + 10) + 'px';
+    // edge to edge of the window; the first and last pills line up with the bar
+  sugg.style.left = '0px'; sugg.style.width = '100%'; sugg.style.paddingLeft = r.left + 'px'; sugg.style.paddingRight = (document.documentElement.clientWidth - r.right) + 'px';
+  sugg.style.bottom = (innerHeight - r.top + 10) + 'px';
   }
   function showSugg(on) {
     if (!sugg) return;

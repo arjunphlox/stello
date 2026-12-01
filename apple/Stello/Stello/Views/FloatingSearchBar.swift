@@ -376,10 +376,7 @@ struct TimeGridTagPills: View {
             }
             content()
         }
-        .padding(3)
-        .background(Capsule().fill(theme.surfaceRaised.opacity(0.72)))
-        .overlay(Capsule().stroke(theme.border, lineWidth: 1))
-        .glassEffect(.regular, in: .capsule)
+        .padding(.vertical, 3)
     }
 
     private func pill(_ text: String, count: Int? = nil, on: Bool, action: @escaping () -> Void) -> some View {
@@ -391,7 +388,9 @@ struct TimeGridTagPills: View {
             .foregroundStyle(on ? theme.accentContrast : theme.textPrimary)
             .padding(.horizontal, 12)
             .frame(height: 30)
-            .background(Capsule().fill(on ? theme.accentColor : theme.textPrimary.opacity(0.08)))
+            .background(Capsule().fill(on ? theme.accentColor : theme.surfaceRaised.opacity(0.72)))
+            .overlay(Capsule().stroke(on ? .clear : theme.border, lineWidth: 1))
+            .glassEffect(.regular, in: .capsule)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
