@@ -14,9 +14,9 @@ actor MeaningStore {
     static let shared = MeaningStore()
 
     /// Search keeps an item when its score is at least this…
-    static let minimumScore: Float = 0.45
+    static let minimumScore: Float = 0.50
     /// …and within this much of the best score for the query.
-    static let bandBelowBest: Float = 0.12
+    static let bandBelowBest: Float = 0.08
     /// At most this many meaning hits per query.
     static let maxHits = 300
 
