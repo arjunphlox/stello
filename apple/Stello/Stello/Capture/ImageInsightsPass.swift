@@ -39,8 +39,10 @@ enum ImageInsightsPass {
             predicate: #Predicate<Item> { $0.imageInsightsVersion < current },
             sortBy: [SortDescriptor(\.addedAt, order: .reverse)]
         )
-        // Items whose cover hasn't downloaded yet wait for a later round.
+        // Items whose cover hasn't downloaded yet wait for a later round. Items read since
+        // the last save may still match in the store, so they're skipped too.
         var waiting = Set<PersistentIdentifier>()
+        var done = Set<PersistentIdentifier>()
         var unsaved = 0
         var lastSave = ContinuousClock.now
         var handled = 0
@@ -51,8 +53,10 @@ enum ImageInsightsPass {
             lastSave = .now
         }
         while !Task.isCancelled {
-            descriptor.fetchLimit = waiting.count + 1
-            guard let item = (try? context.fetch(descriptor))?.first(where: { !waiting.contains($0.persistentModelID) }) else { break }
+            descriptor.fetchLimit = waiting.count + done.count + 1
+            guard let item = (try? context.fetch(descriptor))?.first(where: {
+                !waiting.contains($0.persistentModelID) && !done.contains($0.persistentModelID) && $0.imageInsightsVersion < current
+            }) else { break }
             switch cover(of: item) {
             case .waiting:
                 waiting.insert(item.persistentModelID)
@@ -65,6 +69,7 @@ enum ImageInsightsPass {
                 if let result { apply(result, to: item) }
                 item.imageInsightsVersion = current
             }
+            done.insert(item.persistentModelID)
             unsaved += 1
             handled += 1
             if unsaved >= saveBatchSize || ContinuousClock.now - lastSave >= saveBatchInterval { flush() }
