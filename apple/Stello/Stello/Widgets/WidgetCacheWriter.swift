@@ -5,9 +5,9 @@ import UniformTypeIdentifiers
 import WidgetKit
 import os
 
-/// Keeps the widgets' cache (`WidgetSnapshot`) in step with the library: "On this day"
-/// picks for today and the next two weeks, the canvases kept on this device, and small
-/// thumbnails for both. Runs off the main thread, a minute after changes settle, when
+/// Keeps the widget's cache (`WidgetSnapshot`) in step with the library: a daily mix of
+/// pictures for All, the pictures on each canvas kept on this device, and their thumbnails.
+/// Runs off the main thread, a minute after changes settle, when
 /// the app goes to the background, and once at launch. Widgets reload only when the
 /// cache really changed.
 @MainActor
@@ -71,7 +71,7 @@ final class WidgetCacheWriter {
 
     // MARK: - Building the cache
 
-    /// Builds and writes the cache. Returns true when the widgets have something new.
+    /// Builds and writes the cache. Returns true when the widget has something new.
     nonisolated static func write(container: ModelContainer, docs: [String: CanvasDoc],
                                   order: [(String, String)], open: String, now: Date) -> Bool {
         guard let folder = WidgetCache.folder, let thumbs = WidgetCache.thumbsFolder,
@@ -79,37 +79,30 @@ final class WidgetCacheWriter {
         try? FileManager.default.createDirectory(at: thumbs, withIntermediateDirectories: true)
         let ctx = ModelContext(container)
         ctx.autosaveEnabled = false
+        let day = WidgetCache.dayKey(now)
+        let cap = WidgetCache.picturesPerView
 
-        // Only the fields the picks need, for the whole library.
+        // All: only the fields the mix needs, for the whole library.
         var light = FetchDescriptor<Item>()
-        light.propertiesToFetch = [\.slug, \.addedAt, \.coverAspect]
-        let all = ((try? ctx.fetch(light)) ?? []).map {
-            OnThisDay.Candidate(slug: $0.slug, addedAt: $0.addedAt, hasCover: $0.coverAspect > 0)
-        }
-
-        let cal = Calendar.current
-        let today = cal.startOfDay(for: now)
-        var picks: [(String, [String], Bool)] = []
-        for offset in 0...WidgetCache.daysAhead {
-            guard let day = cal.date(byAdding: .day, value: offset, to: today) else { continue }
-            let p = OnThisDay.pick(all, day: day, calendar: cal)
-            picks.append((WidgetCache.dayKey(day, calendar: cal), p.slugs, p.near))
-        }
+        light.propertiesToFetch = [\.slug, \.coverAspect]
+        let rows = (try? ctx.fetch(light)) ?? []
+        let withPictures = rows.filter { $0.coverAspect > 0 }.map(\.slug)
+        // A few spare in case some pictures can't be drawn.
+        let allMix = WidgetPictures.dailyMix(withPictures, day: day, limit: cap + 10)
 
         // Canvases: the open one first, then the menu's order, then any other kept here.
         var ids = [open] + order.map(\.0) + docs.keys.sorted()
         var seen = Set<String>()
         ids = ids.filter { docs[$0] != nil && seen.insert($0).inserted }
         let names = Dictionary(order, uniquingKeysWith: { a, _ in a })
-        var canvasCards: [String: [CanvasDoc.Card]] = [:]
+        var canvasOrder: [String: [String]] = [:]
         for id in ids {
-            let cards = docs[id]?.cards ?? []
-            canvasCards[id] = nearestCentre(cards, cap: WidgetCache.canvasCardCap)
+            canvasOrder[id] = WidgetPictures.shuffled((docs[id]?.cards ?? []).map(\.slug), seed: id + "|" + day)
         }
 
-        // Full rows for just the items the widgets show.
-        var needed = Set(picks.flatMap(\.1))
-        for cards in canvasCards.values { needed.formUnion(cards.map(\.slug)) }
+        // Full rows for just the saves the widget shows.
+        var needed = Set(allMix)
+        for slugs in canvasOrder.values { needed.formUnion(slugs) }
         let wanted = Array(needed)
         var full = FetchDescriptor<Item>(predicate: #Predicate { wanted.contains($0.slug) })
         full.relationshipKeyPathsForPrefetching = [\.images]
@@ -118,12 +111,13 @@ final class WidgetCacheWriter {
 
         var used = Set<String>()
         var thumbAspect: [String: Double] = [:]
-        func thumb(for item: Item) -> String? {
+        func picture(_ slug: String) -> WidgetSnapshot.Picture? {
+            guard let item = bySlug[slug] else { return nil }
             // Primary picture first, then any other with bytes (as the card picks its cover).
             let images = item.images ?? []
             for image in images.filter(\.isPrimary) + images.filter({ !$0.isPrimary }) {
                 guard let data = image.data, !data.isEmpty else { continue }
-                let name = safeName(item.slug) + "-" + String(format: "%08x", stableHash(data)) + ".jpg"
+                let name = safeName(slug) + "-" + String(format: "%08x", stableHash(data)) + ".jpg"
                 if thumbAspect[name] == nil {
                     let file = thumbs.appending(path: name)
                     if FileManager.default.fileExists(atPath: file.path), let a = pixelAspect(file) {
@@ -135,34 +129,24 @@ final class WidgetCacheWriter {
                     }
                 }
                 used.insert(name)
-                return name
+                return .init(slug: slug, title: item.title, thumb: name, aspect: thumbAspect[name] ?? 1)
             }
             return nil
         }
-
-        var days: [String: WidgetSnapshot.Day] = [:]
-        for (key, slugs, near) in picks {
-            let entries: [WidgetSnapshot.Entry] = slugs.compactMap { slug in
-                guard let item = bySlug[slug] else { return nil }
-                let t = thumb(for: item)
-                return .init(slug: slug, title: item.title, domain: item.domain, kind: item.kind,
-                             addedAt: item.addedAt, thumb: t, aspect: t.flatMap { thumbAspect[$0] } ?? 0)
+        func pictures(_ slugs: [String]) -> [WidgetSnapshot.Picture] {
+            var out: [WidgetSnapshot.Picture] = []
+            for slug in slugs where out.count < cap {
+                if let p = picture(slug) { out.append(p) }
             }
-            days[key] = .init(entries: entries, near: near)
+            return out
         }
 
-        let width = 274.0   // CanvasMetrics.cardWidth
-        let canvases: [WidgetSnapshot.Canvas] = ids.map { id in
+        var views = [WidgetSnapshot.View(id: WidgetCache.allViewID, name: "All",
+                                         pictures: pictures(allMix), total: rows.count)]
+        for id in ids {
             let doc = docs[id]
-            let cards: [WidgetSnapshot.Canvas.Card] = (canvasCards[id] ?? []).compactMap { card in
-                guard let item = bySlug[card.slug] else { return nil }
-                let t = thumb(for: item)
-                let aspect = t.flatMap { thumbAspect[$0] } ?? 0
-                let h = aspect > 0 ? width / aspect : width * 0.6
-                return .init(slug: card.slug, title: item.title, x: card.x, y: card.y, w: width, h: h, thumb: t)
-            }
             let name = doc?.name.isEmpty == false ? doc!.name : (names[id] ?? "Untitled canvas")
-            return .init(id: id, name: name, cards: cards, total: doc?.cards.count ?? cards.count)
+            views.append(.init(id: id, name: name, pictures: pictures(canvasOrder[id] ?? []), total: doc?.cards.count ?? 0))
         }
 
         // Drop thumbnails nothing uses any more.
@@ -170,13 +154,8 @@ final class WidgetCacheWriter {
             for f in files where !used.contains(f) { try? FileManager.default.removeItem(at: thumbs.appending(path: f)) }
         }
 
-        let old = WidgetCache.read()
-        var snap = WidgetSnapshot(generatedAt: now, days: days, canvases: canvases)
-        if let old, old.days == snap.days, old.canvases == snap.canvases {
-            // Same content: keep the file, unless a new day needs picking soon.
-            if WidgetCache.dayKey(old.generatedAt, calendar: cal) == WidgetCache.dayKey(now, calendar: cal) { return false }
-        }
-        snap.generatedAt = now
+        if let old = WidgetCache.read(), old.views == views { return false }
+        let snap = WidgetSnapshot(generatedAt: now, views: views)
         guard let data = try? WidgetCache.encoder.encode(snap) else { return false }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do { try data.write(to: url, options: .atomic) } catch {
@@ -184,14 +163,6 @@ final class WidgetCacheWriter {
             return false
         }
         return true
-    }
-
-    /// Up to `cap` cards, those nearest the middle of the canvas, so the widget shows its heart.
-    nonisolated static func nearestCentre(_ cards: [CanvasDoc.Card], cap: Int) -> [CanvasDoc.Card] {
-        guard cards.count > cap else { return cards }
-        let cx = cards.map(\.x).reduce(0, +) / Double(cards.count)
-        let cy = cards.map(\.y).reduce(0, +) / Double(cards.count)
-        return Array(cards.sorted { hypot($0.x - cx, $0.y - cy) < hypot($1.x - cx, $1.y - cy) }.prefix(cap))
     }
 
     nonisolated private static func safeName(_ slug: String) -> String {

@@ -330,8 +330,7 @@
       "path": "StelloWidgets",
       "children": [
         { "path": "StelloWidgetBundle.swift", "target-membership": [ "StelloWidgets/compile-sources" ] },
-        { "path": "OnThisDayWidget.swift", "target-membership": [ "StelloWidgets/compile-sources" ] },
-        { "path": "PinnedCanvasWidget.swift", "target-membership": [ "StelloWidgets/compile-sources" ] },
+        { "path": "ViewPicturesWidget.swift", "target-membership": [ "StelloWidgets/compile-sources" ] },
         { "path": "WidgetStyle.swift", "target-membership": [ "StelloWidgets/compile-sources" ] },
         { "path": "Info.plist" },
         { "path": "StelloWidgets.entitlements" },

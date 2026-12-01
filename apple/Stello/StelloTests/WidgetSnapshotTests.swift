@@ -2,96 +2,57 @@ import Testing
 import Foundation
 @testable import Stello
 
-@Suite("Widgets: On this day + cache")
+@Suite("Widget: pictures from a view + cache")
 struct WidgetSnapshotTests {
-    private let cal: Calendar = {
-        var c = Calendar(identifier: .gregorian)
-        c.timeZone = TimeZone(identifier: "Asia/Kolkata")!
-        return c
-    }()
+    private let slugs = (0..<200).map { "save-\($0)" }
 
-    private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 12) -> Date {
-        cal.date(from: DateComponents(year: y, month: m, day: d, hour: h))!
+    @Test("All's daily mix: the same all day, a new mix the next day, never more than the limit")
+    func dailyMix() {
+        let a = WidgetPictures.dailyMix(slugs, day: "2026-12-01", limit: 40)
+        #expect(a.count == 40)
+        #expect(Set(a).count == 40)
+        #expect(a == WidgetPictures.dailyMix(slugs, day: "2026-12-01", limit: 40))
+        #expect(a != WidgetPictures.dailyMix(slugs, day: "2026-12-02", limit: 40))
+        // It wanders the library, not just the newest saves.
+        #expect(a.contains { Int($0.dropFirst(5))! >= 100 })
     }
 
-    private func c(_ slug: String, _ d: Date, cover: Bool = true) -> OnThisDay.Candidate {
-        .init(slug: slug, addedAt: d, hasCover: cover)
+    @Test("A small view keeps every picture, shuffled the same way for the same seed")
+    func smallView() {
+        let few = ["a", "b", "c"]
+        let mix = WidgetPictures.dailyMix(few, day: "2026-12-01", limit: 40)
+        #expect(Set(mix) == Set(few))
+        #expect(mix == WidgetPictures.shuffled(few, seed: "2026-12-01"))
     }
 
-    @Test("Only the same day in earlier years, never this year")
-    func sameDayEarlierYears() {
-        let all = [c("a", date(2025, 12, 1)), c("b", date(2026, 12, 1, 8)), c("c", date(2024, 12, 2)), c("d", date(2023, 12, 1))]
-        let p = OnThisDay.pick(all, day: date(2026, 12, 1), calendar: cal)
-        #expect(p.slugs == ["a", "d"])
-        #expect(p.near == false)
-    }
-
-    @Test("Every year once before any year twice, newest year first, pictures first")
-    func spreadAcrossYears() {
-        let all = [
-            c("25-plain", date(2025, 12, 1, 9), cover: false), c("25-pic", date(2025, 12, 1, 8)),
-            c("25-pic2", date(2025, 12, 1, 7)), c("24-pic", date(2024, 12, 1)),
-        ]
-        let p = OnThisDay.pick(all, day: date(2026, 12, 1), limit: 3, calendar: cal)
-        #expect(p.slugs == ["25-pic", "24-pic", "25-pic2"])
-    }
-
-    @Test("Nothing on the day: up to 3 days either side, nearest first")
-    func nearbyDays() {
-        let all = [c("far", date(2025, 12, 5)), c("two", date(2025, 11, 29)), c("one", date(2024, 12, 2))]
-        let p = OnThisDay.pick(all, day: date(2026, 12, 1), calendar: cal)
-        #expect(p.slugs == ["one", "two"])
-        #expect(p.near == true)
-    }
-
-    @Test("Nearby days cross the year end")
-    func nearbyAcrossNewYear() {
-        let p = OnThisDay.pick([c("nye", date(2024, 12, 31))], day: date(2026, 1, 1), calendar: cal)
-        #expect(p.slugs == ["nye"])
-        #expect(p.near)
-    }
-
-    @Test("A Feb 29 save shows on Feb 28 in other years")
-    func leapDay() {
-        let p = OnThisDay.pick([c("leap", date(2024, 2, 29))], day: date(2026, 2, 28), calendar: cal)
-        #expect(p.slugs == ["leap"])
-        #expect(p.near == false)
-    }
-
-    @Test("Empty library: nothing, not near")
-    func empty() {
-        let p = OnThisDay.pick([], day: date(2026, 12, 1), calendar: cal)
-        #expect(p.slugs.isEmpty)
-        #expect(!p.near)
+    @Test("One step per interval, the arrow adds one, it wraps round")
+    func stepping() {
+        let t = Date(timeIntervalSince1970: 600)   // step 10 at 60 s
+        #expect(WidgetPictures.index(at: t, count: 4, flips: 0, seconds: 60) == 2)
+        #expect(WidgetPictures.index(at: t.addingTimeInterval(59), count: 4, flips: 0, seconds: 60) == 2)
+        #expect(WidgetPictures.index(at: t.addingTimeInterval(60), count: 4, flips: 0, seconds: 60) == 3)
+        #expect(WidgetPictures.index(at: t, count: 4, flips: 1, seconds: 60) == 3)
+        #expect(WidgetPictures.index(at: t, count: 4, flips: 0, seconds: 300) == 2)
+        #expect(WidgetPictures.index(at: t, count: 0, flips: 3) == 0)
     }
 
     @Test("Widget links round-trip, other links are not ours")
     func links() {
         #expect(WidgetCache.parse(WidgetCache.itemLink("hello-world-1a2b")) == .item("hello-world-1a2b"))
-        #expect(WidgetCache.parse(WidgetCache.canvasLink("library")) == .canvas("library"))
         #expect(WidgetCache.parse(URL(string: "file:///tmp/a.md")!) == nil)
         #expect(WidgetCache.parse(URL(string: "stello://item/")!) == nil)
+        #expect(WidgetCache.parse(URL(string: "stello://canvas/library")!) == nil)
     }
 
-    @Test("The snapshot is plain JSON that reads back the same")
+    @Test("The cache is plain JSON that reads back the same")
     func snapshotRoundTrip() throws {
         let snap = WidgetSnapshot(
-            generatedAt: date(2026, 12, 1),
-            days: ["2026-12-01": .init(entries: [.init(slug: "a", title: "A", domain: "a.com", kind: "website",
-                                                      addedAt: date(2025, 12, 1), thumb: "a-1.jpg", aspect: 1.5)], near: false)],
-            canvases: [.init(id: "library", name: "Library canvas",
-                             cards: [.init(slug: "a", title: "A", x: 0, y: 0, w: 274, h: 182, thumb: "a-1.jpg")], total: 1)])
+            generatedAt: Date(timeIntervalSince1970: 1_800_000_000),
+            views: [.init(id: WidgetCache.allViewID, name: "All",
+                          pictures: [.init(slug: "a", title: "A", thumb: "a-1.jpg", aspect: 1.5)], total: 7934),
+                    .init(id: "library", name: "Library canvas", pictures: [], total: 0)])
         let data = try WidgetCache.encoder.encode(snap)
-        #expect(String(decoding: data, as: UTF8.self).contains("\"2026-12-01\""))
+        #expect(String(decoding: data, as: UTF8.self).contains("\"views\""))
         #expect(try WidgetCache.decoder.decode(WidgetSnapshot.self, from: data) == snap)
-    }
-
-    @Test("A big canvas keeps the cards nearest its middle")
-    func canvasCap() {
-        var cards = (0..<20).map { CanvasDoc.Card(slug: "c\($0)", x: Double($0) * 300, y: 0) }
-        cards.append(.init(slug: "far", x: 100_000, y: 100_000))
-        let kept = WidgetCacheWriter.nearestCentre(cards, cap: 16)
-        #expect(kept.count == 16)
-        #expect(!kept.contains { $0.slug == "far" })
     }
 }
