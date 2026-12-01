@@ -243,12 +243,15 @@ extension FolderSources {
                   let mainRoot = roots[locs[0].folderID], let rel = relativePath(locs[0], root: mainRoot) else { continue }
             jobs.append((id, locs[0].folderID, locs.map(\.fileURL), rel))
         }
+        folderLog.notice("copies changed: \(ids.count), to merge into a main file: \(jobs.count)")
         guard !jobs.isEmpty else { return }
         let work = jobs
         Task.detached(priority: .utility) {
             var results: [(UUID, String, String, FolderFiles.Stat)] = []
             for job in work {
-                guard let first = FolderFiles.read(job.files[0]), var acc = FolderWriter.readCopy(first.text) else { continue }
+                guard let first = FolderFiles.read(job.files[0]), var acc = FolderWriter.readCopy(first.text) else {
+                    folderLog.notice("could not open main file \(job.mainRel, privacy: .public)"); continue
+                }
                 acc.modified = first.modified
                 for url in job.files.dropFirst() {
                     guard let r = FolderFiles.read(url), var copy = FolderWriter.readCopy(r.text) else { continue }
@@ -257,7 +260,13 @@ extension FolderSources {
                 }
                 let text = FolderWriter.copyText(acc)
                 if text == first.text { continue }
-                if let stat = try? FolderFiles.write(Data(text.utf8), to: job.files[0]) { results.append((job.mainFolder, job.mainRel, job.id, stat)) }
+                do {
+                    let stat = try FolderFiles.write(Data(text.utf8), to: job.files[0])
+                    results.append((job.mainFolder, job.mainRel, job.id, stat))
+                    folderLog.notice("merged copies into \(job.mainRel, privacy: .public)")
+                } catch {
+                    folderLog.error("could not merge copies into \(job.mainRel, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                }
             }
             guard !results.isEmpty else { return }
             let done = results
@@ -359,7 +368,15 @@ nonisolated enum FolderFiles {
     @discardableResult
     static func write(_ data: Data, to url: URL) throws -> Stat {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try data.write(to: url, options: .atomic)
+        do {
+            try data.write(to: url, options: .atomic)
+        } catch {
+            // Replacing a file can be refused (Code 513) when another app made it, e.g. a
+            // file iCloud brought in from another device. Writing into it in place still works.
+            guard FileManager.default.fileExists(atPath: url.path) else { throw error }
+            folderLog.notice("replace refused, writing in place: \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            try data.write(to: url)
+        }
         return stat(url) ?? Stat(modified: Date().timeIntervalSince1970, size: data.count)
     }
 
