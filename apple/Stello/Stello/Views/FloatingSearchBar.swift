@@ -293,6 +293,8 @@ struct TimeGridTagPills: View {
     @Environment(\.appTheme) private var theme
     @State private var index: [String: (category: String, count: Int)] = [:]
     @State private var indexKey = ""
+    /// Words from the on-device model that find something (see `SearchSuggestions`).
+    @State private var tryWords: [Tag] = []
 
     private struct Group: Identifiable { let id: String; let name: String }
     private struct Tag: Identifiable { let id: String; let count: Int }
@@ -308,6 +310,14 @@ struct TimeGridTagPills: View {
             HStack(spacing: 8) {
                 if q.isEmpty {
                     group(nil) { pill("Needs review", on: needsReviewOnly) { needsReviewOnly.toggle() } }
+                } else if !tryWords.isEmpty {
+                    group("Try") {
+                        ForEach(tryWords) { t in
+                            pill(t.id, count: t.count, on: false) {
+                                searchText = SearchQuery.parse(searchText).replacingWords(with: t.id)
+                            }
+                        }
+                    }
                 }
                 ForEach(Self.groups) { g in
                     let tags = top(g.id, q)
@@ -327,6 +337,16 @@ struct TimeGridTagPills: View {
         }
         .onAppear(perform: rebuild)
         .onChange(of: allItems.count) { _, _ in rebuild() }
+        // Ask the on-device model once typing pauses; a new keystroke cancels the ask.
+        .task(id: q) {
+            tryWords = []
+            guard !q.isEmpty else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            if Task.isCancelled { return }
+            let words = await SearchSuggestions.words(for: q, items: allItems)
+            if Task.isCancelled { return }
+            tryWords = words.map { Tag(id: $0.word, count: $0.count) }
+        }
     }
 
     private func rebuild() {
