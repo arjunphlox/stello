@@ -236,18 +236,20 @@ extension FolderSources {
     /// change to the main copy itself pulls nothing in, so a Stello edit is never undone
     /// by an older copy elsewhere. Reads and writes run off the main thread.
     func mergeCopies(_ ids: Set<String>, changedIn: UUID) {
-        var jobs: [(id: String, mainFolder: UUID, files: [URL], mainRel: String)] = []
+        var jobs: [(id: String, mainFolder: UUID, files: [URL], mainRel: String, changedRel: String?)] = []
         for id in ids {
             let locs = (lookup[id] ?? []).filter { !$0.found && isWritable($0.folderID) }
-            guard locs.count > 1, locs[0].folderID != changedIn, locs.contains(where: { $0.folderID == changedIn }),
+            guard locs.count > 1, locs[0].folderID != changedIn, let changedLoc = locs.first(where: { $0.folderID == changedIn }),
                   let mainRoot = roots[locs[0].folderID], let rel = relativePath(locs[0], root: mainRoot) else { continue }
-            jobs.append((id, locs[0].folderID, locs.map(\.fileURL), rel))
+            let changedRel = roots[changedIn].flatMap { relativePath(changedLoc, root: $0) }
+            jobs.append((id, locs[0].folderID, locs.map(\.fileURL), rel, changedRel))
         }
         folderLog.notice("copies changed: \(ids.count), to merge into a main file: \(jobs.count)")
         guard !jobs.isEmpty else { return }
         let work = jobs
         Task.detached(priority: .utility) {
             var results: [(UUID, String, String, FolderFiles.Stat)] = []
+            var failed: [String] = []
             for job in work {
                 guard let first = FolderFiles.read(job.files[0]), var acc = FolderWriter.readCopy(first.text) else {
                     folderLog.notice("could not open main file \(job.mainRel, privacy: .public)"); continue
@@ -266,6 +268,19 @@ extension FolderSources {
                     folderLog.notice("merged copies into \(job.mainRel, privacy: .public)")
                 } catch {
                     folderLog.error("could not merge copies into \(job.mainRel, privacy: .public): \(error.localizedDescription, privacy: .public)")
+                    if let rel = job.changedRel { failed.append(rel) }
+                }
+            }
+            if !failed.isEmpty {
+                // The edit stays: Stello takes it straight from the copy that changed.
+                let paths = failed
+                await MainActor.run {
+                    for rel in paths {
+                        self.takeFromCopy.insert("\(changedIn.uuidString)|\(rel)")
+                        self.unread[changedIn, default: [:]][rel] = true
+                    }
+                    Self.saveUnread(changedIn, self.unread[changedIn] ?? [:])
+                    self.readChanged(changedIn)
                 }
             }
             guard !results.isEmpty else { return }

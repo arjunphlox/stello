@@ -72,8 +72,8 @@ extension FolderSources {
                   let itemID = UUID(uuidString: entry.id) else {
                 folderLog.notice("not an item: \(read.path, privacy: .public)"); continue
             }
-            guard let main = copies(for: itemID).first, main.folderID == id,
-                  relativePath(main, root: root) == read.path else {
+            let fromCopy = takeFromCopy.remove("\(id.uuidString)|\(read.path)") != nil
+            guard fromCopy || (copies(for: itemID).first.map { $0.folderID == id && relativePath($0, root: root) == read.path } ?? false) else {
                 let m = copies(for: itemID).first
                 folderLog.notice("not the main copy: \(read.path, privacy: .public); main is \(m.map { self.relativePath($0, root: root) ?? $0.fileURL.path } ?? "none", privacy: .public)")
                 continue

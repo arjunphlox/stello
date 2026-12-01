@@ -87,6 +87,9 @@ final class FolderSources {
     /// Folders whose changed Stello files are being read now, and ones to read again after.
     var reading = Set<UUID>()
     var readAgain = Set<UUID>()
+    /// Copies whose edits couldn't be merged into the item's main file (the main file
+    /// refused the write): their edits are taken straight from the copy ("folderID|path").
+    var takeFromCopy = Set<String>()
     /// Item id (lowercased) → the folder whose spreadsheet or export it came from: its
     /// Markdown file is written there.
     var origin: [String: UUID] = [:]
