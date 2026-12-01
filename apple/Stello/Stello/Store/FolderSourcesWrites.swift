@@ -386,13 +386,34 @@ nonisolated enum FolderFiles {
         do {
             try data.write(to: url, options: .atomic)
         } catch {
-            // Replacing a file can be refused (Code 513) when another app made it, e.g. a
-            // file iCloud brought in from another device. Writing into it in place still works.
+            // A write can be refused (Code 513) while iCloud Drive is changing the file, e.g.
+            // bringing in a copy from another device. Ask iCloud for a turn, then write again.
             guard FileManager.default.fileExists(atPath: url.path) else { throw error }
-            folderLog.notice("replace refused, writing in place: \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
-            try data.write(to: url)
+            folderLog.notice("write refused, trying again with iCloud's turn: \(url.lastPathComponent, privacy: .public) [\(iCloudState(url), privacy: .public)]: \(error.localizedDescription, privacy: .public)")
+            try coordinatedWrite(data, to: url)
         }
         return stat(url) ?? Stat(modified: Date().timeIntervalSince1970, size: data.count)
+    }
+
+    /// What iCloud Drive says about a file, for the log when a write is refused.
+    static func iCloudState(_ url: URL) -> String {
+        let keys: Set<URLResourceKey> = [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .ubiquitousItemIsUploadingKey,
+                                         .ubiquitousItemIsDownloadingKey, .ubiquitousItemHasUnresolvedConflictsKey, .isWritableKey]
+        guard let v = try? url.resourceValues(forKeys: keys) else { return "no info" }
+        return "icloud \(v.isUbiquitousItem ?? false), status \(v.ubiquitousItemDownloadingStatus?.rawValue ?? "-"), uploading \(v.ubiquitousItemIsUploading ?? false), downloading \(v.ubiquitousItemIsDownloading ?? false), conflicts \(v.ubiquitousItemHasUnresolvedConflicts ?? false), writable \(v.isWritable ?? false)"
+    }
+
+    /// A write coordinated with iCloud Drive (and anything else presenting the file).
+    static func coordinatedWrite(_ data: Data, to url: URL) throws {
+        var coordError: NSError?
+        var writeError: Error?
+        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: .forReplacing, error: &coordError) { target in
+            do { try data.write(to: target, options: .atomic) } catch { writeError = error }
+        }
+        if let e = coordError ?? writeError {
+            folderLog.notice("write still refused: \(url.lastPathComponent, privacy: .public) [\(iCloudState(url), privacy: .public)]")
+            throw e
+        }
     }
 
     /// Moves a file inside one folder; an existing file at the destination gets a -2, -3… name.
