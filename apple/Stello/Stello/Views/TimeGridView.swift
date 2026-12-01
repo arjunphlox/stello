@@ -773,6 +773,9 @@ struct TimeGridView: View {
         guard layout.hasStello else { return }
         let r = c.toScreen(layout.headerRect), k = c.k
         guard r.maxX > 0, r.minX < s.width, r.maxY > 0, r.minY < s.height else { return }
+        // Zoomed far out (one row per year), the card is a few points wide: its words would
+        // draw at the text system's smallest size, bigger than the card, over the saves.
+        guard r.width >= 24 else { return }
         let ink = theme.accentContrast
         // Card units, same as web: 200 across the card's longer side (a tall iPhone card keeps
         // the wide card's proportions); title 11, count 3, padding 4. The tagline shows once
