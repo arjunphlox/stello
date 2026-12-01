@@ -10,6 +10,7 @@ struct StelloWidgetBundle: WidgetBundle {
 
     var body: some Widget {
         OnThisDayWidget()
-        PinnedCanvasWidget()
+        // PinnedCanvasWidget() is paused until the calendar and Constellation merge into
+        // one Canvas (Arjun, Dec 1); its code and cache stay so it can come back.
     }
 }
