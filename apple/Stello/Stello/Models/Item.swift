@@ -15,6 +15,15 @@ final class Item {
     /// Readability-lite page text captured for AI enrichment + search — distinct from
     /// `bodyMarkdown`, which is user-authored content rendered as a "Notes" card.
     var extractedText: String?
+    /// Words read from the item's cover by Vision (`ImageInsights`), for search. Written to
+    /// the item's file as `image_text`.
+    var imageText: String?
+    /// The cover's main colours as JSON `["#rrggbb", …]`, biggest first, read from its
+    /// pixels (`ImageInsights`). Written to the item's file as `palette`.
+    var paletteJSON: String?
+    /// `ImageInsights.version` once the background pass has read this item's cover
+    /// (0 = not yet). Bumping the version re-reads every item.
+    var imageInsightsVersion: Int = 0
     /// `active`, or `gone` when the source page answered 404/410 (item + saved image kept).
     var status: String = "active"
     var needsReview: Bool = true
@@ -102,4 +111,23 @@ final class Item {
 extension Item: Hashable {
     static func == (lhs: Item, rhs: Item) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+// MARK: - Read from the cover (ImageInsights)
+
+extension Item {
+    /// Bump to re-read every item's cover (`imageInsightsVersion`).
+    nonisolated static let currentImageInsightsVersion = 1
+
+    /// The cover's main colours, `#rrggbb`, biggest first (`paletteJSON`).
+    var palette: [String] {
+        guard let json = paletteJSON, let list = try? JSONDecoder().decode([String].self, from: Data(json.utf8)) else { return [] }
+        return list
+    }
+
+    /// `paletteJSON` for a list of colours; nil when there are none.
+    nonisolated static func encodePalette(_ hexes: [String]) -> String? {
+        guard !hexes.isEmpty, let data = try? JSONEncoder().encode(hexes) else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
 }

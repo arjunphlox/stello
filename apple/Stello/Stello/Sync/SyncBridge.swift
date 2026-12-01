@@ -256,14 +256,7 @@ final class SyncBridge {
         if !paths.isEmpty { try context.save() }
     }
 
-    nonisolated static func contentType(of data: Data) -> String {
-        let b = [UInt8](data.prefix(12))
-        if b.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "image/png" }
-        if b.starts(with: [0x47, 0x49, 0x46]) { return "image/gif" }
-        if b.count >= 12, b[0...3] == [0x52, 0x49, 0x46, 0x46], b[8...11] == [0x57, 0x45, 0x42, 0x50] { return "image/webp" }
-        if b.count >= 12, b[4...7] == [0x66, 0x74, 0x79, 0x70] { return b[8...11] == [0x61, 0x76, 0x69, 0x66] ? "image/avif" : "image/heic" }
-        return "image/jpeg"
-    }
+    nonisolated static func contentType(of data: Data) -> String { FolderItemWire.contentType(of: data) }
 
     // MARK: - Pull
 

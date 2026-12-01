@@ -224,7 +224,7 @@ nonisolated enum FolderWriter {
     static let itemFields = ["id", "title", "url", "kind", "site", "summary", "status",
         "added", "analyzed", "opened", "open_count", "cover", "cover_aspect",
         "review", "enrichment", "people", "places", "sources",
-        "tags", "meta", "snippets", "images"]
+        "tags", "meta", "snippets", "images", "palette", "image_text"]
     /// Header keys Stello writes itself; any other key in an item's file belongs to someone else.
     /// `aliases` is Stello's only on people files (they set it themselves); a note's own is kept.
     static let ownKeys: Set<String> = Set(itemFields + entityFields + ["author", "slug", "body_markdown"]).subtracting(["aliases"])
@@ -461,7 +461,7 @@ nonisolated enum FolderWriter {
         "last_opened_at": "opened", "needs_review": "review", "enrichment_status": "enrichment", "metadata": "meta"]
     private static let scalars = ["id", "title", "source_url", "kind", "domain", "summary", "status",
         "added_at", "analyzed_at", "last_opened_at", "open_count", "cover_aspect", "needs_review",
-        "enrichment_status", "metadata"]
+        "enrichment_status", "metadata", "palette", "image_text"]
 
     /// A JSON string field holding JSON (D1 rows) or the value itself.
     private static func parsed(_ v: JSON?) -> JSON? {

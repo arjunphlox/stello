@@ -61,6 +61,8 @@ final class FolderWriteObserver {
         if running { again = true; return }
         running = true
         defer { running = false }
+        // Share-sheet saves already wrote their file: take those first, so they aren't written twice.
+        FolderSources.shared.adoptExtensionWrites()
         repeat {
             again = false
             let tokenData = UserDefaults.standard.data(forKey: Self.tokenKey)
@@ -137,7 +139,7 @@ final class FolderWriteObserver {
                 case .insert(let insert as DefaultHistoryInsert<Item>):
                     if let id = itemID(insert.changedPersistentIdentifier) { note(id, .changed) }
                 case .update(let update as DefaultHistoryUpdate<Item>):
-                    let fields = Set(update.updatedAttributes.compactMap { SyncWire.fieldForKeyPath[$0] })
+                    let fields = Set(update.updatedAttributes.compactMap { SyncWire.fieldForKeyPath[$0] ?? SyncWire.folderOnlyFieldForKeyPath[$0] })
                     guard !fields.isEmpty, !fields.isSubset(of: notEdits), let id = itemID(update.changedPersistentIdentifier) else { continue }
                     note(id, .changed)
                 case .delete(let delete as DefaultHistoryDelete<Item>):
