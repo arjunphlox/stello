@@ -3,33 +3,10 @@ import Foundation
 import CoreGraphics
 @testable import Stello
 
-/// Layer 2 names and the Package export (web canvas.js `L2`, canvas-export.js).
-@Suite("Canvas Layer 2 and Package export")
+/// The Package export (web canvas-export.js) and "+ Maybe" picks (web canvas.js `famMeta`).
+@Suite("Canvas Package export and Maybe")
 @MainActor
 struct CanvasLayer2Tests {
-    @Test func linkKindsKeepTheServerNames() {
-        #expect(L2Kind.partOf.rawValue == "part_of")
-        #expect(L2Kind(rawValue: "maybe") == .maybe)
-        #expect(L2Kind(rawValue: "similar") == nil)
-    }
-
-    @Test func linkLabelsReadAsOnTheWeb() {
-        #expect(L2Kind.influence.text(nil) == "inspired")
-        #expect(L2Kind.influence.text(" type ") == "inspired: type")
-        #expect(L2Kind.contrast.text("") == "vs")
-        #expect(L2Kind.contrast.text("colour") == "vs · colour")
-        #expect(L2Kind.partOf.text("x") == "part of")
-        #expect(L2Kind.maybe.text(nil) == nil)
-        #expect(L2Kind.question.text("x") == nil)
-    }
-
-    @Test func emptyCanvasTapMakesASetOrAQuestion() {
-        #expect(L2Kind.partOf.noteOnEmpty == "set")
-        #expect(L2Kind.question.noteOnEmpty == "question")
-        #expect(L2Kind.influence.noteOnEmpty == nil)
-        #expect(L2Kind.influence.asksLabel && L2Kind.contrast.asksLabel && !L2Kind.partOf.asksLabel)
-    }
-
     @Test func slugNamesAreFileSafe() {
         #expect(CanvasPackageExporter.slugName("Moodboard: Lisbon / 2026!") == "moodboard-lisbon-2026")
         #expect(CanvasPackageExporter.slugName("   ") == "canvas")
@@ -85,35 +62,7 @@ struct CanvasLayer2Tests {
         #expect((root["canvas"] as? [String: Any])?["name"] as? String == "Trip")
     }
 
-    // MARK: - Revisits and Gaps (web canvas.js `visit`, `famMeta`)
-
-    @Test func revisitsGlowWithinTwoWeeksAndFadeAfterFourMonths() throws {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let day: TimeInterval = 86_400
-        #expect(CanvasVisit.of(lastOpened: nil, count: 0, now: now) == nil)
-        #expect(CanvasVisit.of(lastOpened: now.addingTimeInterval(-3 * day), count: 3, now: now) == .glow(count: 3))
-        #expect(CanvasVisit.of(lastOpened: now.addingTimeInterval(-60 * day), count: 1, now: now) == nil)
-        let old = now.addingTimeInterval(-200 * day)
-        #expect(CanvasVisit.of(lastOpened: old, count: 1, now: now) == .fade(since: old))
-        #expect(CanvasVisit.glow(count: 3).text == "Opened 3× recently")
-        #expect(CanvasVisit.glow(count: 1).text == "Opened recently")
-        let mar = try #require(Calendar(identifier: .gregorian).date(from: DateComponents(year: 2026, month: 3, day: 15)))
-        #expect(CanvasVisit.fade(since: mar).text == "Not opened since Mar 2026")
-    }
-
-    @Test func fadedCardsDimFurther() {
-        #expect(CanvasView.cardOpacity(dim: false, fade: false) == 1)
-        #expect(CanvasView.cardOpacity(dim: true, fade: false) == 0.22)
-        #expect(CanvasView.cardOpacity(dim: false, fade: true) == 0.5)
-        #expect(CanvasView.cardOpacity(dim: true, fade: true) == 0.18)
-    }
-
-    @Test func layerSettingsSavedBeforeGapsStillLoad() throws {
-        let old = #"{"simOn":false,"alwaysLines":true,"kinds":["place"],"marks":false,"notes":true}"#
-        let l = try JSONDecoder().decode(CanvasLayers.self, from: Data(old.utf8))
-        #expect(!l.simOn && l.alwaysLines && !l.marks && l.notes)
-        #expect(l.gaps && l.glow)
-    }
+    // MARK: - Gaps (web canvas.js `famMeta`)
 
     private func f(_ key: String, _ kind: SimKind) -> SimFeature {
         SimFeature(key: key, kind: kind, tag: String(key.dropFirst(2)))

@@ -2385,3 +2385,56 @@ extension TimeGridView {
     }
 }
 #endif
+
+
+#if os(macOS)
+/// Scroll-wheel and trackpad scroll events over the canvas (SwiftUI has no pan-by-scroll
+/// gesture on macOS). A local monitor, so clicks and drags still reach SwiftUI.
+struct CanvasScrollMonitor: NSViewRepresentable {
+    let onScroll: (NSEvent, CGPoint) -> Void
+
+    func makeNSView(context: Context) -> MonitorView {
+        let view = MonitorView()
+        view.onScroll = onScroll
+        return view
+    }
+
+    func updateNSView(_ view: MonitorView, context: Context) { view.onScroll = onScroll }
+
+    static func dismantleNSView(_ view: MonitorView, coordinator: ()) { view.stop() }
+
+    final class MonitorView: NSView {
+        var onScroll: ((NSEvent, CGPoint) -> Void)?
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+                let consumed = MainActor.assumeIsolated { self?.handle(event) ?? false }
+                return consumed ? nil : event
+            }
+        }
+
+        private func handle(_ event: NSEvent) -> Bool {
+            guard event.window === window else { return false }
+            let p = convert(event.locationInWindow, from: nil)
+            guard bounds.contains(p) else { return false }
+            // NSView is bottom-left; SwiftUI's canvas space is top-left.
+            let top = CGPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y)
+            onScroll?(event, top)
+            return true
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+#endif
+
+
