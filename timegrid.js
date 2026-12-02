@@ -97,6 +97,20 @@
     }
     return out;
   }
+  // A saved view's years (ISO week years, newest first), or null for All.
+  function viewYears() {
+    if (!SHOWSET) return null;
+    const ys = new Set();
+    for (const it of App.items()) { if (!it.added_at || !SHOWSET.has(it.slug)) continue; const d = new Date(it.added_at); if (!isNaN(d)) ys.add(isoWeekYear(d)[0]); }
+    return ys.size ? [...ys].sort((a, b) => b - a) : null;
+  }
+  // The year under the camera: in a saved view, the row nearest the middle of the screen.
+  function yearInView() {
+    if (!L || !L.rows) return YEAR;
+    let best = L.rows[0], bd = Infinity;
+    for (const r of L.rows) { const d = Math.max(0, r.top - cam.y, cam.y - r.bot); if (d < bd) { bd = d; best = r; } }
+    return best.year;
+  }
   function yearsWithItems() {   // calendar months, newest first; each remembers its newest save
     const m = new Map();
     for (const it of App.items()) {
@@ -110,23 +124,27 @@
     const [hy, pw] = homeWeek(), isHome = YEAR === hy, now = today();
     const fw = VW - 2 * INSET, fh = VH - (TOP + BAR_H + INSET) - botGap();   // the Stello card's shape: the box it fills
     const HW = COL, HH = HW * Math.max(.3, fh / Math.max(1, fw));   // not rounded: it fills its box exactly
-    const byDay = new Map();
-    for (const e of itemsOfYear(YEAR)) { const k = dayKey(e.d); let l = byDay.get(k); if (!l) byDay.set(k, l = []); l.push(e); }
-    for (const l of byDay.values()) l.sort((a, b) => b.d - a.d);
     const stackH = list => list.reduce((s, e) => s + hOf(e.it), 0) + GAP * (list.length - 1);
     // One row for the whole year (Arjun, Dec 1 2026): days run left to right, oldest to
     // newest. Only days with saves get a column; empty days and weeks take no room.
     // The Stello day (this week's Thursday) keeps its column.
+    // A saved view shows every year that holds its saves, one row each, newest on top
+    // (Arjun, Dec 2 2026); All shows the year on show.
+    const multi = viewYears();
+    const years = multi || [YEAR];
     let sc = null;
-    let rows = [{ cols: [], weeks: [], x: 0, cur: null }];
+    let rows = years.map(y => ({ year: y, cols: [], weeks: [], x: 0, cur: null }));
     const closeWeek = R => { const k = R.cur; if (!k) return; const sun = new Date(k.mon); sun.setDate(k.mon.getDate() + 6); R.weeks.push({ w: k.w, mon: k.mon, sun, x0: k.x0, x1: R.x - GAP, c0: k.c0, c1: R.cols.length }); R.x += WEEK_GAP - GAP; R.cur = null; };
-    for (let w = 1, n = weeksIn(YEAR); w <= n; w++) {
-      const mon = mondayOf(YEAR, w);
+    for (const R of rows) {
+     const Y = R.year, byDay = new Map();
+     for (const e of itemsOfYear(Y)) { const k = dayKey(e.d); let l = byDay.get(k); if (!l) byDay.set(k, l = []); l.push(e); }
+     for (const l of byDay.values()) l.sort((a, b) => b.d - a.d);
+     for (let w = 1, n = weeksIn(Y); w <= n; w++) {
+      const mon = mondayOf(Y, w);
       for (let d = 0; d < 7; d++) {
         const day = new Date(mon); day.setDate(mon.getDate() + d);
-        const list = byDay.get(dayKey(day)) || null, home = isHome && w === pw && d === 3;
+        const list = byDay.get(dayKey(day)) || null, home = !multi && isHome && w === pw && d === 3;   // a saved view shows only its saves
         if (!list && !home) continue;
-        const R = rows[0];
         if (R.cur && R.cur.w !== w) closeWeek(R);
         if (!R.cur) R.cur = { w, mon, x0: R.x, c0: R.cols.length };
         const prev = R.cols.length > R.cur.c0 ? R.cols[R.cols.length - 1] : null;
@@ -135,12 +153,15 @@
         if (home) { c.stello = true; sc = c; R.home = true; }
         R.cols.push(c); R.x += COL + GAP;
       }
+     }
     }
     rows.forEach(R => { closeWeek(R); R.width = Math.max(0, R.x - WEEK_GAP); });
     rows = rows.filter(r => r.cols.length);
-    if (!rows.length) rows = [{ cols: [], weeks: [], width: 0 }];
-    const rc = sc ? rows.findIndex(r => r.home) : Math.floor((rows.length - 1) / 2);
-    rows.forEach((row, r) => { const dx = r === rc && sc ? -(sc.x + sc.w / 2) : -row.width / 2; row.cols.forEach(c => c.x += dx); row.weeks.forEach(w => { w.x0 += dx; w.x1 += dx; }); });
+    if (!rows.length) rows = [{ year: YEAR, cols: [], weeks: [], width: 0 }];
+    const rc = sc ? rows.findIndex(r => r.home) : multi ? 0 : Math.floor((rows.length - 1) / 2);
+    // A saved view's years start at the same left edge, so they read as a timeline.
+    const wMax = Math.max(...rows.map(r => r.width));
+    rows.forEach((row, r) => { const dx = r === rc && sc ? -(sc.x + sc.w / 2) : multi ? -wMax / 2 : -row.width / 2; row.cols.forEach(c => c.x += dx); row.weeks.forEach(w => { w.x0 += dx; w.x1 += dx; }); });
     // vertical: each column centred on its row's line; a row is as tall as its busiest day
     rows.forEach(row => {
       row.up = 0; row.down = 0;
@@ -155,8 +176,9 @@
       });
     });
     rows[rc].y = 0;
-    for (let r = rc - 1; r >= 0; r--) rows[r].y = rows[r + 1].y - rows[r + 1].up - ROWGAP - rows[r].down;
-    for (let r = rc + 1; r < rows.length; r++) rows[r].y = rows[r - 1].y + rows[r - 1].down + ROWGAP + rows[r].up;
+    const rg = multi ? ROWGAP * 2.5 : ROWGAP;   // years far enough apart for their month names when zoomed out
+    for (let r = rc - 1; r >= 0; r--) rows[r].y = rows[r + 1].y - rows[r + 1].up - rg - rows[r].down;
+    for (let r = rc + 1; r < rows.length; r++) rows[r].y = rows[r - 1].y + rows[r - 1].down + rg + rows[r].up;
 
     const cards = [], groups = [];
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -176,7 +198,7 @@
         groups.push({ k: 'wk', x: wk.x0, w: wk.x1 - wk.x0, top, bot, t: `${range} • Week ${wk.w}` });
       });
       let run = null;
-      const close = () => { if (run && run.any) groups.push({ k: 'mo', x: run.x0, w: run.x1 - run.x0, top: run.top, bot: run.bot, t: MONTHS[run.m] }); run = null; };
+      const close = () => { if (run && run.any) groups.push({ k: 'mo', x: run.x0, w: run.x1 - run.x0, top: run.top, bot: run.bot, t: MONTHS[run.m] + (multi ? ' ' + row.year : '') }); run = null; };
       row.cols.forEach(c => {
         const m = c.day.getMonth();
         if (!run || run.m !== m) { close(); run = { m, x0: c.x, x1: c.x + c.w, top: c.top, bot: c.bot, any: !!(c.list || c.stello) }; }
@@ -190,7 +212,8 @@
     const hdr = world.querySelector('.tg-hdr');
     hdr.style.cssText = sc ? `left:${-HW / 2}px;top:${-HH / 2}px;width:${HW}px;height:${HH}px` : 'display:none';
     hdr.setAttribute('aria-label', `Stello, ${App.items().length} saves`);
-    L = { HW, HH, stello: !!sc, cards, groups, hash, bySlug, bounds: { minX, maxX, minY, maxY }, count: App.items().length };
+    L = { HW, HH, stello: !!sc, cards, groups, hash, bySlug, bounds: { minX, maxX, minY, maxY }, count: App.items().length,
+      rows: multi ? rows.map(r => ({ year: r.year, y: r.y, top: r.y - r.up, bot: r.y + r.down })) : null };
     Lcal = L;
     if (VIEW === 'con') L = conLayout();
     else if (VIEW === 'kind') L = kindLayout();
@@ -526,7 +549,7 @@
     if (VIEW === 'con') { main = CON.name; week = 'Free' + (CON.edited && !CON.id ? ' · not saved' : ''); }
     else { main = showName(); week = ARR_NAME[arr()]; }
     let sub = '';
-    if (VIEW === 'cal') sub = String(YEAR);
+    if (VIEW === 'cal') sub = String(yearInView());
     else if (VIEW === 'kind') { const bd = (L.bands || []).find(b => cam.x >= b.x0 - WEEK_GAP * 2 && cam.x <= b.x1 + WEEK_GAP * 2) || (L.bands || [])[0]; sub = bd ? bd.name : ''; }
     subPill.hidden = !sub;
     if (sub !== subShown) { subShown = sub; subPh.textContent = sub; subPill.title = VIEW === 'kind' ? 'Go to a kind' : 'Go to a time'; }
@@ -1134,7 +1157,7 @@
       const years = new Map();
       for (const g of yearsWithItems()) { let y = years.get(g.y); if (!y) years.set(g.y, y = { n: 0, months: [] }); y.n += g.n; y.months.push(g); }
       menuYears = years;
-      for (const [y, v] of years) h += `<button type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-yr="${y}"${y === YEAR ? ' aria-current="true"' : ''}>${y === thisYear ? 'This year' : y}<span>${v.n}${ARROW}</span></button>`;
+      for (const [y, v] of years) h += `<button type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-yr="${y}"${y === yearInView() ? ' aria-current="true"' : ''}>${y === thisYear ? 'This year' : y}<span>${v.n}${ARROW}</span></button>`;
     } else if (VIEW === 'kind') {
       h += (L.bands || []).map((b, i) => `<button type="button" role="menuitem" data-band="${i}"${b.name === subShown ? ' aria-current="true"' : ''}>${esc(b.name)}<span>${b.list.length}</span></button>`).join('');
     }
@@ -1245,6 +1268,7 @@
     const r = hdrRect(); flyTo(0, 0, Math.min(cam.s, outS(r)) || outS(r), 700);
   }
   function setYear(y) {
+    if (L && L.rows && L.rows.some(r => r.year === y)) { YEAR = y; return; }   // a saved view: every year is already on the stage
     YEAR = y; clearCards();
     layout(); renderGroups();
     const [hy] = homeWeek();
