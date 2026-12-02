@@ -35,6 +35,8 @@ Moved out of `CLAUDE.md` on 2026-12-02 so it loads only when needed. The one-par
 | `apple/Stello/StelloWidgets/` + `Stello/Widgets/` | Apple Home Screen / Mac desktop widget "Pictures" (one picture at a time from All or a canvas, timing in Edit widget). The app writes an open JSON cache + thumbnails to the App Group (`WidgetCacheWriter`, format `WidgetSnapshot`); `stello://item/<slug>` links open the detail view (`WidgetLinks`). Shared extension for all widgets and controls |
 | `apple/Stello/Stello/Capture/SaveToStelloIntent.swift` | Apple saves from outside the window: "Save to Stello" (Shortcuts, Siri, Spotlight); runs in the app, write the folder file at once (`QuickSave`) |
 | `apple/Stello/Stello/Store/ExtensionFolderWrites.swift` + `FolderItemWire.swift` | The iPhone/iPad share sheet writes the item file into the new-saves folder itself (coordinated, so iCloud uploads it); the app adopts those writes. `FolderItemWire` is the item-to-file wire shared by app and extension |
+| `apple/Stello/Stello/Capture/MenuBarDropZone.swift` | Mac menu bar icon: drop a link, text or picture on it to save (`QuickSave`); its menu has Save what I copied, Import from iPhone (Continuity Camera, answered through the app delegate) and Open at login (on by default; opened at login, Stello stays hidden) |
+| `apple/Stello/StelloShareMac/` | "Stello" in the Mac Share menu: leaves a request in the App Group inbox (`SafariSaveInbox`, with `text` and `picture` entries) and tells the app, which saves and writes the folder file. The extension never opens the folders itself |
 | `apple/Stello/StelloWidgets/OpenStelloLockWidget.swift` | Lock Screen "Stello" widget (a tap opens the app), in the shared StelloWidgets bundle |
 
 ## Maintenance Scripts
