@@ -30,8 +30,8 @@ h1{font-size:30px}h2{font-size:22px}
 .small{font-size:14px;color:var(--dim)}
 </style></head><body>
 <header class="band"><div class="wrap">
-  <h1>Stello ideas: sharing, voice and sensors</h1>
-  <p class="lede">40 ideas from three sources (plus two you parked for later): a Fable 5.2 brainstorm, my own, and the July 2026 "Blue-sky possibilities" doc you saved in the repo. Each has a pitch, how it feels, and how hard it is on Apple devices. Ideas only; nothing was built.</p>
+  <h1>Stello ideas: insights, sharing, voice and sensors</h1>
+  <p class="lede">Stello is an insights engine first, with great viewer mechanics, so insights lead. 56 ideas in four groups, plus two you parked for later. Sources: a Fable 5.2 brainstorm, my own ideas, and the July 2026 "Blue-sky possibilities" doc from the repo. Each has a pitch, how it feels, and how hard it is on Apple devices. Ideas only; nothing was built.</p>
 </div></header>
 
 <nav class="bar" aria-label="Filters"><div class="wrap" id="filters"></div></nav>
@@ -55,6 +55,8 @@ h1{font-size:30px}h2{font-size:22px}
 <section class="band picks"><div class="wrap">
  <h2>Where I would start</h2>
  <p class="small">My pick, by delight against effort. Each builds on something Stello already has.</p>
+ <p><b>Insights first.</b> <b>Taste timeline</b> and <b>Why this link</b> need no AI and build on data and hover lines you already have. Then <b>Sum up anything</b>, which reuses the on-device sum-ups from PR #161.</p>
+ <p><b>Then the other groups:</b></p>
  <ol>
   <li><b>Here</b> (save where you stand). Smallest build, uses the Save to Stello action you already have, and the Action button can run it directly. Your Back Tap idea works through a ready-made Shortcut.</li>
   <li><b>Share poster</b>. The cutouts and pixel colours shipped this week, so the poster has its best parts already.</li>
@@ -66,9 +68,25 @@ h1{font-size:30px}h2{font-size:22px}
 </div></section>
 
 <script>{
-const G={s:{n:'Sharing and export',c:'var(--s)',sub:'Getting saves out of Stello and into other people, places and formats, while staying plain files.'},v:{n:'Voice',c:'var(--v)',sub:'Talking to Stello: finding, saving and arranging without typing.'},c:{n:'Sensors and camera',c:'var(--c)',sub:'Using the phone itself, location, camera, motion, Pencil and Watch, as the way to save and find.'}};
+const G={i:{n:'Insights and connecting dots',c:'',sub:'Stello as an insights engine first: what your saves say together, over time and against each other. Each insight can be kept as a Markdown note in your folder, so agents can read it too.'},s:{n:'Sharing and export',c:'var(--s)',sub:'Getting saves out of Stello and into other people, places and formats, while staying plain files.'},v:{n:'Voice',c:'var(--v)',sub:'Talking to Stello: finding, saving and arranging without typing.'},c:{n:'Sensors and camera',c:'var(--c)',sub:'Using the phone itself, location, camera, motion, Pencil and Watch, as the way to save and find.'}};
 const F={e:'Easy',m:'Medium',h:'Hard',x:'Speculative'};
 const I=[
+['i','Taste timeline','A strip across time of your colours, moods and kinds: "what was I into in April?"','You scrub a year and watch your palette drift from teal to rust.','e','Counts over the item files (pixel colours, mood tags, kind, date). No AI needed; scales with what is on screen.',['claude','repo'],'Repo 1.2 "Taste timeline" and 8.3 "Timeline / ribbon view".'],
+['i','Interest arcs','Topics that rise and fade: "you started saving wayfinding in March; it peaked in May and stopped."','Like a weather report for your curiosity.','m','Tag counts per week with a simple rise/fall rule; the on-device model words the sentence.',['claude','repo'],'Repo 3.3 "Zeitgeist detection".'],
+['i','Bridges','Saves that connect two clusters you thought were separate: "this Japanese poster links your type and packaging saves."','The aha of seeing one card hold two worlds together.','m','Shared-tag graph (the canvas hover lines already compute pairs); find items that sit between groups.',['claude','repo'],'Repo 1.4 "Co-occurrence map" and 8.4 "Tag-graph view".'],
+['i','Sum up anything','The canvas group sum-up, for any view, search or selection: what these have in common, how they vary, the odd one out.','You select 23 grid saves and get three sentences and one highlighted outlier.','m','Extends the on-device sum-ups (PR #161) beyond Free canvas groups. Small model, so it reads tags and summaries, not pictures.',['claude','repo'],'Repo 6.2 "Synthesis pass".'],
+['i','Why you saved','Your reasons at a glance: reference, to buy, to try, to read; plus "to try" saves you never opened.','A gentle nudge: 14 things you meant to try, still waiting.','e','Why-saved tags plus open counts, both already tracked (PR #30).',['claude','repo'],'Repo 1.1 "Intent-first recall" and 1.3 "Revisit signal".'],
+['i','Forgotten gems','Old saves you never reopened that match what you are saving now.','"You saved this in 2024 and it fits this week\'s canvas perfectly."','e','Open counts plus tag overlap with recent saves; show one or two, not a list.',['claude','repo'],'Repo 3.4 "Fading reference" and 9.11 "Taste-stretching".'],
+['i','Gap finder','What your library is thin on, next to what your work needs: "deep on editorial, thin on motion."','A friendly second opinion before a pitch.','m','Tag and kind counts against a view or a brief. The canvas Gaps layer does this for one group today; this lifts it to the library.',['claude','repo'],'Repo 9.10 "Collection gap analysis".'],
+['i','Unusual for you','At save time, a short line when something is new for you: "first brutalist pastel in your library."','The app notices your taste changing as it happens.','m','Compare the new item\'s tags and colours with your history; on-device wording.',['claude','repo'],'Repo 9.12 "Capture-time commentary".'],
+['i','Name your taste','Stello puts words to your taste: "you own 12 neo-grotesques and lean high-contrast."','Learning the vocabulary of what you already love.','m','Style and subject tags grouped and named by the on-device model; a small glossary built from your own saves.',['claude','repo'],'Repo 9.8 "Taste vocabulary teaching".'],
+['i','Brief to saves','Paste a brief or open a canvas; Stello pulls the 12 saves that fit and says why each one fits.','Starting a project with your own references already laid out.','m','Word and tag match first, then the model writes one line per pick. Pairs with the parked Harnesses idea.',['claude','repo'],'Repo 3.1 "Brief-aware surfacing" and 5.4 "Brief-to-moodboard".'],
+['i','People you return to','Studios, foundries and makers you save again and again, and how that changed.','"Your most-saved studio this year is new to you since June."','e','Rules over domains and credits already in the item files.',['claude','repo'],'Repo 6.3 "Taste self-portrait" ("most-saved creators").'],
+['i','Then and now','Compare your taste with your past self: this year against last, or one project against another.','"In 2024 you saved calm and grid; in 2026, loud and hand-made."','m','The Bump and compare idea, applied to two date ranges or views of your own.',['claude','repo'],'Repo 4.1 "Taste diff".'],
+['i','Why this link','Tap a canvas hover line to get one sentence on why two saves connect, and the others that share it.','Every line becomes a question you can follow.','e','Builds on the hover lines that shipped Dec 2 (PRs #169, #171); the label is already the shared trait.',['claude']],
+['i','Insight of the day','One small insight on the Stello card home screen and widget.','"This week: mostly green, mostly type, mostly saved after 10 pm."','e','Any of the insights above, picked once a day; widget timing already exists.',['claude','repo'],'Repo 9.7 "The working shelf".'],
+['i','When and where you save','Patterns in your habits: time of day, places, devices.','"Your travel saves cluster in Lisbon; your best finds come on Sunday nights."','e','Dates and Place items you already store.',['claude']],
+['i','Opposite views','Saves that disagree with each other are shown side by side.','Two takes on dark patterns, finally in the same room.','h','Needs the model to read and compare content, not just tags; the small on-device model will miss some.',['claude']],
 ['s','Hand to hand','Select items or a whole view, bring two iPhones together, and the bundle (Markdown files, images, canvas layout) lands in the other person\'s folder.','The cards slide off the top of your phone and pour into theirs with one soft tap of haptics.','m','Proximity AirDrop works with whatever Stello offers to the share sheet; the bundle is a zipped folder of open files. The NameDrop animation is Apple-only; a custom "pour" needs Nearby Interaction plus both apps open.',['you','fable','claude'],'',1],
 ['s','Share poster','Turn a selection into one share card: cutouts, colour strip, short titles, in story, square and wide sizes.','You pinch five saves together and they settle into a poster you can nudge before posting.','e','SwiftUI ImageRenderer and the share sheet. Posting straight into Instagram Stories needs a Meta app id.',['you','fable','claude','repo'],'Repo 4.3 "Taste invitations": a "my taste this quarter" page with a short written paragraph.'],
 ['s','Shared folder is the share','Share a view by sharing its iCloud Drive folder. No accounts, no server.','A friend\'s save just appears on your canvas with their initial on the corner.','e','iCloud Drive folder sharing, NSFileCoordinator (already used by the share sheet). Sync timing is Apple\'s; edits to the same file need a plain rule.',['fable','claude','repo'],'Repo 4.2 "Shared channels with provenance": every save shows who added it and why.'],
@@ -115,7 +133,7 @@ const st={g:'all',src:'all',f:'all'};
 const esc=s=>String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const id=(x)=>'i-'+x[1].toLowerCase().replace(/[^a-z0-9]+/g,'-');
 const ok=x=>(st.g==='all'||x[0]===st.g)&&(st.src==='all'||x[6].includes(st.src))&&(st.f==='all'||x[4]===st.f);
-const flt=[['g','all','All groups'],['g','s','Sharing'],['g','v','Voice'],['g','c','Sensors'],0,['src','all','Any source'],['src','repo','From repo'],['src','fable','Fable 5.2'],['src','claude','Claude'],0,['f','all','Any effort'],['f','e','Easy'],['f','m','Medium'],['f','h','Hard']];
+const flt=[['g','all','All groups'],['g','i','Insights'],['g','s','Sharing'],['g','v','Voice'],['g','c','Sensors'],0,['src','all','Any source'],['src','repo','From repo'],['src','fable','Fable 5.2'],['src','claude','Claude'],0,['f','all','Any effort'],['f','e','Easy'],['f','m','Medium'],['f','h','Hard']];
 const fe=document.getElementById('filters');
 function drawF(n){fe.innerHTML=flt.map(x=>x?`<button class="chip" data-k="${x[0]}" data-v="${x[1]}" aria-pressed="${st[x[0]]===x[1]}">${x[2]}</button>`:'<span class="sep"></span>').join('')+`<span class="count">${n} of ${I.length}</span>`}
 const ge=document.getElementById('groups');
