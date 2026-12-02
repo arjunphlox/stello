@@ -67,6 +67,11 @@ final class FolderSources {
     /// Folders where macOS refused Stello's last write (its folder access only allows
     /// reading). Folders shows "pick it again"; cleared when a write or the check works.
     var writeRefused: Set<UUID> = []
+    /// How many items' changes are not in a folder file yet (`pendingWrites`): the "not
+    /// saved" pill in the bottom bar shows while this is above 0 (plan step 2, Dec 2 2026).
+    var unsavedCount = 0
+    /// The last write error, in plain words, for that pill. Cleared when nothing is owed.
+    var lastWriteError: String?
     /// Item id (lowercased UUID string) → locations, oldest-added folder first.
     private(set) var lookup: [String: [Location]] = [:]
     /// Item ids (lowercased) with a Stello file in an added folder: only these show (grid part 1).
@@ -114,6 +119,7 @@ final class FolderSources {
             else { status[folder.id] = .unreachable("Not reachable. It may have moved: use Replace.") }
         }
         rebuildLookup()
+        unsavedCount = pendingWrites.count
     }
 
     // MARK: - Reads
@@ -389,12 +395,43 @@ final class FolderSources {
         #endif
     }
 
-    /// Writes and removes a small hidden file: true when macOS lets Stello write here.
+    /// Writes, replaces and removes a small hidden file: true when macOS lets Stello write
+    /// here. Replacing counts too: on Dec 1 2026 the Mac could make new files but not
+    /// replace existing ones, so every edit failed.
     nonisolated static func canCreateFiles(in root: URL) -> Bool {
         let probe = root.appendingPathComponent(".stello-write-check")
         guard (try? Data().write(to: probe)) != nil else { return false }
-        try? FileManager.default.removeItem(at: probe)
-        return true
+        defer { try? FileManager.default.removeItem(at: probe) }
+        return (try? FolderFiles.write(Data("check".utf8), to: probe)) != nil
+    }
+
+    /// Once a day on each device (plan step 2): can Stello still write in every folder it
+    /// writes to? A refusal shows the "not saved" pill at once, before anything is saved.
+    /// Launch and picking a folder check too (PR #182).
+    func dailyWriteCheck() {
+        let key = "stello.folderWrites.dailyCheck"
+        let now = Date().timeIntervalSince1970
+        guard now - UserDefaults.standard.double(forKey: key) > 86_400 else { return }
+        UserDefaults.standard.set(now, forKey: key)
+        for folder in folders where folder.writable == true {
+            guard let root = roots[folder.id] else { continue }
+            if Self.canCreateFiles(in: root) { writeRefused.remove(folder.id) } else {
+                writeRefused.insert(folder.id)
+                folderLog.error("daily check: folder \(folder.name, privacy: .public) refuses writing")
+            }
+        }
+    }
+
+    /// A write error in plain words, for the "not saved" pill.
+    nonisolated static func plainWords(_ error: Error) -> String {
+        let ns = error as NSError
+        guard ns.domain == NSCocoaErrorDomain else { return ns.localizedDescription }
+        switch ns.code {
+        case NSFileWriteNoPermissionError: return "The folder didn’t let Stello write to it."
+        case NSFileWriteOutOfSpaceError: return "The disk is full."
+        case NSFileWriteVolumeReadOnlyError: return "The folder is read-only."
+        default: return ns.localizedDescription
+        }
     }
 
     private func resolve(_ folder: Folder) -> URL? {

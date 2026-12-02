@@ -88,6 +88,11 @@ struct StelloGlassIconButton: View {
             .frame(width: StelloLayout.iconButtonFootprint, height: StelloLayout.iconButtonFootprint)
     }
 
+    /// Symbols whose drawing pokes above their layout box (the share arrow), so plain centring
+    /// leaves them sitting low in the circle. Lift, as a share of the symbol size, centres the
+    /// visible glyph the way Safari's share button does (measured on Mac: 1.25pt low at 16pt).
+    private static let opticalLift: [String: CGFloat] = ["square.and.arrow.up": -0.075]
+
     private var controlBarIconLabel: some View {
         Group {
             if style == .controlBarAvatar, let avatarImage {
@@ -100,6 +105,7 @@ struct StelloGlassIconButton: View {
                 Image(systemName: systemName)
                     .font(.system(size: controlBarSymbolSize, weight: .medium))
                     .foregroundStyle(foregroundStyle)
+                    .offset(y: Self.opticalLift[systemName, default: 0] * controlBarSymbolSize)
                     .frame(width: controlBarDiameter, height: controlBarDiameter)
             }
         }
