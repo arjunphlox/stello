@@ -64,7 +64,8 @@ final class FolderWriteObserver {
         // Share-sheet saves already wrote their file: take those first, so they aren't written twice.
         FolderSources.shared.adoptExtensionWrites()
         // Writes a folder refused earlier (or that had nowhere to go): try them again.
-        FolderSources.shared.writePending(context: container.mainContext)
+        FolderSources.shared.oweCatchUpOnce(context: container.mainContext)
+        await FolderSources.shared.writePending(context: container.mainContext)
         repeat {
             again = false
             let tokenData = UserDefaults.standard.data(forKey: Self.tokenKey)

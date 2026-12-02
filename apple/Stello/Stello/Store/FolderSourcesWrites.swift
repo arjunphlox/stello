@@ -110,23 +110,49 @@ extension FolderSources {
         if p.insert(itemID.uuidString.lowercased()).inserted { pendingWrites = p }
     }
 
-    /// Tries every owed write again; returns how many became files.
+    /// Tries every owed write again, a few at a time so the app stays responsive. Stops at
+    /// the first refusal (the folder needs picking again; the rest wait). Returns how many
+    /// became files.
     @discardableResult
-    func writePending(context: ModelContext) -> Int {
+    func writePending(context: ModelContext) async -> Int {
         let owed = pendingWrites
         guard !owed.isEmpty, canWrite else { return 0 }
         var left = owed
         var done = 0
-        for raw in owed {
+        var tried = 0
+        for raw in owed.sorted() {
+            guard canWrite else { break }
             guard let id = UUID(uuidString: raw) else { left.remove(raw); continue }
             var d = FetchDescriptor<Item>(predicate: #Predicate { $0.id == id })
             d.fetchLimit = 1
             guard let item = try? context.fetch(d).first else { left.remove(raw); continue }  // deleted since
             if write(item) != nil { left.remove(raw); done += 1 }
+            tried += 1
+            if tried % 25 == 0 {
+                pendingWrites = left
+                await Task.yield()
+                try? await Task.sleep(for: .milliseconds(50))
+            }
         }
         pendingWrites = left
-        if !owed.isEmpty { folderLog.info("owed writes: \(done, privacy: .public) written, \(left.count, privacy: .public) still owed") }
+        folderLog.info("owed writes: \(done, privacy: .public) written, \(left.count, privacy: .public) still owed")
         return done
+    }
+
+    /// One-time catch-up (Dec 2 2026). From Dec 1 21:17 (Bangkok) the Mac's folder refused
+    /// to replace existing files, and those failures were not kept, so about 5,500 files
+    /// missed changes: the image pass (colours, palette, picture text) and ordinary edits.
+    /// Every item the image pass has read, or changed since then, is owed one write. Writing
+    /// an unchanged file is skipped, so only files that really missed something change.
+    func oweCatchUpOnce(context: ModelContext) {
+        let key = "stello.folderWrites.catchUp.2026-12-01"
+        guard !UserDefaults.standard.bool(forKey: key), canWrite else { return }
+        let from = Date(timeIntervalSince1970: 1_796_133_600)  // 2026-12-01 14:00 UTC
+        let descriptor = FetchDescriptor<Item>(predicate: #Predicate { $0.updatedAt > from || $0.imageInsightsVersion > 0 })
+        let ids = ((try? context.fetch(descriptor)) ?? []).map { $0.id.uuidString.lowercased() }
+        pendingWrites = pendingWrites.union(ids)
+        UserDefaults.standard.set(true, forKey: key)
+        folderLog.info("catch-up: \(ids.count, privacy: .public) items owed a write")
     }
 
     /// The folder said no (macOS took back Stello's access, e.g. after the app was replaced):

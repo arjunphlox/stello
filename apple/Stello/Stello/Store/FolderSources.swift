@@ -376,7 +376,10 @@ final class FolderSources {
         guard let url = try? URL(resolvingBookmarkData: folder.bookmark, options: options,
                                  relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
         // Kept open while Stello runs, so panels can reveal files at any time.
-        _ = url.startAccessingSecurityScopedResource()
+        let scoped = url.startAccessingSecurityScopedResource()
+        if stale || !scoped {
+            folderLog.notice("folder \(folder.name, privacy: .public): bookmark stale \(stale, privacy: .public), access \(scoped, privacy: .public)")
+        }
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
         if stale, let fresh = Self.makeBookmark(url),
            let i = folders.firstIndex(where: { $0.id == folder.id }) {
