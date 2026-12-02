@@ -40,6 +40,7 @@ Moved out of `CLAUDE.md` on 2026-12-02 so it loads only when needed. The one-par
 | `apple/Stello/Stello/Capture/MenuBarDropZone.swift` | Mac menu bar icon: drop a link, text or picture on it to save (`QuickSave`); its menu has Save what I copied, Import from iPhone (Continuity Camera, answered through the app delegate) and Open at login (on by default; opened at login, Stello stays hidden) |
 | `apple/Stello/StelloShareMac/` | "Stello" in the Mac Share menu: leaves a request in the App Group inbox (`SafariSaveInbox`, with `text` and `picture` entries) and tells the app, which saves and writes the folder file. The extension never opens the folders itself |
 | `apple/Stello/StelloWidgets/OpenStelloLockWidget.swift` | Lock Screen "Stello" widget (a tap opens the app), in the shared StelloWidgets bundle |
+| `apple/Stello/Stello/AppIdentity.swift` + `apple/Stello/Dev/` | Two app identities. **Release** builds are the real Stello (`com.arjunphlox.Stello`, App Group `group.com.arjunphlox.Stello`, iCloud). **Debug** builds are **Stello Dev** (`com.arjunphlox.Stello.dev`, extensions under it, App Group `group.com.arjunphlox.Stello.dev`, `stello-dev://` links, amber icon, no iCloud and no web sync) with their own settings and folder list. Debug-only build settings point at the `Dev/` entitlements and icon. Install on devices only from Release; Debug is for compile checks, tests, simulator and test copies |
 
 ## Maintenance Scripts
 

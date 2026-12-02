@@ -181,7 +181,8 @@ final class StelloAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApplication.shared.registerForRemoteNotifications()
+        // Stello Dev has no iCloud, so no CloudKit pushes to ask for.
+        if !AppIdentity.isDev { NSApplication.shared.registerForRemoteNotifications() }
         // The menu bar drop icon. Opened at login, Stello stays hidden behind it.
         MenuBarDropZone.shared.install()
         if openedAtLogin { NSApp.hide(nil) }
@@ -205,7 +206,7 @@ final class StelloAppDelegate: NSObject, UIApplicationDelegate {
         _ application: UIApplication,
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
-        application.registerForRemoteNotifications()
+        if !AppIdentity.isDev { application.registerForRemoteNotifications() }
         if !SyncBridge.isDisabled { SyncBridge.registerBackgroundRefresh() }
         return true
     }
