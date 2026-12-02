@@ -10,7 +10,7 @@ struct StelloWidgetBundle: WidgetBundle {
     var body: some Widget {
         ViewPicturesWidget()
         #if os(iOS)
-        AddToStelloLockWidget()
+        OpenStelloLockWidget()
         #endif
     }
 }

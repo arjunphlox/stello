@@ -90,13 +90,9 @@ nonisolated enum WidgetCache {
         return c.url ?? URL(string: "stello://open")!
     }
 
-    /// The Lock Screen widget's link: opens the add screen.
-    static let captureLink = URL(string: "stello://capture")!
-
-    enum Link: Equatable { case item(String), capture }
+    enum Link: Equatable { case item(String) }
 
     static func parse(_ url: URL) -> Link? {
-        if url.scheme == "stello", url.host == "capture" { return .capture }
         guard url.scheme == "stello", url.host == "item" else { return nil }
         let rest = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         return rest.isEmpty ? nil : .item(rest)
