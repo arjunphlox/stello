@@ -2,6 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.arjunphlox.Stello.widgets</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>stello</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>remote-notification</string>
@@ -75,19 +86,6 @@
 			<array>
 				<string>public.plain-text</string>
 			</array>
-		</dict>
-	</array>
-	<key>UTExportedTypeDeclarations</key>
-	<array>
-		<dict>
-			<key>UTTypeConformsTo</key>
-			<array>
-				<string>public.data</string>
-			</array>
-			<key>UTTypeDescription</key>
-			<string>Stello item</string>
-			<key>UTTypeIdentifier</key>
-			<string>com.arjunphlox.stello.item</string>
 		</dict>
 	</array>
 	<key>UTImportedTypeDeclarations</key>

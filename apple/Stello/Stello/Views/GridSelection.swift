@@ -54,7 +54,7 @@ final class GridSelection {
 
     func toggle(_ item: Item) {
         wantsAll = false
-        if ids.contains(item.id) { ids.remove(item.id) } else { ids.insert(item.id) }
+        if ids.contains(item.id) { ids.remove(item.id) } else { ids.insert(item.id); Feel.tap(.tick) }
         anchor = item.id
         bump()
     }
@@ -68,6 +68,7 @@ final class GridSelection {
         }
         var next = ids
         for id in order[min(a, b)...max(a, b)] { next.insert(id) }
+        if next.count > ids.count { Feel.tap(.tick) }
         set(next)
         self.anchor = item.id
     }

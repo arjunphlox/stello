@@ -113,10 +113,6 @@ enum CanvasMetrics {
     static let cardGap: CGFloat = 16
     /// A drop this close to a card snaps beside it (web `SNAP_GAP`).
     static let snapGap: CGFloat = 56
-    static let minZoom: CGFloat = 0.02
-    static let maxZoom: CGFloat = 2.0
-    /// Zoom steps for +/- (web: 2%…200%).
-    static let zoomSteps: [CGFloat] = [0.02, 0.03, 0.05, 0.08, 0.125, 0.25, 0.5, 1, 2]
 
     /// Cover height for a card: the web's `coverRatio`, clamped 0.5…1.3.
     static func cardHeight(imageWidth: Int?, imageHeight: Int?, hasImage: Bool) -> CGFloat {
@@ -124,42 +120,5 @@ enum CanvasMetrics {
             return (cardWidth * min(1.3, max(0.5, CGFloat(h) / CGFloat(w)))).rounded()
         }
         return (cardWidth * (hasImage ? 0.6 : 0.62)).rounded()
-    }
-}
-
-/// Camera: world point `p` shows at screen `p * k + (x, y)`.
-struct CanvasCamera: Equatable {
-    var x: CGFloat = 0
-    var y: CGFloat = 0
-    var k: CGFloat = 0.5
-
-    func toWorld(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x - x) / k, y: (p.y - y) / k) }
-    func toScreen(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * k + x, y: p.y * k + y) }
-
-    /// Zoom to `newK`, keeping the world point under `anchor` (screen) still.
-    mutating func zoom(to newK: CGFloat, anchor: CGPoint) {
-        let k2 = min(CanvasMetrics.maxZoom, max(CanvasMetrics.minZoom, newK))
-        let w = toWorld(anchor)
-        k = k2
-        x = anchor.x - w.x * k2
-        y = anchor.y - w.y * k2
-    }
-
-    mutating func pan(by d: CGSize) { x += d.width; y += d.height }
-
-    /// Frame `box` (world) in a viewport of `size`, with `pad` screen points around it.
-    static func fit(_ box: CGRect, in size: CGSize, pad: CGFloat = 48, maxK: CGFloat = 1) -> CanvasCamera {
-        guard box.width > 0, box.height > 0, size.width > 0, size.height > 0 else {
-            return CanvasCamera(x: size.width / 2, y: size.height / 2, k: 0.5)
-        }
-        let k = min(maxK, max(CanvasMetrics.minZoom,
-                              min((size.width - 2 * pad) / box.width, (size.height - 2 * pad) / box.height)))
-        return CanvasCamera(x: size.width / 2 - box.midX * k, y: size.height / 2 - box.midY * k, k: k)
-    }
-
-    func nextStep(up: Bool) -> CGFloat {
-        let steps = CanvasMetrics.zoomSteps
-        if up { return steps.first { $0 > k + 0.001 } ?? CanvasMetrics.maxZoom }
-        return steps.last { $0 < k - 0.001 } ?? CanvasMetrics.minZoom
     }
 }

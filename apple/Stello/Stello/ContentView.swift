@@ -65,8 +65,12 @@ struct ContentView: View {
 
     private var isRegular: Bool { hSizeClass == .regular }
 
+    /// While the divider is dragged past its narrowest or widest, the panel stretches a
+    /// little (Feel.rubber) and springs back on release.
     private var clampedPanelFraction: Double {
-        min(0.5, max(0.25, panelWidthFraction))
+        isResizingPanel
+            ? Double(Feel.rubber(CGFloat(panelWidthFraction), lo: 0.25, hi: 0.5, span: 0.12))
+            : min(0.5, max(0.25, panelWidthFraction))
     }
 
     var body: some View {
@@ -81,6 +85,13 @@ struct ContentView: View {
             theme.background.ignoresSafeArea()
         }
         .environment(\.font, .karst(.body))
+        // The Lock Screen widget on iPad: open the add panel (iPhone: MasonryGridView's sheet).
+        .onChange(of: WidgetLinks.shared.openCapture, initial: true) { _, open in
+            guard open, isRegular else { return }
+            WidgetLinks.shared.openCapture = false
+            selectedItem = nil
+            panelContent = .import
+        }
         #if DEBUG
         .task { await ScaleCheck.run(context: context) }
         #endif
@@ -162,14 +173,13 @@ struct ContentView: View {
 
         let sortedItems = screenshotItems
 
-        // Canvas screenshots: a throwaway local canvas with the first few items.
+        // Canvas screenshots: a throwaway local canvas with the first few items, shown in Free.
         if args.contains("-screenshotCanvas") {
             canvasStore.viewMode = .canvas
-            // -screenshotLayer1: a tight 4 × 3 block so families form, with the first
-            // card selected so its Layer 1 lines show (and -screenshotDetails opens ≡).
+            // -screenshotLayer1: a tight 4 × 3 block instead of one row of six.
             let layer1 = args.contains("-screenshotLayer1")
             let count = layer1 ? 12 : 6
-            // -screenshotCanvasEmpty: the empty canvas (Stello card and "Add this week's saves").
+            // -screenshotCanvasEmpty: leave the canvas empty.
             if canvasStore.doc.cards.isEmpty, sortedItems.count >= count, !args.contains("-screenshotCanvasEmpty") {
                 for (i, item) in sortedItems.prefix(count).enumerated() {
                     let img = item.coverImage
@@ -180,27 +190,6 @@ struct ContentView: View {
                     let y = CGFloat(row) * 420 + h / 2
                     canvasStore.add([item.slug], at: CGPoint(x: x, y: y), height: { _ in h })
                 }
-                let revisits = args.contains("-screenshotRevisits") && args.contains("-screenshotCleanStore")
-                // Revisit shots keep nothing selected, so no card is dimmed.
-                if layer1 && !revisits { canvasStore.selected = sortedItems.first?.slug }
-                // -screenshotRevisits: card 2 opened 3× this week (glow), card 4 last
-                // opened seven months ago (fade), and the first item off the canvas gets
-                // card 9's tags so a group shows a "+ Maybe" pill. Throwaway store only.
-                if revisits {
-                    let shown = Array(sortedItems.prefix(count))
-                    // Card 9 (row 3, first) starts the seed's Typography group.
-                    if layer1, sortedItems.count > count, shown.count > 8 {
-                        sortedItems[count].tagsJSON = shown[8].tagsJSON
-                    }
-                    if shown.count > 3 {
-                        shown[1].lastOpenedAt = .now.addingTimeInterval(-86_400)
-                        shown[1].openCount = 3
-                        shown[3].lastOpenedAt = .now.addingTimeInterval(-210 * 86_400)
-                        shown[3].openCount = 1
-                    }
-                    try? context.save()
-                }
-                canvasStore.cameraPlaced = false
             }
         }
 
@@ -302,7 +291,7 @@ struct ContentView: View {
             let scrollTopInset = StelloLayout.headerOverlayScrollInset
             let panelOpen = panelContent != .none
             let panelWidth = panelOpen
-                ? SidePanelContent.width(for: geo.size.width, fraction: clampedPanelFraction)
+                ? SidePanelContent.width(for: geo.size.width, fraction: clampedPanelFraction, stretch: isResizingPanel)
                 : 0
             let contentWidth = geo.size.width - 2 * StelloLayout.windowInset
             let gridWidth = max(
@@ -507,6 +496,7 @@ private struct PanelResizeHandle: View {
 
     @Environment(\.appTheme) private var theme
     @State private var dragStartFraction: Double?
+    @State private var pastLimit = false
 
     var body: some View {
         ZStack {
@@ -528,11 +518,19 @@ private struct PanelResizeHandle: View {
                     }
                     let start = dragStartFraction ?? fraction
                     let delta = -value.translation.width / viewportWidth
-                    fraction = min(0.5, max(0.25, start + delta))
+                    let want = start + delta
+                    let past = want < 0.25 || want > 0.5
+                    if past && !pastLimit { Feel.tap(.edge) }
+                    pastLimit = past
+                    fraction = want   // ContentView stretches it past the ends
                 }
                 .onEnded { _ in
                     dragStartFraction = nil
-                    isDragging = false
+                    pastLimit = false
+                    withAnimation(.spring(duration: Feel.springBack)) {   // spring back inside the ends
+                        isDragging = false
+                        fraction = min(0.5, max(0.25, fraction))
+                    }
                 }
         )
         #if os(macOS)
