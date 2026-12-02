@@ -57,7 +57,13 @@ struct SaveToStelloIntent: AppIntent {
 enum QuickSave {
     enum Failure: LocalizedError {
         case notReady
-        var errorDescription: String? { "Stello isn't ready yet. Open it once, then try again." }
+        case folderRefused
+        var errorDescription: String? {
+            switch self {
+            case .notReady: "Stello isn't ready yet. Open it once, then try again."
+            case .folderRefused: "Saved in Stello, but its file couldn't be written yet. Stello will keep trying."
+            }
+        }
     }
 
     /// What's on the clipboard, as capture inputs: a picture, else links, else text.
@@ -88,9 +94,14 @@ enum QuickSave {
             }
         }
         let sources = FolderSources.shared
-        if sources.canWrite {
-            for item in items { sources.write(item) }
+        guard sources.canWrite else {
+            for item in items { sources.owe(item.id) }
+            if !sources.folders.isEmpty { throw Failure.folderRefused }
+            return items
         }
+        var refused = false
+        for item in items where sources.write(item) == nil { refused = true }
+        if refused { throw Failure.folderRefused }
         return items
     }
 }
