@@ -88,23 +88,6 @@ struct ContentView: View {
             selectedItem = nil
             panelContent = .import
         }
-        // The Control Centre button brought Stello forward to save what was copied.
-        .overlay(alignment: .top) {
-            if let notice = WidgetLinks.shared.notice {
-                Text(notice)
-                    .font(.karst(.subheadline))
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .glassEffect(.regular, in: Capsule())
-                    .padding(.top, 8)
-                    .transition(.move(edge: .top).combined(with: .opacity))
-                    .task(id: notice) {
-                        try? await Task.sleep(for: .seconds(2))
-                        withAnimation { WidgetLinks.shared.notice = nil }
-                    }
-            }
-        }
-        .animation(.default, value: WidgetLinks.shared.notice)
         #if DEBUG
         .task { await ScaleCheck.run(context: context) }
         #endif

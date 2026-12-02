@@ -1,22 +1,5 @@
-import AppIntents
 import SwiftUI
 import WidgetKit
-
-/// Control Centre (and Lock Screen controls, Action button) on iPhone, iPad and Mac:
-/// one tap saves what was copied. Nothing opens.
-struct SaveCopiedControl: ControlWidget {
-    static let kind = "com.arjunphlox.Stello.SaveCopied"
-
-    var body: some ControlWidgetConfiguration {
-        StaticControlConfiguration(kind: Self.kind) {
-            ControlWidgetButton(action: SaveCopiedIntent()) {
-                Label("Save copied", systemImage: "tray.and.arrow.down")
-            }
-        }
-        .displayName("Save to Stello")
-        .description("Saves the link, text or picture you copied.")
-    }
-}
 
 #if os(iOS)
 /// Lock Screen widget (iPhone, iPad): a tap opens Stello's add screen. Lock Screen

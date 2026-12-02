@@ -11,8 +11,6 @@ final class WidgetLinks {
     var openSlug: String?
     /// The Lock Screen widget asked for the add screen. ContentView opens it and sets it back.
     var openCapture = false
-    /// A short line shown over the app for a moment ("Saved"), after the Control Centre button.
-    var notice: String?
 
     /// Returns false for links that aren't Stello's (files dropped on the app, say).
     func handle(_ url: URL) -> Bool {
