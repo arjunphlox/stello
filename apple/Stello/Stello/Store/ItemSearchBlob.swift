@@ -2,18 +2,19 @@ import Foundation
 
 /// Builds a lowercase concatenation of all searchable text for an item.
 enum ItemSearchBlob {
-    /// Persistent per-item cache keyed by item id, invalidated when `updatedAt` changes.
+    /// Persistent per-item cache keyed by item id, invalidated when `updatedAt` changes or
+    /// the image pass reads the item (it leaves `updatedAt` alone).
     /// `build(for:)` is called on the main thread once per filter pass, so a plain
     /// dictionary (no actor) is safe here.
-    private static var cache: [UUID: (stamp: Date, blob: String)] = [:]
+    private static var cache: [UUID: (stamp: Date, insights: Int, blob: String)] = [:]
 
     static func build(for item: Item) -> String {
-        if let cached = cache[item.id], cached.stamp == item.updatedAt {
+        if let cached = cache[item.id], cached.stamp == item.updatedAt, cached.insights == item.imageInsightsVersion {
             return cached.blob
         }
 
         let blob = buildFresh(for: item)
-        cache[item.id] = (stamp: item.updatedAt, blob: blob)
+        cache[item.id] = (stamp: item.updatedAt, insights: item.imageInsightsVersion, blob: blob)
         return blob
     }
 
@@ -26,6 +27,7 @@ enum ItemSearchBlob {
         appendOptional(item.domain, to: &parts)
         appendOptional(item.bodyMarkdown, to: &parts)
         appendOptional(item.extractedText, to: &parts)
+        appendOptional(item.imageText, to: &parts)
 
         parts.append(contentsOf: item.tags.map(\.name))
 
