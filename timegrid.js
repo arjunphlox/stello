@@ -882,6 +882,7 @@
         if (cc) { const i = +cc.dataset.i, c = L.cards[i]; drag.card = { i, x0: c.x, y0: c.y }; }
         if (e.pointerType !== 'mouse') {   // press and hold: the card menu
           const t = e.target, x = e.clientX, y = e.clientY;
+          const pc = !zoomed && t.closest('.tg-card'); if (pc) { hovered = +pc.dataset.i; drawOverlay(); }   // a finger on a save: its lines
           pressT = setTimeout(() => { if (drag && !drag.moved) { const c = t.closest('.tg-card'); if (c) { drag = null; ptrs.clear(); App.openCardMenu(L.cards[+c.dataset.i].it.slug, x, y); } } }, 520);
         }
       } else if (ptrs.size === 2) { const [p, q] = [...ptrs.values()]; drag = { pinch: Math.hypot(p.x - q.x, p.y - q.y), s: cam.s, moved: true, mx: (p.x + q.x) / 2 - VX, my: (p.y + q.y) / 2 - VY }; }
@@ -902,6 +903,7 @@
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
       if (!drag.moved) { clearTimeout(pressT); if (!(zoomed && zoomed.full)) unfill(); }
       drag.moved = true; stage.classList.add('dragging');
+      if (e.pointerType !== 'mouse' && hovered != null) hovered = null;
       if (drag.card) { cardDragMove(drag, e); return; }
       if (zoomed) { cam.x -= (e.clientX - drag.lx) / cam.s; cam.y -= (e.clientY - drag.ly) / cam.s; clampCam(); }
       else { if (!drag.raw) drag.raw = { x: cam.x, y: cam.y }; drag.raw.x -= (e.clientX - drag.lx) / cam.s; drag.raw.y -= (e.clientY - drag.ly) / cam.s; stretchTo(drag.raw.x, drag.raw.y); }
@@ -911,6 +913,7 @@
     });
     const endPtr = e => {
       clearTimeout(pressT);
+      if (e.pointerType !== 'mouse' && hovered != null) { hovered = null; drawOverlay(); }
       if (!ptrs.has(e.pointerId)) return;
       ptrs.delete(e.pointerId); stage.classList.remove('dragging');
       if (!drag) return;
@@ -1665,10 +1668,10 @@
     lctx.setTransform(dpr, 0, 0, dpr, 0, 0); lctx.clearRect(0, 0, VW, VH);
     const on = VIEW === 'con' && !zoomed && CON;
     cgEls.forEach(el => { el.style.display = 'none'; });
-    if (!on) return;
+    if (zoomed || (!on && hovered == null)) return;
     const css = getComputedStyle(root), accent = css.getPropertyValue('--accent').trim() || '#ffc53d', ink = css.getPropertyValue('--text').trim() || '#eee', F = frameBox();
     const R = (x, y, w, h) => { const [a, b] = toScreen(x, y); return [a, b, w * cam.s, h * cam.s]; };
-    CON.groups.forEach((g, i) => {
+    if (on) CON.groups.forEach((g, i) => {
       const b = groupBox(g); if (!b) return;
       const [x, y, w, h] = R(b.x - 16, b.y - 16, b.w + 32, b.h + 32);
       if (x > VW || y > VH || x + w < 0 || y + h < 0) return;
@@ -1676,7 +1679,7 @@
       const el = cgEls[i]; if (!el) return;
       el.style.display = ''; el.style.transform = `translate(${Math.max(x, F.l + 12)}px,${Math.max(y - 32, F.t + 12)}px)`;
     });
-    if (suggest) {
+    if (on && suggest) {
       const b = groupBox({ slugs: suggest.slugs }); if (b) {
         const [x, y, w, h] = R(b.x - 16, b.y - 16, b.w + 32, b.h + 32);
         lctx.strokeStyle = accent; lctx.lineWidth = 2; lctx.setLineDash([6, 5]); lctx.beginPath(); lctx.roundRect(x, y, w, h, 14); lctx.stroke(); lctx.setLineDash([]);
@@ -1684,12 +1687,18 @@
         tag(x + w / 2, y - 14, (suggest.join ? 'Drop to add to ' : 'Drop to group · ') + suggest.name, accent, css.getPropertyValue('--accent-contrast').trim() || '#4f3422');
       }
     }
-    // lines: while dragging, to nearby saves that share something; otherwise for the save under the pointer
+    // lines: while dragging (Free), to nearby saves that share something; otherwise, in every
+    // arrangement, from the save under the pointer (or finger) to its 3 closest saves on screen,
+    // each labelled with what they share (Arjun, Dec 2 2026: nothing shows at rest).
     let lines = [];
-    if (drag && drag.card && drag.moved) lines = near.map(n => ({ a: L.cards[drag.card.i], b: n.b, r: n.r, al: Math.max(.3, 1 - n.d / NEAR), lab: n.d < NEAR * .65 }));
+    if (on && drag && drag.card && drag.moved) lines = near.map(n => ({ a: L.cards[drag.card.i], b: n.b, r: n.r, al: Math.max(.3, 1 - n.d / NEAR), lab: n.d < NEAR * .65 }));
     else if (hovered != null && L.cards[hovered] && !L.cards[hovered].ghost) {
-      const a = L.cards[hovered];
-      lines = L.cards.filter(b => b !== a && !b.ghost).map(b => ({ a, b, r: rel(a.it, b.it) })).filter(l => l.r.s >= 1.8 && l.r.best).sort((p, q) => q.r.s - p.r.s).slice(0, 6).map(l => ({ ...l, al: .95, lab: true }));
+      const a = L.cards[hovered], out = [];
+      for (const j of query(viewRect(0))) {
+        const b = L.cards[j]; if (b === a || b.ghost || (matchSet && !matchSet.has(b.it.slug))) continue;
+        const r = rel(a.it, b.it); if (r.s >= 1.8 && r.best) out.push({ a, b, r });
+      }
+      lines = out.sort((p, q) => q.r.s - p.r.s).slice(0, 3).map(l => ({ ...l, al: .95, lab: true }));
     }
     lines.forEach(l => {
       const d = SIM[l.r.best.type], col = d.color || ink;
