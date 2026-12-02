@@ -1537,7 +1537,8 @@
   function knownCanvases() { try { return JSON.parse(localStorage.getItem(LIST_KEY)) || []; } catch { return []; } }
   function rememberCanvas(id, name, drop) {
     const l = knownCanvases().filter(c => c.id !== id);
-    if (!drop) l.unshift({ id, name: name || 'Untitled canvas' });
+    const had = knownCanvases().find(c => c.id === id);
+    if (!drop) l.unshift(had && had.slugs ? { id, name: name || 'Untitled canvas', slugs: had.slugs } : { id, name: name || 'Untitled canvas' });
     localStorage.setItem(LIST_KEY, JSON.stringify(l.slice(0, 100)));
   }
   async function listCanvases() {
@@ -1547,9 +1548,10 @@
         const body = await Stello.apiGet('/api/projects');
         if (body && body.projects) {
           const local = list.filter(c => c.id.startsWith('local-'));
-          list = body.projects.map(p => ({ id: p.id, name: p.name || (p.id === 'library' ? 'Library canvas' : 'Untitled canvas'), cards: p.cards }));
+          list = body.projects.map(p => ({ id: p.id, name: p.name || (p.id === 'library' ? 'Library canvas' : 'Untitled canvas'), cards: p.cards, slugs: Array.isArray(p.slugs) ? p.slugs : undefined }));
           list = list.concat(local);
-          localStorage.setItem(LIST_KEY, JSON.stringify(list.map(({ id, name }) => ({ id, name }))));
+          // Each view's saves are kept too, so the view menu can count them offline.
+          localStorage.setItem(LIST_KEY, JSON.stringify(list.map(({ id, name, slugs }) => (slugs ? { id, name, slugs } : { id, name }))));
         }
       } catch { /* offline: the device list */ }
     }
@@ -2660,6 +2662,11 @@
       id: () => curId,
       name: () => doc.name || 'Untitled canvas',
       cards: () => doc.cards.filter(c => Number.isFinite(c.x) && App.item(c.slug)),
+      // Every save in the open view, placed or not (a card at 0,0 from another client has
+      // no position here but is still in the view).
+      slugs: () => doc.cards.map(c => c.slug),
+      // The saves in view `id`: the open one from its doc, others as last listed (null = unknown).
+      slugsOf: (id) => { if (id === curId) return doc.cards.map(c => c.slug); const e = knownCanvases().find(c => c.id === id); return e && Array.isArray(e.slugs) ? e.slugs : null; },
       groups: () => (doc.groups || []).map(g => ({ id: g.id, name: g.name, slugs: (g.slugs || []).slice() })),
       setMany(list) { change(() => list.forEach(p => { const c = cardRecMake(p.slug); c.x = Math.round(p.x); c.y = Math.round(p.y); c.by = doc.groupBy in GROUPS ? doc.groupBy : 'kind'; })); },
       remove(slug) { change(() => { doc.cards = doc.cards.filter(c => c.slug !== slug); (doc.groups || []).forEach(g => { g.slugs = (g.slugs || []).filter(x => x !== slug); }); doc.groups = (doc.groups || []).filter(g => g.slugs.length >= 2); }); },

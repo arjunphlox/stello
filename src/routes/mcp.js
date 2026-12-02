@@ -177,7 +177,7 @@ async function callTool(env, userId, origin, name, args = {}) {
       return text({ for: brief(seed).title, related: rel.map((r) => ({ ...brief(r.item), why: r.reasons })) });
     }
     case 'list_projects': {
-      const list = await listProjects(db, userId);
+      const list = (await listProjects(db, userId)).map(({ slugs, ...p }) => p);
       if (!list.some((p) => p.id === LIBRARY_ID)) list.unshift({ id: LIBRARY_ID, name: 'Library canvas', cards: 0 });
       return text(list);
     }
