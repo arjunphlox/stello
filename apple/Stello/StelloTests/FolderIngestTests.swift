@@ -96,14 +96,14 @@ final class FolderIngestTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let fm = FileManager.default
         try fm.createDirectory(at: root.appendingPathComponent("items/2026/11"), withIntermediateDirectories: true)
-        try "---\nid: \"a\"\n---\n".write(to: root.appendingPathComponent("items/2026/11/a.md"), atomically: true, encoding: .utf8)
+        try "---\nid: \"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\"\n---\n".write(to: root.appendingPathComponent("items/2026/11/a.md"), atomically: true, encoding: .utf8)
         try "- https://example.com/x".write(to: root.appendingPathComponent("links.md"), atomically: true, encoding: .utf8)
         try "url\nhttps://example.com/y\n".write(to: root.appendingPathComponent("sheet.csv"), atomically: true, encoding: .utf8)
         try "no".write(to: root.appendingPathComponent("photo.jpg"), atomically: true, encoding: .utf8)
 
         let (off, none) = FolderScanner.scan(root: root, previous: [:], previousFound: [:], ingest: false)
         guard case .success(let files, _) = off else { return XCTFail("scan failed") }
-        XCTAssertEqual(files.mapValues(\.id), ["items/2026/11/a.md": "a"])
+        XCTAssertEqual(files.mapValues(\.id), ["items/2026/11/a.md": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"])
         XCTAssertTrue(none.isEmpty)
 
         let (_, found) = FolderScanner.scan(root: root, previous: [:], previousFound: [:], ingest: true)
