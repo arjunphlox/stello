@@ -173,8 +173,25 @@ private struct RootView: View {
 /// `WebInboxProcessor`, so web saves are processed without opening the app.
 #if os(macOS)
 final class StelloAppDelegate: NSObject, NSApplicationDelegate {
+    /// Read before launch finishes, while the launch event is still the current one.
+    private var openedAtLogin = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        openedAtLogin = LoginLaunch.launchedAtLogin
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApplication.shared.registerForRemoteNotifications()
+        // The menu bar drop icon. Opened at login, Stello stays hidden behind it.
+        MenuBarDropZone.shared.install()
+        if openedAtLogin { NSApp.hide(nil) }
+    }
+
+    /// Continuity Camera ("Import from iPhone" in the menu bar icon's menu) asks the app,
+    /// through its delegate, who takes the picture.
+    @objc func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?,
+                              returnType: NSPasteboard.PasteboardType?) -> Any? {
+        MenuBarDropZone.shared.requestor(sendType: sendType, returnType: returnType)
     }
 
     func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
