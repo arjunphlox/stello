@@ -40,8 +40,8 @@ struct WidgetSnapshotTests {
     func links() {
         #expect(WidgetCache.parse(WidgetCache.itemLink("hello-world-1a2b")) == .item("hello-world-1a2b"))
         #expect(WidgetCache.parse(URL(string: "file:///tmp/a.md")!) == nil)
-        #expect(WidgetCache.parse(URL(string: "stello://item/")!) == nil)
-        #expect(WidgetCache.parse(URL(string: "stello://canvas/library")!) == nil)
+        #expect(WidgetCache.parse(URL(string: AppIdentity.urlScheme + "://item/")!) == nil)
+        #expect(WidgetCache.parse(URL(string: AppIdentity.urlScheme + "://canvas/library")!) == nil)
     }
 
     @Test("The cache is plain JSON that reads back the same")

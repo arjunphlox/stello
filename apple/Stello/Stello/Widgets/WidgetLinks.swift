@@ -12,7 +12,7 @@ final class WidgetLinks {
 
     /// Returns false for links that aren't Stello's (files dropped on the app, say).
     func handle(_ url: URL) -> Bool {
-        guard let link = WidgetCache.parse(url) else { return url.scheme == "stello" }
+        guard let link = WidgetCache.parse(url) else { return url.scheme == AppIdentity.urlScheme }
         switch link {
         case .item(let slug):
             let store = CanvasStore.shared

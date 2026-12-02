@@ -35,7 +35,7 @@ nonisolated struct WidgetSnapshot: Codable, Equatable, Sendable {
 
 /// Paths, keys and links shared by the app and the widget extension.
 nonisolated enum WidgetCache {
-    static let groupID = "group.com.arjunphlox.Stello"
+    static let groupID = AppIdentity.appGroup
     static let allViewID = "all"
     /// Pictures the widget steps through per view (All takes a fresh mix each day).
     static let picturesPerView = 40
@@ -86,14 +86,14 @@ nonisolated enum WidgetCache {
 
     static func itemLink(_ slug: String) -> URL {
         var c = URLComponents()
-        c.scheme = "stello"; c.host = "item"; c.path = "/" + slug
-        return c.url ?? URL(string: "stello://open")!
+        c.scheme = AppIdentity.urlScheme; c.host = "item"; c.path = "/" + slug
+        return c.url ?? URL(string: AppIdentity.urlScheme + "://open")!
     }
 
     enum Link: Equatable { case item(String) }
 
     static func parse(_ url: URL) -> Link? {
-        guard url.scheme == "stello", url.host == "item" else { return nil }
+        guard url.scheme == AppIdentity.urlScheme, url.host == "item" else { return nil }
         let rest = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         return rest.isEmpty ? nil : .item(rest)
     }

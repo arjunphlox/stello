@@ -39,6 +39,8 @@ final class WebInboxProcessor {
     /// Screenshot and test runs use a throwaway store; processing there would
     /// apply web saves to it and then delete them from iCloud.
     nonisolated static var isDisabled: Bool {
+        // Stello Dev has no iCloud and never syncs with the web library (see AppIdentity).
+        if AppIdentity.isDev { return true }
         let info = ProcessInfo.processInfo
         return info.arguments.contains("-screenshotCleanStore")
             || info.environment["XCTestConfigurationFilePath"] != nil

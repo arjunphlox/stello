@@ -11,7 +11,7 @@ import Foundation
 ///
 /// The app also leaves the list of canvases in the App Group defaults so Safari can show them.
 nonisolated enum SafariSaveInbox {
-    static let groupID = "group.com.arjunphlox.Stello"
+    static let groupID = AppIdentity.appGroup
     /// Canvases Safari can offer, newest first: `[[id, name]]` with the open one first.
     static let canvasesKey = "stello.safari.canvases"
     /// What happened to the last saves, newest first: `[[id, text, canvas?, at]]`.
