@@ -3321,14 +3321,6 @@ html.view-canvas .lc-docbox { display: inline-flex; }
 .lc-docbox { display: none; flex: 0 1 auto; min-width: 0; align-items: center; gap: 8px; }
 .lc-docbox .lc-doc { display: inline-flex; }
 html.view-canvas .bottom-bar .lc-docbox { max-width: 312px; }
-.lc-exp { position: relative; flex: none; }
-.lc-exp-btn {
-  width: 44px; height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; color: var(--text);
-  border-radius: 999px; background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); border: 1px solid var(--border);
-  -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
-}
-.lc-exp-btn svg { width: 18px; height: 18px; display: block; }
-.lc-exp-btn:hover, .lc-exp.is-open .lc-exp-btn { background: color-mix(in srgb, var(--card-hover) 80%, transparent); }
 .lc-doc-name, .lc-doc-more {
   height: 36px; border: 0; border-radius: 999px; background: transparent; color: var(--text); font: inherit; font-size: 14px; cursor: pointer;
 }

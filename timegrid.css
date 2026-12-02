@@ -84,10 +84,15 @@ html:not(.view-calendar) #tg { display: none; }
 .tg-og.day { border-top: 1px solid color-mix(in srgb, var(--text) 45%, transparent); }
 
 /* the top toolbar: liquid glass, the bottom bar's 44 height (style.css .bar-btn) */
-#tg-top, #tg-nav { position: absolute; z-index: 5; display: flex; gap: 8px; align-items: center; height: 44px; }
+#tg-top, #tg-nav, #tg-tr { position: absolute; z-index: 5; display: flex; gap: 8px; align-items: center; height: 44px; }
 #tg-nav { display: none; }
 #tg.fc #tg-nav { display: flex; }
-#tg-label, .tg-tb { border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--text); }
+/* export, top right: hidden while a save or the Stello card is open */
+#tg.fc #tg-tr, #tg.filled #tg-tr { display: none; }
+#tg-exp { display: grid; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; place-items: center; cursor: pointer; }
+#tg-exp svg { width: 18px; height: 18px; }
+#tg-exp:hover, #tg-exp[aria-expanded="true"] { background: color-mix(in srgb, var(--card-hover) 85%, transparent); }
+#tg-label, .tg-tb, #tg-exp { border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--text); }
 #tg-label { flex: none; height: 44px; padding: 0 16px; border-radius: 22px; font: inherit; font-size: 14px; line-height: 42px; max-width: min(52vw, 420px); overflow: hidden; white-space: nowrap; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background .6s, color .6s, border-color .6s, opacity .25s; }
 #tg-label:hover { background: color-mix(in srgb, var(--card-hover) 85%, transparent); }
 #tg.live #tg-label { background: var(--accent); color: var(--accent-contrast); border-color: transparent; transition: background .15s, color .15s, border-color .15s; }
@@ -99,14 +104,14 @@ html:not(.view-calendar) #tg { display: none; }
 #tg.filled:not(.fc) #tg-label { opacity: 0; pointer-events: none; }
 
 /* jump menu */
-#tg-menu, #tg-sub { position: absolute; z-index: 6; min-width: 220px; max-height: min(60vh, 440px); overflow: auto; padding: 6px; border-radius: 12px; background: var(--bg-secondary); border: 1px solid var(--tg-line); box-shadow: 0 12px 32px rgba(0,0,0,.35); opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity .16s, transform .16s; }
-#tg-menu.open, #tg-sub.open { opacity: 1; transform: none; pointer-events: auto; }
-#tg-menu .yr, #tg-sub .yr { padding: 10px 10px 4px; font-size: 12px; color: var(--text-dim); }
-#tg-menu button, #tg-sub button { display: flex; justify-content: space-between; align-items: center; gap: 16px; line-height: 20px; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+#tg-menu, #tg-sub, #tg-xmenu { position: absolute; z-index: 6; min-width: 220px; max-height: min(60vh, 440px); overflow: auto; padding: 6px; border-radius: 12px; background: var(--bg-secondary); border: 1px solid var(--tg-line); box-shadow: 0 12px 32px rgba(0,0,0,.35); opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity .16s, transform .16s; }
+#tg-menu.open, #tg-sub.open, #tg-xmenu.open { opacity: 1; transform: none; pointer-events: auto; }
+#tg-menu .yr, #tg-sub .yr, #tg-xmenu .yr { padding: 10px 10px 4px; font-size: 12px; color: var(--text-dim); }
+#tg-menu button, #tg-sub button, #tg-xmenu button { display: flex; justify-content: space-between; align-items: center; gap: 16px; line-height: 20px; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 #tg-menu button span svg { width: 10px; height: 10px; margin-left: 6px; vertical-align: -1px; }
 #tg-menu button[aria-expanded="true"] { background: color-mix(in srgb, var(--text) 8%, transparent); }
-#tg-menu button span, #tg-sub button span { color: var(--text-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
-#tg-menu button:hover, #tg-menu button:focus-visible, #tg-sub button:hover, #tg-sub button:focus-visible { background: color-mix(in srgb, var(--text) 8%, transparent); outline: none; }
+#tg-menu button span, #tg-sub button span, #tg-xmenu button span { color: var(--text-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+#tg-menu button:hover, #tg-menu button:focus-visible, #tg-sub button:hover, #tg-sub button:focus-visible, #tg-xmenu button:hover, #tg-xmenu button:focus-visible { background: color-mix(in srgb, var(--text) 8%, transparent); outline: none; }
 @media (prefers-reduced-motion: reduce) { #tg * { transition-duration: .01s !important; } }
 #tg-top .active-filters { display: flex; flex-wrap: nowrap; gap: 6px; margin: 0; padding: 0; overflow-x: auto; scrollbar-width: none; max-width: calc(100vw - 460px); }
 #tg-top .active-filters:empty { display: none; }
@@ -120,7 +125,7 @@ html:not(.view-calendar) #tg { display: none; }
 #tg-world .tg-card.zoomed { z-index: 5; border-radius: calc(12px * var(--tg-inv, 1)); cursor: default; contain: layout paint; }
 #tg.full #tg-world .tg-card.zoomed { border-radius: 0; }
 /* full view: every bar hides; the picture has the window to itself */
-html.tg-full #tg-top, html.tg-full #tg-nav, html.view-calendar.tg-full .bottom-bar, html.tg-full #tg-sugg { opacity: 0; pointer-events: none; transition: opacity .2s; }
+html.tg-full #tg-top, html.tg-full #tg-nav, html.tg-full #tg-tr, html.view-calendar.tg-full .bottom-bar, html.tg-full #tg-sugg { opacity: 0; pointer-events: none; transition: opacity .2s; }
 @media (hover: hover) { #tg-world .tg-card.zoomed:hover img, #tg-world .tg-card.zoomed:hover .card-glyph-tile { filter: none; } }
 .tg-op.filled .card-url-pill { right: 16px; bottom: 16px; }
 .tg-tb { display: none; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; place-items: center; cursor: pointer; }
