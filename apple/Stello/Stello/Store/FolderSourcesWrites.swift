@@ -125,13 +125,15 @@ extension FolderSources {
         var left = owed
         var done = 0
         var tried = 0
+        var failedInARow = 0
         for raw in owed.sorted() {
-            guard canWrite else { break }
+            // The folder is refusing everything right now: stop and try again next round.
+            guard canWrite, failedInARow < 10 else { break }
             guard let id = UUID(uuidString: raw) else { left.remove(raw); continue }
             var d = FetchDescriptor<Item>(predicate: #Predicate { $0.id == id })
             d.fetchLimit = 1
             guard let item = try? context.fetch(d).first else { left.remove(raw); continue }  // deleted since
-            if write(item) != nil { left.remove(raw); done += 1 }
+            if write(item) != nil { left.remove(raw); done += 1; failedInARow = 0 } else { failedInARow += 1 }
             tried += 1
             if tried % 25 == 0 {
                 pendingWrites = left
