@@ -444,69 +444,9 @@ nonisolated struct TimeGridLayout {
     /// Cards touching `r` (world), in layout order.
     func cards(in r: CGRect) -> [Int] { query(hash, r) { cards[$0].rect } }
 
-
     /// The card under a world point.
     func card(at p: CGPoint) -> Int? {
         cards(in: CGRect(x: p.x - 1, y: p.y - 1, width: 2, height: 2)).first { cards[$0].rect.contains(p) }
-    }
-
-    // MARK: - The label's words
-
-    /// Fuzzy words for what fills the middle 60% of the screen (web `phrase()`).
-    /// `toScreen` maps a world rect to the screen; `world` is the middle 60% in world space.
-    func phrase(screen: CGSize, world: CGRect, toScreen: (CGRect) -> CGRect,
-                coarse: Bool, now: Date) -> (main: String, week: String)? {
-        typealias D = TimeGridDates
-        let vx0 = screen.width * 0.2, vx1 = screen.width * 0.8
-        let vy0 = screen.height * 0.2, vy1 = screen.height * 0.8
-        func area(_ r: CGRect) -> CGFloat {
-            let s = toScreen(r)
-            return max(0, min(s.maxX, vx1) - max(s.minX, vx0)) * max(0, min(s.maxY, vy1) - max(s.minY, vy0))
-        }
-        let total = (vx1 - vx0) * (vy1 - vy0)
-        let headerArea = hasStello ? area(headerRect) : 0
-        var ws: [(age: Double, a: CGFloat, d: Date)] = []
-        var sum: CGFloat = 0
-        for i in cards(in: world) {
-            let c = cards[i], a = area(c.rect)
-            if a > 0 { ws.append((now.timeIntervalSince(c.date) / 86_400, a, c.date)); sum += a }
-        }
-        if headerArea > total * 0.3 || (sum == 0 && headerArea > 0) { return ("recent", "") }
-        guard sum > 0 else { return nil }
-        ws.sort { $0.age < $1.age }
-        func pct(_ p: CGFloat) -> (age: Double, a: CGFloat, d: Date) {
-            var acc: CGFloat = 0
-            for w in ws { acc += w.a; if acc >= sum * p { return w } }
-            return ws[ws.count - 1]
-        }
-        let lo = pct(0.2), hi = pct(0.8), md = pct(0.5)
-        let newest = lo.d, oldest = hi.d, med = md.d, span = hi.age - lo.age
-        let thisYear = D.year(now)
-        func notThisYear(_ d: Date) -> Bool { D.year(d) != thisYear }
-        func month(_ d: Date, _ withYear: Bool) -> String { D.months[D.month(d)] + (withYear ? " \(D.year(d))" : "") }
-        func part(_ d: Date) -> String { D.day(d) <= 10 ? "early" : D.day(d) <= 20 ? "mid" : "late" }
-        var main: String, week = ""
-        if !coarse && lo.age < 3 && hi.age <= 14 {
-            let n = [3, 5, 7, 10, 14].first { Double($0) >= hi.age } ?? 14
-            main = hi.age < 1.5 ? "today"
-                : n == 7 && hi.age <= Double(D.weekday(now) + 1) ? "this week" : "last \(n) days"
-        } else if !coarse && span <= 12 {
-            main = D.month(oldest) == D.month(newest)
-                ? "\(part(med)) \(month(med, notThisYear(med)))"
-                : "late \(D.months3[D.month(oldest)]) – early \(D.months3[D.month(newest)])" + (notThisYear(newest) ? " \(D.year(newest))" : "")
-            week = "W\(D.isoWeek(med).week)"
-        } else if span <= 40 && D.month(oldest) == D.month(newest) && D.year(oldest) == D.year(newest) {
-            main = month(med, notThisYear(med))
-        } else if span <= 130 {
-            main = D.year(oldest) == D.year(newest)
-                ? "\(D.months[D.month(oldest)]) – \(month(newest, notThisYear(newest)))"
-                : "\(month(oldest, true)) – \(month(newest, true))"
-        } else {
-            let ya = D.year(oldest), yb = D.year(newest)
-            main = ya == yb ? (ya == thisYear ? "earlier this year" : String(ya))
-                : (yb - ya == 1 ? "late \(ya) – early \(yb)" : "\(ya) – \(yb)")
-        }
-        return (main, week)
     }
 }
 

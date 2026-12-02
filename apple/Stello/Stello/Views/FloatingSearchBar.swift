@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Bottom control row — account, view switch, search, Filter, Add (web order, PR #99) — floats over the grid.
+/// Bottom control row — account, search, Filter, Add (web order, PR #99) — floats over the grid.
+/// Folders moved to the top bar (Arjun, Dec 2 2026): this bar is for search, adding and filtering.
 struct GridBottomControlBar: View {
     @Binding var searchText: String
     var hasActiveFilters: Bool = false
@@ -32,16 +33,10 @@ struct GridBottomControlBar: View {
     }
 
     var body: some View {
-        // Narrow bars: the Folders button folds to its symbol so the search field
-        // keeps room for its prompt.
-        ViewThatFits(in: .horizontal) {
-            row(collapsedSwitch: false)
-            row(collapsedSwitch: true)
-        }
-        .frame(maxWidth: .infinity)
+        row.frame(maxWidth: .infinity)
     }
 
-    private func row(collapsedSwitch: Bool) -> some View {
+    private var row: some View {
         HStack(spacing: StelloLayout.controlBarSpacing) {
             StelloGlassIconButton(
                 systemName: "person.crop.circle.fill",
@@ -65,7 +60,6 @@ struct GridBottomControlBar: View {
                 .environment(UserProfileStore.shared)
                 .preferredColorScheme(theme.colorScheme)
             }
-            FolderButton(compactPhone: compactPhone, collapsed: collapsedSwitch)
             FloatingSearchField(text: $searchText, compactPhone: compactPhone, onFocus: onSearchFocus)
             if !calendar {
                 StelloGlassIconButton(

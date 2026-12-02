@@ -153,6 +153,7 @@ async function main() {
   await shot('5-whole-year');
   // open the jump menu
   await page.click('#tg-label'); await page.waitForTimeout(300); await shot('6-menu');
+  await page.keyboard.press('Escape'); await page.click('#tg-yr'); await page.waitForTimeout(300); await shot('6a-year-menu');
   const yr = await page.$('#tg-menu [data-yr]'); if (yr) { await yr.click(); await page.waitForTimeout(200); }
   const oct = await page.$('#tg-sub button:nth-of-type(2)');
   if (oct) { await oct.click(); await page.waitForTimeout(shots ? 3000 : 1600); await shot('6b-jumped'); await page.keyboard.press('-'); await page.keyboard.press('-'); await page.waitForTimeout(1200); await shot('6c-weeks'); }
@@ -210,6 +211,11 @@ async function main() {
   await pick('[data-show="all"]'); await shot('13-back-to-time');
   const back = await page.evaluate(() => !document.getElementById('tg').classList.contains('con') && !document.getElementById('tg').classList.contains('kind'));
   await page.click('#folders-btn').catch(() => {}); await page.waitForTimeout(700); await shot('14-folders');
+  // Cover (Dec 2 2026): from Kind, the view pill's Cover goes home to the filled Stello card
+  await page.click('#folders-btn').catch(() => {}); await page.waitForTimeout(500);
+  await pick('[data-arr="kind"]');
+  await pick('[data-cover]'); await page.waitForTimeout(800); await shot('15-cover');
+  full.cover = await page.evaluate(() => ({ cover: document.getElementById('tg').classList.contains('cover'), label: document.querySelector('#tg-label').textContent.trim(), yearPill: getComputedStyle(document.getElementById('tg-yr')).display, exportBtn: getComputedStyle(document.getElementById('tg-tr')).display }));
   const folders = await page.evaluate(() => { const p = document.querySelector('.panel-tool'); return { btn: document.getElementById('folders-btn').textContent, tool: p && p.dataset.tool, inSettings: !!document.querySelector('#tpl-settings').content.querySelector('.settings-folders') }; });
   full.conSwitch = { over50: con.over50, longTasks: con.longTasks, slowFrames: con.slowFrames };
   full.kindSwitch = { over50: kindSw.over50, longTasks: kindSw.longTasks, slowFrames: kindSw.slowFrames };
