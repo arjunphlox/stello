@@ -93,7 +93,7 @@ html:not(.view-calendar) #tg { display: none; }
 #tg-exp svg { width: 18px; height: 18px; }
 #tg-exp:hover, #tg-exp[aria-expanded="true"] { background: color-mix(in srgb, var(--card-hover) 85%, transparent); }
 #tg-label, #tg-yr, .tg-tb, #tg-exp { border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--text); }
-#tg-label, #tg-yr { flex: none; height: 44px; padding: 0 16px; border-radius: 22px; font: inherit; font-size: 14px; line-height: 42px; max-width: min(52vw, 420px); overflow: hidden; white-space: nowrap; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background .6s, color .6s, border-color .6s, opacity .25s; }
+#tg-label, #tg-yr { flex: none; height: var(--pill-h); padding: 0 var(--pill-pad); border-radius: 22px; font: inherit; font-size: var(--pill-font); line-height: 42px; max-width: min(52vw, 420px); overflow: hidden; white-space: nowrap; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background .6s, color .6s, border-color .6s, opacity .25s; }
 #tg-label:hover, #tg-yr:hover, #tg-label[aria-expanded="true"], #tg-yr[aria-expanded="true"] { background: color-mix(in srgb, var(--card-hover) 85%, transparent); }
 #tg-yr[hidden] { display: none; }
 #tg-yr .ph { white-space: nowrap; }
@@ -149,7 +149,7 @@ html.tg-fc.tg-idle #tg-top, html.tg-fc.tg-idle #tg-nav, html.view-calendar.tg-fc
 html.view-calendar.tg-fc #tg-acts { display: flex; }
 html.view-calendar.tg-fc .bottom-bar .bar-search,
 html.view-calendar.tg-fc .bottom-bar #filter-panel-btn { display: none; }
-#tg-acts a, #tg-acts button { flex: 0 1 auto; min-width: 0; height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 22px; background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--text); font: inherit; font-size: 14px; display: flex; gap: 8px; align-items: center; cursor: pointer; text-decoration: none; white-space: nowrap; }
+#tg-acts a, #tg-acts button { flex: 0 1 auto; min-width: 0; height: var(--pill-h); padding: 0 var(--pill-pad); border: 1px solid var(--border); border-radius: 22px; background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--text); font: inherit; font-size: 14px; display: flex; gap: 8px; align-items: center; cursor: pointer; text-decoration: none; white-space: nowrap; }
 #tg-acts svg { width: 17px; height: 17px; flex: none; }
 #tg-acts a:hover, #tg-acts button:hover { background: color-mix(in srgb, var(--bg-secondary) 85%, var(--text) 8%); }
 #tg-acts [aria-pressed="true"], #tg-acts [aria-pressed="true"]:hover { background: var(--accent); color: var(--accent-contrast); border-color: transparent; }
@@ -167,11 +167,11 @@ html:not(.view-calendar) #tg-sugg { display: none; }
 #tg-sugg.open { opacity: 1; transform: none; pointer-events: auto; }
 #tg-sugg .sg { flex: none; display: flex; gap: 4px; align-items: center; }
 /* group buttons: same glass as tags; a chevron and quieter text tell them apart */
-#tg-sugg button.gt { color: var(--text-secondary); padding: 0 10px 0 12px; }
+#tg-sugg button.gt { color: var(--text-secondary); padding: 0 14px 0 var(--pill-pad); }
 #tg-sugg button.gt::after { content: ''; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); margin-left: 2px; transition: transform .16s; }
 #tg-sugg button.gt[aria-expanded="true"] { color: var(--text); }
 #tg-sugg button.gt[aria-expanded="true"]::after { transform: rotate(135deg); }
-#tg-sugg button { flex: none; height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-secondary) 72%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3); color: var(--text); font: inherit; font-size: 13px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+#tg-sugg button { flex: none; height: var(--pill-h); padding: 0 var(--pill-pad); border-radius: 999px; border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-secondary) 72%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3); color: var(--text); font: inherit; font-size: var(--pill-font); display: flex; gap: 6px; align-items: center; cursor: pointer; }
 #tg-sugg button span { font-size: 11px; color: var(--text-dim); }
 #tg-sugg button:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 #tg-sugg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); }
