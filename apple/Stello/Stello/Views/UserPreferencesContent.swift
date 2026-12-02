@@ -174,6 +174,11 @@ struct FolderSourcesSection: View {
                         Text(detail(folder))
                             .font(.karst(.caption))
                             .foregroundStyle(theme.textSecondary)
+                        if sources.writeRefused.contains(folder.id) {
+                            Text("Stello can’t write here. Use Replace and pick this folder again.")
+                                .font(.karst(.caption))
+                                .foregroundStyle(theme.accentColor)
+                        }
                         if sources.savesFolderID == folder.id {
                             Text("New saves go here")
                                 .font(.karst(.caption))

@@ -12,7 +12,7 @@ import Foundation
 /// Read-only: list, read a text file, read a picture. Paths stay inside the folder.
 @MainActor
 enum SafariBridge {
-    static let groupID = "group.com.arjunphlox.Stello"
+    static let groupID = AppIdentity.appGroup
     static let portName = groupID + ".safari-bridge"
     static let bookmarksKey = "stello.safariBridge.bookmarks"
     #if os(macOS)

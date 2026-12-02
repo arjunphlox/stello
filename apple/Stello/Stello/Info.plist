@@ -9,7 +9,7 @@
 			<string>com.arjunphlox.Stello.widgets</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>stello</string>
+				<string>$(STELLO_URL_SCHEME)</string>
 			</array>
 		</dict>
 	</array>

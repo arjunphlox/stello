@@ -375,12 +375,12 @@
 
     // The canvas view (canvas.js) reads the library through this small hook.
     window.StelloApp = {
-      items: () => allItems.filter(inFolders),
+      items: shownItems,
       loading: () => libraryLoading,   // older pages still streaming in
       filtered: () => filteredCache,
       colorHex: (name) => COLOR_MAP[name] || COLOR_MAP[String(name).replace(/[-_\s]/g, '_')] || '#888888',
       item: (slug) => itemsBySlug[slug] || null,
-      openItem: (slug) => PanelManager.open(slug),
+      openItem: (slug) => (plainNote(slug) ? undefined : PanelManager.open(slug)),
       closeItem: () => PanelManager.close(),
       // The calendar's search bar (tag pills above it) and popovers (account, add)
       activeTags: () => activeTags.slice(),
@@ -393,7 +393,7 @@
       closeTool: () => PanelManager.closeTool(),
       openSlug: () => PanelManager.getOpenSlug(),
       // A touch hold on a grid card (canvas.js): while selecting, the selection's menu.
-      openCardMenu: (slug, x, y, more) => (!more && GridSelect.isOn() ? GridSelect.holdAt(slug, x, y) : CardMenu.openAt(slug, x, y, more)),
+      openCardMenu: (slug, x, y, more) => plainNote(slug) ? undefined : (!more && GridSelect.isOn() ? GridSelect.holdAt(slug, x, y) : CardMenu.openAt(slug, x, y, more)),
       closeCardMenu: () => CardMenu.close(),
       thumbHTML: canvasThumbHTML,
       glyphSVG: (item) => {
@@ -402,7 +402,7 @@
         const name = g ? g.icon : (isNote ? 'file-text' : (KIND_GLYPH[item.kind] || 'link'));
         return GLYPH_SVG[name] || GLYPH_SVG.link;
       },
-      displayLink: (item) => window.StelloPanel.displayLink(item),
+      displayLink: (item) => (item.plain ? '' : window.StelloPanel.displayLink(item)),
       visibleTags: (item) => (item.tags || []).filter(t => t.category !== 'color' && t.category !== 'intent' && t.weight >= 0.5),
       toast: (msg, action) => showToast(msg, action),
       kindLine: (item) => window.StelloPanel.kindLineFor(item),
@@ -416,8 +416,9 @@
         if (u) PanelManager.refreshItem(slug);
         return u;
       },
-      cardChromeHTML: (item) => { const c = cardChrome(item); return (item.has_image && item.image_path ? postBadgesHTML(item) : '') + c.reviewBadge + c.urlPill; },
+      cardChromeHTML: (item) => { if (item.plain) return ''; const c = cardChrome(item); return (item.has_image && item.image_path ? postBadgesHTML(item) : '') + c.reviewBadge + c.urlPill; },
       glyphTileHTML: (item) => {
+        if (item.plain) return plainTileHTML(item);
         const g = glyphTileFor(item);
         const isNote = (!item.kind || item.kind === 'link') && !item.source_url;
         return glyphTileHTML(g ? g.icon : (isNote ? 'file-text' : (KIND_GLYPH[item.kind] || 'link')), 'none');
@@ -812,6 +813,48 @@
     return !!(item && F.holds(item.id));
   }
 
+  /**
+   * Plain cards (folder-only plan step 1, the one rule in src/lib/folder-show.js): a Stello
+   * file in a folder that can't be read, or whose item this browser hasn't read yet, still
+   * shows, with its file name and a short note, so the count is always the cards shown.
+   * They aren't library items: no details panel, no menu, no edits.
+   */
+  let plainCache = { key: '', list: [], bySlug: new Map() };
+  const fileSlug = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return 'file-' + (h >>> 0).toString(36); };
+  function plainCards() {
+    const F = window.StelloFolders;
+    if (!F || !F.supported || !F.plainFiles) return [];
+    const key = `${F.heldVersion()}:${allItems.length}:${libraryComplete}`;
+    if (plainCache.key === key) return plainCache.list;
+    // Item files not in this browser's library count only once the whole library is here.
+    const have = libraryComplete ? new Set(allItems.map(i => String(i.id).toLowerCase())) : null;
+    const now = new Date().toISOString();
+    const list = F.plainFiles(have).map(p => {
+      const slug = fileSlug(`${p.folderId}/${p.path}`);
+      return normalizeItem({
+        id: slug, slug, title: p.title, kind: 'link', source_url: null, domain: null,
+        tags: [], images: [], snippets: [], status: 'active', needs_review: false,
+        added_at: p.modified ? new Date(p.modified).toISOString() : now,
+        plain: { folder: p.folderName, path: p.path, note: p.note },
+      });
+    });
+    plainCache = { key, list, bySlug: new Map(list.map(i => [i.slug, i])) };
+    return list;
+  }
+  /** Every card the grid shows: library items whose file is in a folder, then plain cards. */
+  function shownItems() {
+    const items = allItems.filter(inFolders);
+    const plain = plainCards();
+    return plain.length ? items.concat(plain) : items;
+  }
+  /** A plain card was opened: say where its file is, since it has no details to show. */
+  function plainNote(slug) {
+    const p = plainCache.bySlug.get(slug);
+    if (!p) return false;
+    showToast(`${p.plain.note}: ${p.plain.folder ? p.plain.folder + '/' : ''}${p.plain.path}`);
+    return true;
+  }
+
   /** Sends changes read from folder files on, like an Apple sync push (100 at a time). */
   async function pushChanges(changes) {
     for (let i = 0; i < changes.length; i += 100) {
@@ -940,9 +983,8 @@
 
   // --- Stats (inline count) ---
   function renderStats() {
-    let n = 0;
-    for (const i of allItems) if (inFolders(i)) n++;
-    $headerCount.textContent = n.toLocaleString();
+    // The count is the cards shown (the one rule): items with a file, plus plain cards.
+    $headerCount.textContent = shownItems().length.toLocaleString();
   }
 
 
@@ -1047,8 +1089,7 @@
 
   // --- Grid ---
   function getFilteredItems() {
-    return allItems.filter(item => {
-      if (!inFolders(item)) return false;
+    return shownItems().filter(item => {
       if (searchQuery && !searchBlob(item).includes(searchQuery.toLowerCase())) return false;
       if (needsReviewOnly && !isAwaitingReview(item)) return false;
       if (offlineOnly && !(window.StelloOffline && StelloOffline.isOffline(item.slug))) return false;
@@ -1146,7 +1187,7 @@
   /** When the folders hold no items (or none are added), a note over the calendar says why. */
   function showFolderEmptyNote() {
     let note = document.getElementById('folders-empty-note');
-    const empty = !allItems.some(inFolders);
+    const empty = !allItems.some(inFolders) && !plainCards().length;
     if (!empty) { if (note) note.hidden = true; return; }
     if (!note) {
       note = document.createElement('div');
@@ -1300,6 +1341,10 @@
       : (RESOURCE_GLYPH[m.subtype] || 'stack');
     return { icon };
   }
+  /** A plain card's tile (the one rule): the file icon, the file name and why it's plain. */
+  function plainTileHTML(item) {
+    return `<div class="card-glyph-tile card-plain-tile"><span class="card-glyph" aria-hidden="true">${GLYPH_SVG['file-text']}</span><span class="card-plain-name">${escHtml(item.title)}</span><span class="card-plain-note">${escHtml(item.plain.note)}</span></div>`;
+  }
   function glyphTileHTML(iconName, vtName) {
     return `<div class="card-glyph-tile" style="view-transition-name:${vtName}"><span class="card-glyph" aria-hidden="true">${GLYPH_SVG[iconName] || GLYPH_SVG.link}</span></div>`;
   }
@@ -1319,6 +1364,7 @@
 
   // Cover for a canvas card: the grid's image, or its neutral icon tile.
   function canvasThumbHTML(item) {
+    if (item.plain) return plainTileHTML(item);
     const glyph = glyphTileFor(item);
     const isNote = (!item.kind || item.kind === 'link') && !item.source_url;
     const glyphName = glyph ? glyph.icon : (isNote ? 'file-text' : (KIND_GLYPH[item.kind] || 'link'));
@@ -3039,6 +3085,7 @@
     document.getElementById('settings-btn')?.addEventListener('click', () => PanelManager.openTool('settings'));
     document.getElementById('folders-btn')?.addEventListener('click', () => PanelManager.openTool('folders'));
     FolderButton.init();
+    UnsavedPill.init();
 
     // Render tool bodies when the tool panel opens
     document.addEventListener('toolpanel:rendered', (e) => {
@@ -3689,6 +3736,55 @@
       };
       document.addEventListener('stello:folderschange', paint);
       if (F && F.supported) F.load().then(paint); else paint();
+    },
+  };
+
+  // Changes not saved to a folder (plan step 2, Dec 2 2026: the Mac failed ~5,500 writes
+  // and said nothing). A pill in the bottom bar only while some are owed; tap for the
+  // reason and one fix. Apple twin: UnsavedPill in FolderButton.swift.
+  const UnsavedPill = {
+    init() {
+      const $w = document.getElementById('unsaved'), F = window.StelloFolders;
+      if (!$w || !F || !F.supported || !F.unsaved) return;
+      const $b = $w.querySelector('#unsaved-btn'), $pop = $w.querySelector('#unsaved-pop');
+      const $title = $pop.querySelector('.unsaved-title'), $why = $pop.querySelector('.unsaved-why'), $fix = $pop.querySelector('.unsaved-fix');
+      let st = { count: 0 };
+      const close = () => { $pop.hidden = true; $b.setAttribute('aria-expanded', 'false'); $b.classList.remove('is-open'); };
+      const paint = () => {
+        st = F.unsaved();
+        $w.hidden = !st.count;
+        if (!st.count) { close(); return; }
+        const changes = st.count === 1 ? '1 change' : `${st.count} changes`;
+        const place = st.folderName || 'your folders';
+        $b.innerHTML = `<span class="unsaved-icon">${icon('warning')}</span><span class="unsaved-long">${changes} not saved</span><span class="unsaved-short">${st.count} not saved</span>`;
+        $b.title = `${changes} not saved to ${place}`;
+        $b.setAttribute('aria-label', $b.title);
+        $title.textContent = `${changes} not saved to ${place}`;
+        const name = st.folderName || 'The folder';
+        $why.textContent = st.reason === 'needs-access' ? `This browser needs your OK again to save to ${name}. Stello saves them once you allow it.`
+          : st.reason === 'refused' ? `${name} doesn't let Stello write to it right now. Pick the folder again to give Stello access, and Stello saves them.`
+          : st.reason === 'unreachable' ? `Stello can't reach ${name}. It may have moved. Pick the folder again and Stello saves them.`
+          : st.reason === 'waiting' ? 'Stello saves them as soon as your library has loaded.'
+          : 'Saving to the folder failed. Stello tries again when you come back to it.';
+        $fix.textContent = st.reason === 'needs-access' ? 'Allow access' : st.reason === 'error' || st.reason === 'waiting' ? 'Try again' : 'Pick the folder again';
+      };
+      $b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const open = $pop.hidden;
+        $pop.hidden = !open; $b.setAttribute('aria-expanded', String(open)); $b.classList.toggle('is-open', open);
+      });
+      $fix.addEventListener('click', async () => {
+        close();
+        try {
+          if (st.reason === 'needs-access') await F.reconnect(st.folderId);
+          else if (st.reason === 'error' || st.reason === 'waiting') await F.retryUnsaved();
+          else await F.replace(st.folderId);
+        } catch (e) { console.warn('[folders] fix failed', e); }
+      });
+      document.addEventListener('click', (e) => { if (!$w.contains(e.target)) close(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+      document.addEventListener('stello:folderschange', paint);
+      F.load().then(paint);
     },
   };
 

@@ -93,12 +93,96 @@ extension FolderSources {
 
     /// Writes one item to its main copy, or to the new-saves folder when no folder holds it.
     /// Returns the folder-relative path written (or already up to date), nil when nothing could be.
+    // MARK: - Writes still owed (a folder refused them, or none could take them)
+
+    private static let pendingKey = "stello.folderWrites.pending"
+
+    /// Items whose file still has to be written. A write that fails, or a change made while
+    /// no folder can take writes, lands here and is tried again until it is a file, so a save
+    /// never stays only in the library.
+    var pendingWrites: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: Self.pendingKey) ?? []) }
+        set {
+            UserDefaults.standard.set(Array(newValue).sorted(), forKey: Self.pendingKey)
+            if unsavedCount != newValue.count { unsavedCount = newValue.count }
+            if newValue.isEmpty, lastWriteError != nil { lastWriteError = nil }
+        }
+    }
+
+    func owe(_ itemID: UUID) { owe([itemID]) }
+
+    /// One read and one write of the list, however many items.
+    func owe(_ itemIDs: [UUID]) {
+        guard !itemIDs.isEmpty else { return }
+        let p = pendingWrites
+        let more = p.union(itemIDs.map { $0.uuidString.lowercased() })
+        if more.count != p.count { pendingWrites = more }
+    }
+
+    /// Tries every owed write again, a few at a time so the app stays responsive. Stops at
+    /// the first refusal (the folder needs picking again; the rest wait). Returns how many
+    /// became files.
+    @discardableResult
+    func writePending(context: ModelContext) async -> Int {
+        let owed = pendingWrites
+        guard !owed.isEmpty, canWrite else { return 0 }
+        var left = owed
+        var done = 0
+        var tried = 0
+        var failedInARow = 0
+        for raw in owed.sorted() {
+            // The folder is refusing everything right now: stop and try again next round.
+            guard canWrite, failedInARow < 10 else { break }
+            guard let id = UUID(uuidString: raw) else { left.remove(raw); continue }
+            var d = FetchDescriptor<Item>(predicate: #Predicate { $0.id == id })
+            d.fetchLimit = 1
+            guard let item = try? context.fetch(d).first else { left.remove(raw); continue }  // deleted since
+            if write(item) != nil { left.remove(raw); done += 1; failedInARow = 0 } else { failedInARow += 1 }
+            tried += 1
+            if tried % 25 == 0 {
+                pendingWrites = left
+                await Task.yield()
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+        }
+        pendingWrites = left
+        folderLog.info("owed writes: \(done, privacy: .public) written, \(left.count, privacy: .public) still owed")
+        return done
+    }
+
+    /// One-time catch-up (Dec 2 2026). From Dec 1 21:17 (Bangkok) the Mac's folder refused
+    /// to replace existing files, and those failures were not kept, so about 5,500 files
+    /// missed changes: the image pass (colours, palette, picture text) and ordinary edits.
+    /// Every item the image pass has read, or changed since then, is owed one write. Writing
+    /// an unchanged file is skipped, so only files that really missed something change.
+    func oweCatchUpOnce(context: ModelContext) {
+        #if os(macOS)  // only the Mac's folder refused; iPhone and iPad wrote fine
+        // Second round (Dec 2 2026): the first one ran while only a test folder took writes,
+        // and those writes landed there instead of in the library folder.
+        let key = "stello.folderWrites.catchUp.2026-12-02"
+        guard !UserDefaults.standard.bool(forKey: key), canWrite else { return }
+        let from = Date(timeIntervalSince1970: 1_796_133_600)  // 2026-12-01 14:00 UTC
+        let descriptor = FetchDescriptor<Item>(predicate: #Predicate { $0.updatedAt > from || $0.imageInsightsVersion > 0 })
+        let ids = ((try? context.fetch(descriptor)) ?? []).map { $0.id.uuidString.lowercased() }
+        pendingWrites = pendingWrites.union(ids)
+        UserDefaults.standard.set(true, forKey: key)
+        folderLog.info("catch-up: \(ids.count, privacy: .public) items owed a write")
+        #endif
+    }
+
     @discardableResult
     func write(_ item: Item) -> String? {
         let main = mainCopy(item.id)
+        // The item already lives in a folder that can't be written right now (refused, or
+        // not reachable): keep the write owed for that folder. Writing it into another
+        // folder would leave its real file behind and drop it from the owed list.
+        if main == nil {
+            let home = copies(for: item.id).map(\.folderID) + [origin[item.id.uuidString.lowercased()]].compactMap { $0 }
+            if !home.isEmpty, !home.contains(where: isWritable) { owe(item.id); return nil }
+        }
         let from = origin[item.id.uuidString.lowercased()].flatMap { isWritable($0) ? $0 : nil }
         guard let folderID = main?.folderID ?? from ?? savesFolderID.flatMap({ isWritable($0) ? $0 : nil }) ?? folders.first(where: { isWritable($0.id) })?.id,
-              let root = roots[folderID] else { return nil }
+              let root = roots[folderID] else { owe(item.id); return nil }
         let itemID = item.id.uuidString.lowercased()
         var (entities, paths) = context(folderID)
         var existing: (path: String, copy: FolderWriter.Copy)?
@@ -142,11 +226,20 @@ extension FolderSources {
             let stat = try FolderFiles.write(Data(text.utf8), to: root.appendingPathComponent(out.path))
             noteIndexed(folderID, out.path, id: itemID, stat)
             written[itemID] = Written(folderID: folderID, path: out.path, modified: stat.modified, size: stat.size, extra: extra)
+            if writeRefused.contains(folderID) { writeRefused.remove(folderID) }
             finishWrites([folderID])
             folderLog.info("wrote \(out.path, privacy: .public) (\(existing == nil ? "new" : "update", privacy: .public))")
             return out.path
         } catch {
             folderLog.error("write failed \(itemID, privacy: .public): \(String(describing: error), privacy: .public)")
+            owe(item.id)
+            lastWriteError = Self.plainWords(error)
+            let ns = error as NSError
+            if ns.domain == NSCocoaErrorDomain && ns.code == NSFileWriteNoPermissionError, !writeRefused.contains(folderID),
+               !Self.canCreateFiles(in: root) {
+                writeRefused.insert(folderID)
+                folderLog.error("folder refuses all writes: pick it again in Folders")
+            }
             return nil
         }
     }

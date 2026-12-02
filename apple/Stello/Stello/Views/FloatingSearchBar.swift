@@ -60,6 +60,8 @@ struct GridBottomControlBar: View {
                 .environment(UserProfileStore.shared)
                 .preferredColorScheme(theme.colorScheme)
             }
+            // Only while changes aren't saved to a folder (plan step 2, Dec 2 2026).
+            UnsavedPill(compactPhone: compactPhone)
             FloatingSearchField(text: $searchText, compactPhone: compactPhone, onFocus: onSearchFocus)
             if !calendar {
                 StelloGlassIconButton(

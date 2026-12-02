@@ -57,6 +57,11 @@
 
 :root {
   --pill-radius: 14px;
+  /* One pill size everywhere (Arjun, Dec 2026): every control pill on every app is
+     this tall, with this text and side padding. No size hierarchy between pills. */
+  --pill-h: 44px;
+  --pill-font: 14px;
+  --pill-pad: 16px;
   --card-radius: 10px;
 }
 
@@ -211,11 +216,14 @@ html.arriving-from-login .header {
 .active-filters:empty { display: none; }
 .active-filter-pill {
   display: inline-flex;
+  flex: none;
   align-items: center;
   gap: 4px;
-  font-size: 0.78rem;
-  padding: 4px 10px;
-  border-radius: var(--pill-radius);
+  height: var(--pill-h);
+  font-size: var(--pill-font);
+  padding: 0 var(--pill-pad);
+  border-radius: 999px;
+  white-space: nowrap;
   background: var(--accent);
   color: var(--accent-contrast);
   font-weight: 500;
@@ -229,9 +237,13 @@ html.arriving-from-login .header {
   background: transparent;
   border: 1px solid var(--border);
   color: var(--text-dim);
-  font-size: 0.78rem;
-  padding: 4px 12px;
-  border-radius: var(--pill-radius);
+  flex: none;
+  height: var(--pill-h);
+  font: inherit;
+  font-size: var(--pill-font);
+  padding: 0 var(--pill-pad);
+  border-radius: 999px;
+  white-space: nowrap;
   cursor: pointer;
   transition: color 0.15s, border-color 0.15s;
 }
@@ -246,7 +258,7 @@ html.arriving-from-login .header {
   padding: 0 0 12px;
 }
 #filter-color-tags .tag-chip {
-  padding: 3px 10px 3px 6px;
+  padding: 0 var(--pill-pad) 0 8px;
 }
 .color-bar-toggle {
   font-size: 0.72rem;
@@ -346,9 +358,10 @@ html.arriving-from-login .header {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.74rem;
-  padding: 3px 10px;
-  border-radius: var(--pill-radius);
+  height: var(--pill-h);
+  font-size: var(--pill-font);
+  padding: 0 var(--pill-pad);
+  border-radius: 999px;
   cursor: pointer;
   border: 1px solid transparent;
   transition: transform 0.1s, border-color 0.15s;
@@ -485,10 +498,33 @@ html.arriving-from-login .header {
 .bar-btn svg { width: 18px; height: 18px; display: block; }
 /* The folder button (one Canvas, Dec 2026): the folders Stello reads, beside the
    account button where the Calendar / Constellation switch was. */
-.bar-btn.bar-folders { width: auto; max-width: 220px; border-radius: 999px; padding: 0 14px 0 12px; gap: 8px; font: inherit; font-size: 0.88rem; }
+.bar-btn.bar-folders { width: auto; max-width: 220px; border-radius: 999px; padding: 0 var(--pill-pad) 0 12px; gap: 8px; font: inherit; font-size: var(--pill-font); }
 .bar-folders .folders-btn-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar-folders .folders-btn-dot { position: absolute; top: 8px; left: 26px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg-secondary); }
 @media (max-width: 500px) { .bar-btn.bar-folders { width: 44px; padding: 0; justify-content: center; } .bar-folders .folders-btn-name { display: none; } }
+/* Changes not saved to a folder (plan step 2, Dec 2026): only while some are owed.
+   Same height and type as the folder pill. */
+.bar-unsaved { position: relative; flex: 0 0 auto; }
+.bar-unsaved[hidden] { display: none; }
+.bar-btn.bar-pill { width: auto; border-radius: 999px; padding: 0 var(--pill-pad) 0 12px; gap: 8px; font: inherit; font-size: var(--pill-font); white-space: nowrap; }
+.bar-btn.bar-pill.is-open { border-color: var(--accent); }
+.bar-unsaved .unsaved-icon { color: #f5a524; display: flex; }
+.bar-unsaved .unsaved-short { display: none; }
+@media (max-width: 500px) { .bar-unsaved .unsaved-long { display: none; } .bar-unsaved .unsaved-short { display: inline; } }
+.unsaved-pop {
+  position: absolute; bottom: calc(100% + 8px); left: 0; width: 300px; max-width: calc(100vw - 40px);
+  padding: 14px 16px; border-radius: 12px; z-index: 95;
+  background: var(--bg-secondary); border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+}
+.unsaved-pop[hidden] { display: none; }
+.unsaved-pop p { margin: 0; }
+.unsaved-pop .unsaved-title { font-size: 15px; color: var(--text); }
+.unsaved-pop .unsaved-why { font-size: 13px; color: var(--text-secondary); line-height: 1.4; }
+.unsaved-pop .unsaved-fix {
+  margin-top: 4px; padding: 8px 14px; border-radius: 999px; border: 0; cursor: pointer; font: inherit; font-size: 14px;
+  background: var(--accent); color: var(--accent-contrast);
+}
 .bar-btn-avatar svg { width: 24px; height: 24px; }
 .bar-btn:hover { background: color-mix(in srgb, var(--card-hover) 85%, transparent); }
 .bar-btn:active { transform: scale(0.96); }
@@ -2432,10 +2468,13 @@ body.just-logged-in #masonry-grid .masonry-section .card {
 .sub-caption { font-size: 0.75rem; color: var(--text-secondary); }
 .sub-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .sub-chip, .sub-ref, .sub-tag {
+  display: inline-flex;
+  align-items: center;
+  height: var(--pill-h);
   font: inherit;
-  font-size: 0.75rem;
+  font-size: var(--pill-font);
   line-height: 1.2;
-  padding: 4px 8px;
+  padding: 0 var(--pill-pad);
   border-radius: 999px;
   border: 1px solid var(--border);
 }
@@ -2459,14 +2498,14 @@ button.sub-ref:hover { border-color: var(--accent); }
 
 /* Why save? — accent capsule: accept | dismiss */
 .sub-why {
-  display: inline-flex; align-items: center;
+  display: inline-flex; align-items: center; height: var(--pill-h);
   background: var(--accent);
   border-radius: 999px;
 }
-.sub-why button { color: var(--accent-contrast); font: inherit; font-size: 0.75rem; }
-.sub-why .js-accept-reason { padding: 8px 8px 8px 12px; }
+.sub-why button { height: 100%; color: var(--accent-contrast); font: inherit; font-size: var(--pill-font); }
+.sub-why .js-accept-reason { padding: 0 8px 0 var(--pill-pad); }
 .sub-why .js-dismiss-reason {
-  padding: 8px 12px 8px 8px;
+  padding: 0 var(--pill-pad) 0 8px;
   border-left: 1px solid color-mix(in srgb, var(--accent-contrast) 25%, transparent);
   opacity: 0.85;
 }
@@ -2832,12 +2871,14 @@ button.sub-ref:hover { border-color: var(--accent); }
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  height: var(--pill-h);
+  box-sizing: border-box;
+  padding: 0 var(--pill-pad);
   background: var(--card-bg);
   border: 1px solid var(--border);
   border-radius: 999px;
   color: var(--text);
-  font-size: 0.75rem;
+  font-size: var(--pill-font);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
 }
 .offline-dot {
@@ -3595,9 +3636,10 @@ html.is-selecting .toast { bottom: calc(var(--gap-bottom, 16px) + 60px); }
 .tag-editor-list { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag-editor-chip {
   display: inline-flex; align-items: center; gap: 4px;
-  padding: 3px 4px 3px 10px;
+  height: var(--pill-h);
+  padding: 0 8px 0 var(--pill-pad);
   border-radius: 999px; border: 1px solid var(--border);
-  font-size: 0.8rem; color: var(--text);
+  font-size: var(--pill-font); color: var(--text);
 }
 .tag-editor-n { font-size: 0.7rem; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .tag-editor-chip button { border: 0; background: transparent; color: var(--text-secondary); width: 18px; height: 18px; padding: 3px; border-radius: 50%; cursor: pointer; display: flex; }

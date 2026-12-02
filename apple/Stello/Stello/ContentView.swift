@@ -23,9 +23,10 @@ struct ContentView: View {
     }
 
     /// The header count is the whole library, even while only the newest weeks are loaded.
-    /// On the Mac it counts the items in the added folders (grid part 1).
+    /// On the Mac it is the cards the one rule shows (`FolderShow`): items with a file in
+    /// the added folders, read in or not, plus files Stello can't read.
     private var libraryCount: Int {
-        if FolderSources.showsOnlyFolders { return folderSources.held.count }
+        if FolderSources.showsOnlyFolders { return folderSources.shownCount }
         return libraryWindow?.count(loaded: allItems.count) ?? allItems.count
     }
 
@@ -35,7 +36,23 @@ struct ContentView: View {
     private var shownItems: [Item] {
         guard FolderSources.showsOnlyFolders else { return allItems }
         let held = folderSources.held
-        return allItems.filter { held.contains($0.id.uuidString.lowercased()) }
+        let items = allItems.filter { held.contains($0.id.uuidString.lowercased()) }
+        // Plain cards (the one rule): files Stello can't read, and item files not read in yet.
+        // A file whose item just arrived (a new save) is already a real card.
+        let plain = folderSources.plainItems
+        guard !plain.isEmpty else { return items }
+        let have = Set(items.map { $0.id.uuidString.lowercased() })
+        return items + plain.filter { p in
+            guard let id = folderSources.plain(for: p.id)?.itemID else { return true }
+            return !have.contains(id)
+        }
+    }
+
+    /// A plain card has no details to show: its file opens in Finder (Files on iPad and iPhone).
+    private func openPlain(_ item: Item) -> Bool {
+        guard let p = folderSources.plain(for: item.id) else { return false }
+        folderSources.reveal(p)
+        return true
     }
 
     /// Why the grid is empty when the folders hold nothing (Mac).
@@ -422,6 +439,7 @@ struct ContentView: View {
     // MARK: - Panel actions (regular width)
 
     private func handleCardTap(_ item: Item) {
+        if openPlain(item) { return }
         if selectedItem?.persistentModelID == item.persistentModelID && panelContent == .itemDetail {
             closePanel()
         } else {
@@ -432,6 +450,7 @@ struct ContentView: View {
 
     /// Double-click / Open on a canvas card: the item panel, as in the grid.
     private func openFromCanvas(_ item: Item) {
+        if openPlain(item) { return }
         if isRegular {
             selectedItem = item
             panelContent = .itemDetail
