@@ -29,7 +29,8 @@ export const NOTES = {
 
 /** Stello keeps its items in an items/ folder: a file there is Stello's, even when broken. */
 const inItems = (path) => /(^|\/)items\//.test(String(path || ''));
-/** People and places files are details items point to, never items themselves. */
+/** People and places files: details items point to. A saved studio, person or foundry
+ * there keeps its item id and is still an item (folder v2 moved them out of items/). */
 const isEntityPath = (path) => /^(people|places)\//.test(String(path || ''));
 
 /**
@@ -65,8 +66,9 @@ export function fileKind(path, head, state) {
     if (typeof id !== 'string') return ours ? { broken: 'bad-header' } : null;
   }
   id = id.trim().toLowerCase();
-  if (isEntityPath(path) || /^(person|place)-/.test(id)) return { entity: id };
+  if (/^(person|place)-/.test(id)) return { entity: id };
   if (UUID.test(id)) return { item: id };
+  if (isEntityPath(path)) return { entity: id };
   return ours ? { broken: 'bad-id' } : null;
 }
 
@@ -94,7 +96,7 @@ export function shown(folders, indexes, have = []) {
     for (const path of Object.keys(ix.files || {}).sort()) {
       const e = ix.files[path];
       const id = e && e.id ? String(e.id).toLowerCase() : '';
-      if (!UUID.test(id) || isEntityPath(path) || byId.has(id)) continue;
+      if (!UUID.test(id) || byId.has(id)) continue;
       byId.set(id, { id, folderId: f.id, path, have: haveSet.has(id) });
     }
     for (const path of Object.keys(ix.broken || {}).sort()) {

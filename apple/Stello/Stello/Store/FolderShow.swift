@@ -28,7 +28,8 @@ nonisolated enum FolderShow {
 
     /// Stello keeps its items in an items/ folder: a file there is Stello's, even when broken.
     static func inItems(_ path: String) -> Bool { path.hasPrefix("items/") || path.contains("/items/") }
-    /// People and places files are details items point to, never items themselves.
+    /// People and places files: details items point to. A saved studio, person or foundry
+    /// there keeps its item id and is still an item (folder v2 moved them out of items/).
     static func isEntityPath(_ path: String) -> Bool { path.hasPrefix("people/") || path.hasPrefix("places/") }
     static func isItemID(_ id: String) -> Bool { id == id.lowercased() && UUID(uuidString: id) != nil }
 
@@ -61,8 +62,9 @@ nonisolated enum FolderShow {
             id = s
         }
         id = id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if isEntityPath(path) || id.hasPrefix("person-") || id.hasPrefix("place-") { return .entity(id) }
+        if id.hasPrefix("person-") || id.hasPrefix("place-") { return .entity(id) }
         if isItemID(id) { return .item(id) }
+        if isEntityPath(path) { return .entity(id) }
         return ours ? .broken("bad-id") : nil
     }
 
@@ -90,7 +92,7 @@ nonisolated enum FolderShow {
             let list = files[f.id] ?? [:]
             for path in list.keys.sorted() {
                 let id = list[path]!.lowercased()
-                guard isItemID(id), !isEntityPath(path), !seen.contains(id) else { continue }
+                guard isItemID(id), !seen.contains(id) else { continue }
                 seen.insert(id)
                 out.items.append(ShownItem(id: id, folderID: f.id, path: path, have: haveSet.contains(id)))
             }

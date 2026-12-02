@@ -64,6 +64,15 @@
       }
     },
     {
+      "name": "a saved studio in people/ keeps its item id",
+      "path": "people/reboot.md",
+      "head": "---\nid: \"11111111-2222-4333-8444-555555555555\"\nname: \"reboot\"\nkind: \"studio\"\n---\nNotes.\n",
+      "state": null,
+      "expect": {
+        "item": "11111111-2222-4333-8444-555555555555"
+      }
+    },
+    {
       "name": "a places file with no id",
       "path": "places/berlin.md",
       "head": "---\nname: \"Berlin\"\n---\nNotes.\n",
@@ -511,6 +520,53 @@
         "broken": [],
         "missing": [],
         "count": 1
+      }
+    },
+    {
+      "name": "a saved studio in people/ is a card",
+      "folders": [
+        {
+          "id": "f1",
+          "addedAt": 10
+        }
+      ],
+      "indexes": {
+        "f1": {
+          "files": {
+            "people/reboot.md": {
+              "id": "11111111-2222-4333-8444-555555555555"
+            },
+            "people/kometa.md": {
+              "id": "person-kometa"
+            },
+            "items/a.md": {
+              "id": "4c9f1824-45ad-4265-98a6-95b71f16338b"
+            }
+          }
+        }
+      },
+      "have": [
+        "4c9f1824-45ad-4265-98a6-95b71f16338b",
+        "11111111-2222-4333-8444-555555555555"
+      ],
+      "expect": {
+        "items": [
+          {
+            "id": "4c9f1824-45ad-4265-98a6-95b71f16338b",
+            "folderId": "f1",
+            "path": "items/a.md",
+            "have": true
+          },
+          {
+            "id": "11111111-2222-4333-8444-555555555555",
+            "folderId": "f1",
+            "path": "people/reboot.md",
+            "have": true
+          }
+        ],
+        "broken": [],
+        "missing": [],
+        "count": 2
       }
     },
     {
