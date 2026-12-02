@@ -812,19 +812,14 @@
     zm.innerHTML = `<button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="reset" class="lc-zoom-pct" aria-label="Zoom to 100%">100%</button><button type="button" data-z="in" aria-label="Zoom in">+</button><button type="button" data-z="fit" aria-label="Fit everything">Fit</button>`;
     acct.parentElement.appendChild(zm);
     els.zoom = zm;
-    // This canvas: its name (click to rename) and a chevron for canvases and export.
+    // This canvas: its name (click to rename) and a chevron for canvases.
     const dp = document.createElement('div');
     dp.className = 'lc-doc';
-    dp.innerHTML = `<button type="button" class="lc-doc-name" data-doc="rename" title="Rename this canvas"></button><input class="lc-doc-input" type="text" maxlength="80" aria-label="Canvas name" hidden><button type="button" class="lc-doc-more" data-doc="menu" aria-label="Canvases and export" aria-haspopup="menu">${IC.caret}</button><div class="lc-doc-menu" role="menu" hidden></div>`;
+    dp.innerHTML = `<button type="button" class="lc-doc-name" data-doc="rename" title="Rename this canvas"></button><input class="lc-doc-input" type="text" maxlength="80" aria-label="Canvas name" hidden><button type="button" class="lc-doc-more" data-doc="menu" aria-label="Canvases" aria-haspopup="menu">${IC.caret}</button><div class="lc-doc-menu" role="menu" hidden></div>`;
     els.docpill = dp;
-    // Export: its own button beside the name.
-    const ex = document.createElement('div');
-    ex.className = 'lc-exp';
-    ex.innerHTML = `<button type="button" class="lc-exp-btn" data-doc="export" aria-label="Export this canvas" title="Export" aria-haspopup="menu">${App.icon('share')}</button><div class="lc-doc-menu lc-exp-menu" role="menu" hidden></div>`;
-    els.exp = ex;
     const box = document.createElement('div');
     box.className = 'lc-docbox';
-    box.append(dp, ex);
+    box.append(dp);
     els.docbox = box;
     renderDocName();
     renderMenus();
@@ -1513,7 +1508,7 @@
     markGrid(); emptyState();
     return said || true;
   }
-  // ---------- Canvases: name, new, switch, delete, export ----------
+  // ---------- Canvases: name, new, switch, delete ----------
   function renderDocName() {
     if (!els.docpill) return;
     els.docpill.querySelector('.lc-doc-name').textContent = doc.name || 'Untitled canvas';
@@ -1521,7 +1516,6 @@
   function closeDocMenu() {
     if (!els.docpill) return;
     els.docpill.querySelector('.lc-doc-menu').hidden = true; els.docpill.classList.remove('is-open');
-    els.exp.querySelector('.lc-exp-menu').hidden = true; els.exp.classList.remove('is-open');
   }
   function startRename() {
     const btn = els.docpill.querySelector('.lc-doc-name'), inp = els.docpill.querySelector('.lc-doc-input');
@@ -1629,67 +1623,15 @@
     menu.hidden = false; els.docpill.classList.add('is-open');
     draw(await listCanvases());
   }
-  function openExpMenu() {
-    const menu = els.exp.querySelector('.lc-exp-menu');
-    if (!menu.hidden) { closeDocMenu(); return; }
-    closeDocMenu();
-    const F = (window.StelloCanvasExport && StelloCanvasExport.FORMATS) || {};
-    menu.innerHTML = `<div class="lc-doc-sec">Export</div>` + Object.entries(F).map(([k, v]) => `<button type="button" class="lc-mi" data-export="${k}" role="menuitem">${esc(v.label)}<em>${esc(v.hint)}</em></button>`).join('');
-    menu.hidden = false; els.exp.classList.add('is-open');
-  }
-  // The canvas as plain data for the exporters: cards at their spots, groups
-  // with their pills, links and notes.
-  function exportModel() {
-    const cards = [];
-    nodes.forEach(n => {
-      const rec = cardRec(n.slug) || {};
-      cards.push({ slug: n.slug, item: n.item, x: n.x, y: n.y, w: W, h: n.ch, state: rec.state || null, reason: rec.reason || '', image: n.item.has_image ? n.item.image_path : null, groups: [] });
-    });
-    const bySlug = new Map(cards.map(c => [c.slug, c]));
-    const groups = [];
-    families.forEach(f => {
-      if (!f.box || f.loose || f.slugs.length < 2) return;
-      const meta = famMeta(f);
-      const pills = meta.pills.map(p => p.text);
-      f.slugs.forEach(sl => { const c = bySlug.get(sl); if (c) c.groups.push(pills[0]); });
-      const col = f.color === 'accent' ? theme.accent : f.color || theme.text;
-      groups.push({ x: f.box.x - FAM_PAD, y: f.box.y - FAM_PAD, w: f.box.w + FAM_PAD * 2, h: f.box.h + FAM_PAD * 2, pills, user: f.type === 'user', slugs: [...f.slugs], tint: hexA(col, 0.12) });
-    });
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    cards.forEach(c => { x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y); x1 = Math.max(x1, c.x + c.w); y1 = Math.max(y1, c.y + c.h); });
-    groups.forEach(g => { x0 = Math.min(x0, g.x); y0 = Math.min(y0, g.y - 40); x1 = Math.max(x1, g.x + g.w); y1 = Math.max(y1, g.y + g.h); });
-    doc.notes.forEach(n => { x0 = Math.min(x0, n.x || 0); y0 = Math.min(y0, n.y || 0); x1 = Math.max(x1, (n.x || 0) + 220); y1 = Math.max(y1, (n.y || 0) + 80); });
-    if (!Number.isFinite(x0)) { x0 = 0; y0 = 0; x1 = 400; y1 = 300; }
-    const label = (id) => { const c = bySlug.get(id); if (c) return c.item.title || c.item.domain || id; const n = doc.notes.find(x => x.id === id); return n ? `“${n.text || n.kind}”` : id; };
-    const centre = (id) => { const c = bySlug.get(id); if (c) return { x: c.x + c.w / 2, y: c.y + c.h / 2 }; const n = doc.notes.find(x => x.id === id); return n ? { x: (n.x || 0) + 110, y: (n.y || 0) + 35 } : null; };
-    const links = doc.links.filter(l => (bySlug.has(l.a) || doc.notes.some(n => n.id === l.a)) && (bySlug.has(l.b) || doc.notes.some(n => n.id === l.b)))
-      .map(l => ({ ...l, color: (L2[l.kind] && L2[l.kind].color) || '#888888' }));
-    return { name: doc.name || 'Untitled canvas', doc: toServer(doc), cards, bySlug, groups, links, notes: doc.notes.slice(), bounds: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, label, centre };
-  }
-  function hexA(c, a) {
-    const m = /^#?([0-9a-f]{6})$/i.exec(String(c).trim());
-    if (!m) return `rgba(255,197,61,${a})`;
-    const v = parseInt(m[1], 16);
-    return `rgba(${v >> 16},${(v >> 8) & 255},${v & 255},${a})`;
-  }
-  async function exportAs(fmt) {
-    closeDocMenu();
-    if (!nodes.size) { App.toast('Nothing on this canvas to export yet'); return; }
-    if (!window.StelloCanvasExport) { App.toast('Export is still loading, try again'); return; }
-    try { await StelloCanvasExport.run(fmt, exportModel(), App.toast); }
-    catch (err) { console.error(err); App.toast('Export failed: ' + (err && err.message || 'unknown error')); }
-  }
   function bindDoc() {
     const dp = els.docbox, inp = dp.querySelector('.lc-doc-input');
     dp.addEventListener('pointerdown', (e) => e.stopPropagation());
     dp.addEventListener('click', (e) => {
-      const b = e.target.closest('[data-doc], [data-open-canvas], [data-export]'); if (!b) return;
+      const b = e.target.closest('[data-doc], [data-open-canvas]'); if (!b) return;
       if (b.dataset.openCanvas) { closeDocMenu(); switchCanvas(b.dataset.openCanvas); return; }
-      if (b.dataset.export) { exportAs(b.dataset.export); return; }
       const a = b.dataset.doc;
       if (a === 'rename') startRename();
       else if (a === 'menu') openDocMenu();
-      else if (a === 'export') openExpMenu();
       else if (a === 'new') { closeDocMenu(); newCanvas(false); }
       else if (a === 'copy') { closeDocMenu(); newCanvas(true); }
       else if (a === 'delete') {

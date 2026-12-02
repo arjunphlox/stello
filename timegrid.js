@@ -48,7 +48,7 @@
 
   // ---------- state ----------
   let sugg = null;
-  let root, stage, world, ov, ink, ictx, topEl, navEl, label, ph, menu;
+  let root, stage, world, ov, ink, ictx, topEl, navEl, trEl, xmenu, label, ph, menu;
   let active = false, YEAR = null, VW = 0, VH = 0, VX = 0, VY = 0;
   let L = null;                 // what the stage shows: the year's calendar, or the Constellation canvas
   let Lcal = null;              // the year's calendar layout (kept while Constellation shows)
@@ -278,6 +278,8 @@
       <div id="tg-ov"><div class="tg-oh">Stello<sup></sup></div><div class="tg-otg">${TAGS[0]}</div><div class="tg-ot"></div><div class="tg-groups"></div><div class="tg-pills"></div><div class="tg-cgs"></div></div>
       <div id="tg-top"><button id="tg-back" class="tg-tb" type="button" aria-label="Back to all saves" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="tg-label" type="button" aria-haspopup="menu" aria-expanded="false" title="Go to a time"><span class="ph"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
       <div id="tg-nav"><button id="tg-prev" class="tg-tb" type="button" aria-label="Older save" title="Older (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><button id="tg-next" class="tg-tb" type="button" aria-label="Newer save" title="Newer (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div>
+      <div id="tg-tr"><button id="tg-exp" type="button" aria-label="Export what the canvas shows" title="Export" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M8 8l4-4 4 4M6 13v5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-5"/></svg></button></div>
+      <div id="tg-xmenu" role="menu" aria-label="Export"></div>
       <div id="tg-menu" role="menu" aria-label="Go to a time"></div>
       <div id="tg-a11y" class="sr-only" aria-live="polite"></div>
       <nav id="tg-list" class="sr-only" aria-label="Saves in view, oldest first"><ul></ul></nav>`;
@@ -306,6 +308,7 @@
     ink = root.querySelector('#tg-ink'); ictx = ink.getContext('2d');
     topEl = root.querySelector('#tg-top'); label = root.querySelector('#tg-label'); ph = label.querySelector('.ph'); menu = root.querySelector('#tg-menu');
     navEl = root.querySelector('#tg-nav');
+    trEl = root.querySelector('#tg-tr'); xmenu = root.querySelector('#tg-xmenu');
     bindInput();
   }
 
@@ -492,6 +495,8 @@
     ink.width = VW * dpr; ink.height = VH * dpr; ink.style.width = VW + 'px'; ink.style.height = VH + 'px';
     topEl.style.left = INSET + 'px'; topEl.style.top = TOP + 'px';
     navEl.style.right = INSET + 'px'; navEl.style.top = TOP + 'px';
+    trEl.style.right = INSET + 'px'; trEl.style.top = TOP + 'px';
+    xmenu.style.right = INSET + 'px'; xmenu.style.top = (TOP + BAR_H + 8) + 'px';
     menu.style.left = INSET + 'px'; menu.style.top = (TOP + BAR_H + 8) + 'px';
   }
   let liveT, isLive = false, weekT;
@@ -1004,7 +1009,63 @@
     menu.addEventListener('mouseover', e => { const b = e.target.closest('button'); if (!b || b.closest('form')) return; if (b.dataset.yr) openSub(b); else closeSub(); });
     menu.addEventListener('keydown', e => { const b = e.target.closest && e.target.closest('[data-yr]'); if (b && e.key === 'ArrowRight') { e.preventDefault(); openSub(b, true); } });
     document.addEventListener('pointerdown', e => { if (!e.target.closest('#tg-menu, #tg-sub, #tg-label')) closeMenu(); });
+    bindExport();
     addEventListener('keydown', onKey);
+  }
+  // ---------- export (top right) ----------
+  // Exports what the canvas shows now: the saves in view's arrangement (Time, Kind or
+  // Free), in their spots, with the boxes around them, after search and filters.
+  function exportModel() {
+    const cards = [];
+    L.cards.forEach(c => {
+      if (c.ghost || (matchSet && !matchSet.has(c.it.slug))) return;
+      cards.push({ slug: c.it.slug, item: c.it, x: c.x, y: c.y, w: c.w, h: c.h, state: null, reason: '', image: c.it.has_image ? c.it.image_path : null, groups: [] });
+    });
+    const bySlug = new Map(cards.map(c => [c.slug, c]));
+    const groups = [], tint = 'rgba(128,128,128,0.10)';
+    const boxOf = slugs => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; slugs.forEach(s => { const c = bySlug.get(s); if (c) { x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y); x1 = Math.max(x1, c.x + c.w); y1 = Math.max(y1, c.y + c.h); } }); return { x: x0 - 8, y: y0 - 8, w: x1 - x0 + 16, h: y1 - y0 + 16 }; };
+    if (VIEW === 'con') {
+      (CON && CON.groups || []).forEach(g => { const slugs = g.slugs.filter(s => bySlug.has(s)); if (slugs.length < 2) return; groups.push({ ...boxOf(slugs), pills: [g.name || 'Group'], user: true, slugs, tint }); });
+    } else {
+      // Time: one box per month; Kind: one per kind
+      L.groups.filter(g => g.k === 'mo').forEach(g => {
+        const slugs = cards.filter(c => c.x >= g.x && c.x < g.x + g.w && c.y >= g.top - 1 && c.y <= g.bot).map(c => c.slug);
+        if (slugs.length) groups.push({ x: g.x - 8, y: g.top - 8, w: g.w + 16, h: g.bot - g.top + 16, pills: [g.t], user: false, slugs, tint });
+      });
+    }
+    groups.forEach(g => g.slugs.forEach(s => bySlug.get(s).groups.push(g.pills[0])));
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    cards.forEach(c => { x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y); x1 = Math.max(x1, c.x + c.w); y1 = Math.max(y1, c.y + c.h); });
+    groups.forEach(g => { x0 = Math.min(x0, g.x); y0 = Math.min(y0, g.y - 40); x1 = Math.max(x1, g.x + g.w); y1 = Math.max(y1, g.y + g.h); });
+    if (!Number.isFinite(x0)) { x0 = 0; y0 = 0; x1 = 400; y1 = 300; }
+    const name = (SHOW === 'all' ? 'Stello' : showName()) + ' · ' + ({ time: 'Time', kind: 'Kind', free: 'Free' })[arr()];
+    const doc = { v: 2, name, cards: cards.map(c => ({ slug: c.slug, x: Math.round(c.x), y: Math.round(c.y) })), groups: groups.filter(g => g.user).map(g => ({ name: g.pills[0], slugs: g.slugs })), links: [], notes: [] };
+    const label = id => { const c = bySlug.get(id); return c ? c.item.title || c.item.domain || id : id; };
+    const centre = id => { const c = bySlug.get(id); return c ? { x: c.x + c.w / 2, y: c.y + c.h / 2 } : null; };
+    return { name, doc, cards, bySlug, groups, links: [], notes: [], bounds: { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }, label, centre };
+  }
+  function openExport() {
+    closeMenu();
+    const F = (window.StelloCanvasExport && StelloCanvasExport.FORMATS) || {};
+    xmenu.innerHTML = '<div class="yr">Export</div>' + Object.entries(F).map(([k, v]) => `<button type="button" role="menuitem" data-export="${k}">${esc(v.label)}<span>${esc(v.hint)}</span></button>`).join('');
+    xmenu.classList.add('open'); root.querySelector('#tg-exp').setAttribute('aria-expanded', 'true');
+    const b = xmenu.querySelector('button'); if (b) b.focus({ preventScroll: true });
+  }
+  function closeExport() { if (!xmenu || !xmenu.classList.contains('open')) return; xmenu.classList.remove('open'); root.querySelector('#tg-exp').setAttribute('aria-expanded', 'false'); }
+  async function exportAs(fmt) {
+    closeExport();
+    const toast = (A().toast || (t => console.log(t)));
+    if (!window.StelloCanvasExport) { toast('Export is still loading, try again'); return; }
+    const m = exportModel();
+    if (!m.cards.length) { toast('Nothing on the canvas to export yet'); return; }
+    try { await StelloCanvasExport.run(fmt, m, toast); }
+    catch (err) { console.error(err); toast('Export failed: ' + (err && err.message || 'unknown error')); }
+  }
+  function bindExport() {
+    root.querySelector('#tg-exp').addEventListener('click', e => { e.stopPropagation(); if (xmenu.classList.contains('open')) closeExport(); else openExport(); });
+    xmenu.addEventListener('click', e => { const b = e.target.closest('[data-export]'); if (b) exportAs(b.dataset.export); });
+    xmenu.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); closeExport(); root.querySelector('#tg-exp').focus(); } });
+    document.addEventListener('pointerdown', e => { if (!e.target.closest('#tg-xmenu, #tg-exp')) closeExport(); });
   }
   function onKey(e) {
     if (!active) return;
