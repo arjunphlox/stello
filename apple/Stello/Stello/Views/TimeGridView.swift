@@ -2335,7 +2335,7 @@ extension TimeGridView {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(width: 300, alignment: .leading)
                     .padding(.horizontal, 10).padding(.vertical, 6)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(theme.surfaceRaised.opacity(0.85)))
+                    .background(RoundedRectangle(cornerRadius: 6).fill(theme.surfaceRaised))   // opaque: it can sit over a card
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme.border, lineWidth: 1))
                 HStack(spacing: 6) {
                     if let name = suggestedNames[g.id], name.caseInsensitiveCompare(g.name) != .orderedSame {
