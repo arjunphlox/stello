@@ -64,6 +64,9 @@ final class FolderSources {
 
     var folders: [Folder] = []
     private(set) var status: [UUID: Status] = [:]
+    /// Folders where macOS refused Stello's last write (its folder access only allows
+    /// reading). Folders shows "pick it again"; cleared when a write or the check works.
+    var writeRefused: Set<UUID> = []
     /// Item id (lowercased UUID string) → locations, oldest-added folder first.
     private(set) var lookup: [String: [Location]] = [:]
     /// Item ids (lowercased) with a Stello file in an added folder: only these show (grid part 1).
@@ -132,7 +135,7 @@ final class FolderSources {
 
     func isWritable(_ id: UUID) -> Bool {
         guard let f = folders.first(where: { $0.id == id }) else { return false }
-        guard f.writable == true, roots[id] != nil else { return false }
+        guard f.writable == true, roots[id] != nil, !writeRefused.contains(id) else { return false }
         if case .unreachable = status[id] { return false }
         return true
     }
@@ -166,7 +169,7 @@ final class FolderSources {
                             addedAt: Date(), displayPath: Self.displayPath(url),
                             takesSaves: folders.isEmpty ? true : nil, writable: true, ingest: ingest ? true : nil)
         folders.append(folder)
-        roots[folder.id] = resolve(folder) ?? url
+        roots[folder.id] = picked(url, for: folder.id)
         persist()
         SafariBridge.publishBookmarks()  // the Safari extension reads the same folders
         rescan(folder.id)
@@ -183,7 +186,7 @@ final class FolderSources {
         folders[i].name = url.lastPathComponent
         folders[i].displayPath = Self.displayPath(url)
         folders[i].writable = true
-        roots[id] = resolve(folders[i]) ?? url
+        roots[id] = picked(url, for: id)
         persist()
         SafariBridge.publishBookmarks()  // the Safari extension reads the same folders
         rescan(id)
@@ -366,6 +369,24 @@ final class FolderSources {
         return nil
     }
 
+    /// The folder just picked: its own URL carries the access the picker granted, so it is
+    /// used as is (kept open while Stello runs) and checked for writing at once.
+    private func picked(_ url: URL, for id: UUID) -> URL {
+        let scoped = url.startAccessingSecurityScopedResource()
+        let ok = Self.canCreateFiles(in: url)
+        if ok { writeRefused.remove(id) } else { writeRefused.insert(id) }
+        folderLog.notice("folder picked: access \(scoped, privacy: .public), write check \(ok ? "passed" : "refused", privacy: .public)")
+        return url
+    }
+
+    /// Writes and removes a small hidden file: true when macOS lets Stello write here.
+    nonisolated static func canCreateFiles(in root: URL) -> Bool {
+        let probe = root.appendingPathComponent(".stello-write-check")
+        guard (try? Data().write(to: probe)) != nil else { return false }
+        try? FileManager.default.removeItem(at: probe)
+        return true
+    }
+
     private func resolve(_ folder: Folder) -> URL? {
         var stale = false
         #if os(macOS)
@@ -381,6 +402,14 @@ final class FolderSources {
             folderLog.notice("folder \(folder.name, privacy: .public): bookmark stale \(stale, privacy: .public), access \(scoped, privacy: .public)")
         }
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        // Can Stello still write here? (Dec 2 2026: macOS kept reading open but refused every
+        // write until the folder was picked again.)
+        if folder.writable == true {
+            if Self.canCreateFiles(in: url) { writeRefused.remove(folder.id) } else {
+                writeRefused.insert(folder.id)
+                folderLog.error("folder \(folder.name, privacy: .public) refuses writing: pick it again in Folders")
+            }
+        }
         if stale, let fresh = Self.makeBookmark(url),
            let i = folders.firstIndex(where: { $0.id == folder.id }) {
             folders[i].bookmark = fresh
