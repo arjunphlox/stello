@@ -283,6 +283,7 @@
             { "path": "SidePanelContent.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "SidePanelView.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "StelloGlassIconButton.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "Feel.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "StelloHeaderView.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "TagFilterSheet.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "UserPreferencesContent.swift", "target-membership": [ "Stello/compile-sources" ] },
