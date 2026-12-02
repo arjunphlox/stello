@@ -279,7 +279,9 @@ struct MasonryGridView: View {
                 if fullItem == nil && (searchFocused || !searchText.isEmpty) {
                     TimeGridTagPills(allItems: allItems, searchText: $searchText,
                                      selectedTagNames: $selectedTagNames, needsReviewOnly: $needsReviewOnly)
-                        .padding(.horizontal, Self.calendarBarEdge ?? StelloLayout.windowInset)
+                        // edge to edge of the window: the strip scrolls under both sides,
+                        // its first and last pills line up with the bar
+                        .contentMargins(.horizontal, Self.calendarBarEdge ?? StelloLayout.windowInset, for: .scrollContent)
                         .padding(.bottom, bar + bottom + 10)
                         .transition(.opacity.combined(with: .offset(y: 6)))
                 }

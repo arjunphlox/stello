@@ -1,6 +1,24 @@
 /* Stello calendar (timegrid.js). Design: "Time grid – option 2" v23. */
-html.view-calendar .content-inner > .header,
+html.tg-on .content-inner > .header,
 html.view-calendar .grid-container { display: none !important; }
+/* Before the calendar starts, the page's header stands in for the Stello card: the same
+   box (the detail view's), colour, corners and text, so the card looks the same from the
+   first frame (Arjun, Dec 2 2026). Text in card units, as timegrid.js drawOverlay: 200
+   across the card's longer side; title 11, padding 4, tagline 3 (never under 11 px). */
+html.view-calendar:not(.tg-on) .content-inner > .header {
+  --u: calc(max(100vw - 2 * var(--gutter, 20px), 100dvh - 2 * var(--gutter, 20px) - 88px - var(--gap-bottom, 20px)) / 200);
+  position: fixed; inset: calc(2 * var(--gutter, 20px) + 44px) var(--gutter, 20px) calc(var(--gap-bottom, 20px) + 44px + var(--gutter, 20px));
+  min-height: 0; padding: 0; border-radius: 12px; background: var(--accent); -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+html.view-calendar:not(.tg-on) .content-inner > .header h1 {
+  position: absolute; left: calc(4 * var(--u)); bottom: calc(4 * var(--u)); font-size: calc(11 * var(--u)); line-height: .8;
+  text-box: normal; -webkit-text-box-trim: none;
+}
+html.view-calendar:not(.tg-on) .content-inner > .header .header-count { display: none; }
+html.view-calendar:not(.tg-on) .content-inner > .header::after {
+  content: 'Explore'; position: absolute; right: calc(4 * var(--u)); bottom: calc(4 * var(--u)); font-size: max(11px, calc(3 * var(--u))); line-height: 1; letter-spacing: -.01em;
+  color: color-mix(in srgb, var(--accent-contrast) 55%, transparent);
+}
 html.view-calendar .main-content { overflow: hidden; }
 html:not(.view-calendar) #tg { display: none; }
 
@@ -12,12 +30,18 @@ html:not(.view-calendar) #tg { display: none; }
   position: fixed; top: 0; left: 0; z-index: 0; overflow: hidden;
   color: var(--text); background: var(--bg);
 }
-#tg-stage { position: absolute; inset: 0; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; outline: none; transition: clip-path .3s cubic-bezier(.2,.8,.2,1); }
+#tg-stage { position: absolute; inset: 0; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; outline: none; }
 #tg-stage.dragging { cursor: grabbing; }
 #tg-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 #tg-world.moving { will-change: transform; }
-.tg-hdr { position: absolute; background: var(--accent); border-radius: 6px; cursor: pointer; transition: border-radius .35s; }
-#tg.filled .tg-hdr { border-radius: 0; cursor: default; }
+.tg-hdr { position: absolute; background: var(--accent); border-radius: 6px; cursor: pointer; transition: border-radius .35s, opacity .25s; }
+/* open (detail view): 12 px corners on screen at any zoom; full view: square, it fills the window */
+#tg.filled .tg-hdr { border-radius: calc(12px * var(--tg-inv, 1)); cursor: default; }
+#tg.full .tg-hdr { border-radius: 0; }
+/* while a save or the Stello card is open, everything else fades out */
+#tg.filled #tg-world .tg-card:not(.zoomed), #tg.fc #tg-world .tg-hdr { opacity: 0; pointer-events: none; }
+#tg.fc .tg-oh, #tg.fc .tg-otg { opacity: 0; }
+.tg-oh { transition: opacity .25s; }
 .tg-card { position: absolute; border-radius: 4px; overflow: hidden; background: var(--tg-card); cursor: pointer; transition: opacity .25s; contain: strict; }
 .tg-card img { display: block; width: 100%; height: 100%; object-fit: cover; -webkit-user-drag: none; pointer-events: none; transition: filter .18s; }
 @media (hover: hover) { .tg-card:hover img { filter: brightness(.175); } }
@@ -93,7 +117,10 @@ html:not(.view-calendar) #tg { display: none; }
 #tg-world .tg-hdr:focus:not(:focus-visible) { outline: none; }
 
 /* the detail view of a save: it fills the box below the toolbar */
-#tg-world .tg-card.zoomed { z-index: 5; border-radius: 0; cursor: default; contain: layout paint; }
+#tg-world .tg-card.zoomed { z-index: 5; border-radius: calc(12px * var(--tg-inv, 1)); cursor: default; contain: layout paint; }
+#tg.full #tg-world .tg-card.zoomed { border-radius: 0; }
+/* full view: every bar hides; the picture has the window to itself */
+html.tg-full #tg-top, html.tg-full #tg-nav, html.view-calendar.tg-full .bottom-bar, html.tg-full #tg-sugg { opacity: 0; pointer-events: none; transition: opacity .2s; }
 @media (hover: hover) { #tg-world .tg-card.zoomed:hover img, #tg-world .tg-card.zoomed:hover .card-glyph-tile { filter: none; } }
 .tg-op.filled .card-url-pill { right: 16px; bottom: 16px; }
 .tg-tb { display: none; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; place-items: center; cursor: pointer; }
@@ -128,10 +155,9 @@ html.view-calendar.tg-fc .bottom-bar .bar-folders { display: none; }
 #tg-sugg { position: fixed; z-index: 95; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; opacity: 0; transform: translateY(6px); pointer-events: none; transition: opacity .16s, transform .16s; }
 html:not(.view-calendar) #tg-sugg { display: none; }
 #tg-sugg.open { opacity: 1; transform: none; pointer-events: auto; }
-#tg-sugg .sg { flex: none; display: flex; gap: 4px; align-items: center; padding: 3px 3px 3px 12px; border-radius: 19px; border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-secondary) 72%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3); }
-#tg-sugg .sg:has(> button:first-child) { padding-left: 3px; }
+#tg-sugg .sg { flex: none; display: flex; gap: 4px; align-items: center; }
 #tg-sugg .gt { font-size: 11px; color: var(--text-secondary); margin-right: 4px; }
-#tg-sugg button { flex: none; height: 30px; padding: 0 12px; border-radius: 15px; border: 0; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); font: inherit; font-size: 13px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
+#tg-sugg button { flex: none; height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-secondary) 72%, transparent); -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3); color: var(--text); font: inherit; font-size: 13px; display: flex; gap: 6px; align-items: center; cursor: pointer; }
 #tg-sugg button span { font-size: 11px; color: var(--text-dim); }
 #tg-sugg button:hover { background: color-mix(in srgb, var(--accent) 30%, transparent); }
 #tg-sugg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); }

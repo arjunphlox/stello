@@ -44,6 +44,7 @@
 
   // --- State ---
   let allItems = [];
+  let libraryLoading = false;   // the first page is in, older ones still streaming
   let itemsBySlug = {};      // slug -> item lookup
   let loadedFromDevice = 0;  // savedAt (ms) when the grid opened from the offline copy
   let libraryComplete = false; // every page arrived from the server this session
@@ -323,6 +324,7 @@
     const userId = Stello.getUserId();
     const Offline = window.StelloOffline || null;
     let firstPage = Stello.isSessionFromCache && Stello.isSessionFromCache() ? null : await fetchItemsPage(0, FIRST_PAGE);
+    libraryLoading = !!(firstPage && firstPage.length === FIRST_PAGE);
     if (firstPage === null && Offline) {
       const saved = await Offline.loadLibrary(userId);
       if (saved) {
@@ -374,6 +376,7 @@
     // The canvas view (canvas.js) reads the library through this small hook.
     window.StelloApp = {
       items: () => allItems.filter(inFolders),
+      loading: () => libraryLoading,   // older pages still streaming in
       filtered: () => filteredCache,
       colorHex: (name) => COLOR_MAP[name] || COLOR_MAP[String(name).replace(/[-_\s]/g, '_')] || '#888888',
       item: (slug) => itemsBySlug[slug] || null,
@@ -481,6 +484,8 @@
         setTimeout(() => backfillImageDimensions(), 500);
         // A page failed mid-way: keep the older device copy rather than save a partial one.
         if (complete) afterFullLoad();
+        libraryLoading = false;
+        document.dispatchEvent(new CustomEvent('stello:loaded'));
       })();
     } else if (firstPage) {
       afterFullLoad();
