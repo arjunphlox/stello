@@ -60,26 +60,4 @@ struct TimeGridLayoutTests {
         #expect(m.map(\.id) == [202610, 202500])
         #expect(m.first?.slug == "b" && m.first?.count == 2)
     }
-
-    @Test("Saved view: every year that holds its saves, one row each, newest on top, no Stello card")
-    func savedViewYears() {
-        let now = date(2026, 11, 29)
-        let entries = [
-            TimeGridLayout.Entry(index: 0, date: date(2026, 1, 14), height: 100),
-            TimeGridLayout.Entry(index: 1, date: date(2025, 6, 4), height: 100),
-            TimeGridLayout.Entry(index: 2, date: date(2024, 3, 6), height: 100),
-            TimeGridLayout.Entry(index: 3, date: date(2024, 9, 11), height: 100),
-        ]
-        let l = TimeGridLayout(entries: entries, year: 2026, now: now, frameSize: CGSize(width: 1000, height: 700), allYears: true)
-        #expect(!l.hasStello)
-        #expect(l.cards.count == 4)
-        #expect(l.yearRows.map(\.year) == [2026, 2025, 2024])
-        let y = { (i: Int) in l.cards.first { $0.index == i }!.rect.minY }
-        #expect(y(0) < y(1) && y(1) < y(2))
-        #expect(y(2) == y(3))
-        // left edges line up
-        let x = { (i: Int) in l.cards.first { $0.index == i }!.rect.minX }
-        #expect(x(0) == x(1) && x(1) == x(2))
-        #expect(l.year(atY: y(1)) == 2025)
-    }
 }

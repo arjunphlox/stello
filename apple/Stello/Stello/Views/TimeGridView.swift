@@ -1467,8 +1467,7 @@ struct TimeGridView: View {
         var kinds: [(entry: TimeGridLayout.Entry, kind: String)] = []
         for (i, item) in items.enumerated() {
             if let only = showSlugs, !only.contains(item.slug) { continue }
-            // a saved view shows every year that holds its saves (Arjun, Dec 2 2026)
-            let inYear = showSlugs != nil || TimeGridDates.isoWeek(item.addedAt).year == year
+            let inYear = TimeGridDates.isoWeek(item.addedAt).year == year
             guard inYear || kindArrange else { continue }
             let aspect = item.coverAspect
             let h = aspect > 0 ? (Self.col / CGFloat(aspect)).rounded() : 140   // a card with no cover aspect (the old grid's fallback)
@@ -1487,7 +1486,7 @@ struct TimeGridView: View {
             }
         }
         #endif
-        layout = TimeGridLayout(entries: entries, year: year, now: .now, frameSize: f.size, allYears: showSlugs != nil)
+        layout = TimeGridLayout(entries: entries, year: year, now: .now, frameSize: f.size)
         calLayout = layout
         colors = tints
         ids = items.map(\.id)
@@ -1596,8 +1595,6 @@ struct TimeGridView: View {
 
     private func setYear(_ y: Int) {
         guard y != year else { return }
-        // a saved view: every year is already on the stage, one row each
-        if layout.yearRows.contains(where: { $0.year == y }) { year = y; return }
         leaveFull()
         if y != homeYear { libraryWindow?.loadAll() }
         year = y
@@ -1691,9 +1688,6 @@ struct TimeGridView: View {
                 let c = currentCam(at: .now)
                 let mid = c.toWorld(CGRect(x: size.width * 0.2, y: size.height * 0.2, width: size.width * 0.6, height: size.height * 0.6))
                 sub = layout.band(at: mid.midX)?.name ?? layout.bands.first?.name ?? ""
-            } else if !layout.yearRows.isEmpty {
-                // a saved view: the year of the row in the middle of the screen
-                sub = String(layout.year(atY: currentCam(at: .now).centre(size).y))
             } else {
                 sub = String(year)
             }
