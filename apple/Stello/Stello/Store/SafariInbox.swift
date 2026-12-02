@@ -109,6 +109,17 @@ final class SafariInbox {
     }
 
     private static func save(_ entry: SafariSaveInbox.Entry, context: ModelContext) async -> Item? {
+        // From the Mac share menu: a note, or picture bytes waiting in the inbox.
+        if entry.kind == "text" {
+            guard let text = entry.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+            return try? CaptureService.captureText(text, context: context)
+        }
+        if entry.kind == "picture" {
+            guard let url = entry.file.flatMap(SafariSaveInbox.pictureURL) else { return nil }
+            defer { SafariSaveInbox.remove(url) }
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return try? CaptureService.captureImage(data, context: context)
+        }
         guard let url = URL(string: entry.url) else { return nil }
         do {
             if entry.kind == "image" { return try await saveImage(url, entry: entry, context: context) }

@@ -75,6 +75,7 @@
               ],
             },
             { "path": "DropImportService.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "MenuBarDropZone.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "Enricher.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "EnrichmentCoordinator.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "EnrichmentPrompts.swift", "target-membership": [ "Stello/compile-sources" ] },
@@ -311,16 +312,31 @@
       ],
     }, {
       "kind": "group",
+      "path": "StelloShareMac",
+      "children": [
+        { "path": "ShareViewController.swift", "target-membership": [ "StelloShareMac/compile-sources" ] },
+        { "path": "Info.plist" },
+        { "path": "StelloShareMac.entitlements" },
+      ],
+    }, {
+      "kind": "group",
       "path": "StelloSafari",
       "children": [
         { "path": "SafariWebExtensionHandler.swift", "target-membership": [ "StelloSafari/compile-sources" ] },
-        { "path": "SafariSaves.swift", "target-membership": [ "StelloSafari/compile-sources" ] },
+        {
+          "path": "SafariSaves.swift",
+          "target-membership": [
+            "StelloSafari/compile-sources",
+            "StelloShareMac/compile-sources",
+          ],
+        },
         {
           "path": "SafariSaveInbox.swift",
           "target-membership": [
             "Stello/compile-sources",
             "StelloSafari/compile-sources",
             "StelloShare/compile-sources",
+            "StelloShareMac/compile-sources",
           ],
         },
         {
@@ -415,6 +431,7 @@
       "children": [
         { "path": "<PRODUCTS>/Stello.app", "id": "6A03DCB58661EF2272162E31", "index": false },
         { "path": "<PRODUCTS>/StelloShare.appex", "id": "73F3E5B16B30645B3B36E3DE", "index": false, "target-membership": [ { "build-phase": "Stello/copy/Embed Foundation Extensions", "platforms": [ "ios" ], "header-preservation": "remove-on-copy" } ] },
+        { "path": "<PRODUCTS>/StelloShareMac.appex", "id": "C718BBF5716E41ADA9DDE4F3", "index": false, "target-membership": [ { "build-phase": "Stello/copy/Embed Foundation Extensions", "platforms": [ "macos" ], "header-preservation": "remove-on-copy" } ] },
         { "path": "<PRODUCTS>/StelloSafari.appex", "id": "5AF1A2B3C4D5E6F708192A3B", "index": false, "target-membership": [ { "build-phase": "Stello/copy/Embed Foundation Extensions", "platforms": [ "ios", "macos" ], "header-preservation": "remove-on-copy" } ] },
         { "path": "<PRODUCTS>/StelloWidgets.appex", "id": "5575B835C830B6DE6063CA56", "index": false, "target-membership": [ { "build-phase": "Stello/copy/Embed Foundation Extensions", "platforms": [ "ios", "macos" ], "header-preservation": "remove-on-copy" } ] },
         { "path": "<PRODUCTS>/StelloTests.xctest", "id": "29BD97A5FB5A9BFF62E2F76A", "index": false },
@@ -430,6 +447,7 @@
       "legacy-team-id": "69E4GPJ74B",
       "dependencies": [
         { "target": "StelloShare", "platforms": [ "ios" ] },
+        { "target": "StelloShareMac", "platforms": [ "macos" ] },
         { "target": "StelloSafari", "platforms": [ "ios", "macos" ] },
         { "target": "StelloWidgets", "platforms": [ "ios", "macos" ] },
       ],
@@ -520,6 +538,37 @@
         "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
         "TARGETED_DEVICE_FAMILY": "1,2",
         "VALIDATE_PRODUCT[config=Release]": "YES",
+      },
+    }, {
+      "name": "StelloShareMac",
+      "id": "A2F4A605C19E4C249FA2A0F1",
+      "product": "Products/StelloShareMac.appex",
+      "product-type": "app-extension",
+      "legacy-team-id": "69E4GPJ74B",
+      "build-phases": [
+        "compile-sources",
+      ],
+      "build-settings": {
+        "CODE_SIGN_ENTITLEMENTS": "StelloShareMac/StelloShareMac.entitlements",
+        "CURRENT_PROJECT_VERSION": "1",
+        "ENABLE_APP_SANDBOX": "YES",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "StelloShareMac/Info.plist",
+        "INFOPLIST_KEY_CFBundleDisplayName": "Stello",
+        "INFOPLIST_KEY_NSHumanReadableCopyright": "",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/../Frameworks",
+          "@executable_path/../../../../Frameworks",
+        ],
+        "MARKETING_VERSION": "1.0",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.arjunphlox.Stello.ShareMac",
+        "REGISTER_APP_GROUPS": "YES",
+        "SDKROOT": "macosx",
+        "SKIP_INSTALL": "YES",
+        "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
+        "SWIFT_EMIT_LOC_STRINGS": "YES",
+        "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
       },
     }, {
       "name": "StelloSafari",

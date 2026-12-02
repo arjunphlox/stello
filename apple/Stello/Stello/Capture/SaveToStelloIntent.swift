@@ -63,11 +63,8 @@ enum QuickSave {
     /// What's on the clipboard, as capture inputs: a picture, else links, else text.
     static func clipboard() -> [CaptureInput] {
         #if os(macOS)
-        let board = NSPasteboard.general
-        if let data = board.data(forType: .png) ?? board.data(forType: .tiff).flatMap(pngData) { return [.image(data)] }
-        if let url = board.string(forType: .URL).flatMap(URL.init(string:)) { return [.url(url)] }
-        if let s = board.string(forType: .string) { return CaptureService.classify(text: s) }
-        return []
+        // Same reading as a drop on the menu bar icon (copied Finder files included).
+        return MenuBarDrop.inputs(from: .general)
         #else
         let board = UIPasteboard.general
         if board.hasImages, let image = board.image, let data = image.jpegData(compressionQuality: 0.9) { return [.image(data)] }
@@ -76,12 +73,6 @@ enum QuickSave {
         return []
         #endif
     }
-
-    #if os(macOS)
-    private static func pngData(_ tiff: Data) -> Data? {
-        NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])
-    }
-    #endif
 
     /// Saves each input, writes its file, and returns the items (an already-saved link
     /// returns the item it already is).

@@ -20,11 +20,15 @@ nonisolated enum SafariSaveInbox {
     static let portName = groupID + ".safari-bridge"
 
     struct Entry: Codable, Equatable, Sendable {
-        /// "link" (a web address) or "image" (a picture's address, `page` is where it was).
+        /// "link" (a web address), "image" (a picture's address, `page` is where it was),
+        /// "text" (a note, in `text`) or "picture" (picture bytes in the inbox, named by `file`;
+        /// the Mac share menu).
         var kind: String
         var url: String
         var page: String?
         var title: String?
+        var text: String?
+        var file: String?
     }
 
     struct Request: Codable, Equatable, Sendable {
@@ -80,6 +84,28 @@ nonisolated enum SafariSaveInbox {
     }
 
     static func remove(_ url: URL) { try? FileManager.default.removeItem(at: url) }
+
+    // MARK: - Pictures (Mac share menu)
+
+    /// Where shared picture bytes wait, next to the requests that name them.
+    static var picturesFolder: URL? {
+        guard let dir = folder?.appending(path: "pictures", directoryHint: .isDirectory) else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    /// Keeps a shared picture for the app; returns the name an entry carries, or nil.
+    static func storePicture(_ data: Data, fileExtension: String) -> String? {
+        guard let dir = picturesFolder else { return nil }
+        let name = "\(UUID().uuidString.lowercased()).\(fileExtension.isEmpty ? "png" : fileExtension)"
+        return (try? data.write(to: dir.appending(path: name), options: .atomic)) != nil ? name : nil
+    }
+
+    static func pictureURL(_ name: String) -> URL? {
+        // Only a plain file name inside the pictures folder.
+        guard !name.contains("/"), !name.hasPrefix(".") else { return nil }
+        return picturesFolder?.appending(path: name)
+    }
 
     // MARK: - Canvases for Safari
 
