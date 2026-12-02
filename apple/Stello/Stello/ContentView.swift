@@ -162,14 +162,13 @@ struct ContentView: View {
 
         let sortedItems = screenshotItems
 
-        // Canvas screenshots: a throwaway local canvas with the first few items.
+        // Canvas screenshots: a throwaway local canvas with the first few items, shown in Free.
         if args.contains("-screenshotCanvas") {
             canvasStore.viewMode = .canvas
-            // -screenshotLayer1: a tight 4 × 3 block so families form, with the first
-            // card selected so its Layer 1 lines show (and -screenshotDetails opens ≡).
+            // -screenshotLayer1: a tight 4 × 3 block instead of one row of six.
             let layer1 = args.contains("-screenshotLayer1")
             let count = layer1 ? 12 : 6
-            // -screenshotCanvasEmpty: the empty canvas (Stello card and "Add this week's saves").
+            // -screenshotCanvasEmpty: leave the canvas empty.
             if canvasStore.doc.cards.isEmpty, sortedItems.count >= count, !args.contains("-screenshotCanvasEmpty") {
                 for (i, item) in sortedItems.prefix(count).enumerated() {
                     let img = item.coverImage
@@ -180,27 +179,6 @@ struct ContentView: View {
                     let y = CGFloat(row) * 420 + h / 2
                     canvasStore.add([item.slug], at: CGPoint(x: x, y: y), height: { _ in h })
                 }
-                let revisits = args.contains("-screenshotRevisits") && args.contains("-screenshotCleanStore")
-                // Revisit shots keep nothing selected, so no card is dimmed.
-                if layer1 && !revisits { canvasStore.selected = sortedItems.first?.slug }
-                // -screenshotRevisits: card 2 opened 3× this week (glow), card 4 last
-                // opened seven months ago (fade), and the first item off the canvas gets
-                // card 9's tags so a group shows a "+ Maybe" pill. Throwaway store only.
-                if revisits {
-                    let shown = Array(sortedItems.prefix(count))
-                    // Card 9 (row 3, first) starts the seed's Typography group.
-                    if layer1, sortedItems.count > count, shown.count > 8 {
-                        sortedItems[count].tagsJSON = shown[8].tagsJSON
-                    }
-                    if shown.count > 3 {
-                        shown[1].lastOpenedAt = .now.addingTimeInterval(-86_400)
-                        shown[1].openCount = 3
-                        shown[3].lastOpenedAt = .now.addingTimeInterval(-210 * 86_400)
-                        shown[3].openCount = 1
-                    }
-                    try? context.save()
-                }
-                canvasStore.cameraPlaced = false
             }
         }
 

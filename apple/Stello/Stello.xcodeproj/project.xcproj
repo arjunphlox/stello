@@ -24,15 +24,11 @@
           "path": "Canvas",
           "children": [
             { "path": "CanvasAPI.swift", "target-membership": [ "Stello/compile-sources" ] },
-            { "path": "CanvasCardView.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "CanvasDoc.swift", "target-membership": [ "Stello/compile-sources" ] },
-            { "path": "CanvasLayer2.swift", "target-membership": [ "Stello/compile-sources" ] },
-            { "path": "CanvasLayer2Views.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "FolderButton.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "CanvasPackageExporter.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "CanvasSimilarity.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "CanvasStore.swift", "target-membership": [ "Stello/compile-sources" ] },
-            { "path": "CanvasView.swift", "target-membership": [ "Stello/compile-sources" ] },
           ],
         }, {
           "kind": "group",

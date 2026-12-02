@@ -53,36 +53,8 @@ final class CanvasStore {
     var showName: String {
         show == Self.allID ? "All" : (doc.name.isEmpty ? (canvases.first { $0.id == show }?.name ?? "Untitled view") : doc.name)
     }
-    /// The canvas camera. Only the canvas and its zoom pill read it.
-    var camera = CanvasCamera()
-    /// The camera has been placed for the current canvas (fit once on first show).
-    var cameraPlaced = false
-    /// You panned or zoomed; until then a resize refits the canvas.
-    @ObservationIgnored var cameraMoved = false
-    /// Card to frame and select the next time the canvas shows ("Show on Canvas").
-    var focusSlug: String?
-    /// Selected card (or note id) on the canvas.
-    var selected: String?
-    /// Picking a link's second end or a region note's spot (Layer 2).
-    var pick: CanvasPick?
     /// Canvases for the doc menu: this account's, plus device-only ones.
     private(set) var canvases: [CanvasListEntry] = []
-    /// Bumped by the export button; the canvas view builds the Package and saves it.
-    var exportRequest = 0
-    /// Bumped by the zoom pill's Fit; the canvas view frames every card.
-    var fitRequest = 0
-    /// What the canvas draws: the Similarity and "Intent, time & gaps" menus (web
-    /// `layers`). Kept on this device, as the web keeps it in the browser.
-    var layers: CanvasLayers = .load() {
-        didSet {
-            guard !isShot, layers != oldValue else { return }
-            layers.save()
-        }
-    }
-    /// Visible canvas size, so menu actions can drop at the centre of the view.
-    @ObservationIgnored var viewportSize: CGSize = .zero
-
-    @ObservationIgnored private var undoStack: [CanvasDoc] = []
     @ObservationIgnored private var pushTask: Task<Void, Never>?
     @ObservationIgnored private var dirty = false
     @ObservationIgnored private var pushing = false
@@ -143,7 +115,6 @@ final class CanvasStore {
         await refreshList()
     }
 
-    var canUndo: Bool { !undoStack.isEmpty }
     var slugs: Set<String> { Set(doc.cards.map(\.slug)) }
 
     // MARK: - Local copy
@@ -253,20 +224,11 @@ final class CanvasStore {
 
     // MARK: - Edits
 
-    /// Every edit goes through here: one undo step, saved locally, pushed soon.
+    /// Every edit goes through here: saved locally, pushed soon.
     func change(_ edit: (inout CanvasDoc) -> Void) {
         let before = doc
         edit(&doc)
         guard doc != before else { return }
-        undoStack.append(before)
-        if undoStack.count > 50 { undoStack.removeFirst() }
-        saveLocal()
-        queuePush()
-    }
-
-    func undo() {
-        guard let prev = undoStack.popLast() else { return }
-        doc = prev
         saveLocal()
         queuePush()
     }
@@ -302,72 +264,15 @@ final class CanvasStore {
         return fresh
     }
 
-    func move(_ slug: String, to p: CGPoint) {
-        change { d in
-            guard let i = d.cards.firstIndex(where: { $0.slug == slug }) else { return }
-            d.cards[i].x = Double(p.x.rounded())
-            d.cards[i].y = Double(p.y.rounded())
-        }
-    }
-
-    /// Move a card and settle its group in the same undo step (web `acceptSuggest` /
-    /// `refamily`). With `join`, it joins that group or starts one with `join.members`;
-    /// with `leave`, it leaves the group it was in. Groups under two cards go away.
-    func move(_ slug: String, to p: CGPoint, join: CanvasGroupSuggestion?, leave: Bool) {
-        change { d in
-            guard let i = d.cards.firstIndex(where: { $0.slug == slug }) else { return }
-            d.cards[i].x = Double(p.x.rounded())
-            d.cards[i].y = Double(p.y.rounded())
-            if let join {
-                for g in d.groups.indices where d.groups[g].id != join.groupID {
-                    d.groups[g].slugs.removeAll { $0 == slug }
-                }
-                if let id = join.groupID, let g = d.groups.firstIndex(where: { $0.id == id }) {
-                    if !d.groups[g].slugs.contains(slug) { d.groups[g].slugs.append(slug) }
-                } else {
-                    // A new group takes its members out of any group they were in.
-                    let members = join.members.filter { $0 != slug } + [slug]
-                    for g in d.groups.indices { d.groups[g].slugs.removeAll { members.contains($0) } }
-                    d.groups.append(.init(id: CanvasDoc.newID(), name: join.name, slugs: members))
-                }
-            } else if leave {
-                for g in d.groups.indices { d.groups[g].slugs.removeAll { $0 == slug } }
-            }
-            d.groups.removeAll { $0.slugs.count < 2 }
-        }
-    }
-
-    /// Take a card out of your group, leaving it where it is.
-    func leaveGroup(_ slug: String) {
-        change { d in
-            for g in d.groups.indices { d.groups[g].slugs.removeAll { $0 == slug } }
-            d.groups.removeAll { $0.slugs.count < 2 }
-        }
-    }
-
-    func remove(_ slugs: Set<String>) {
-        change { d in
-            d.cards.removeAll { slugs.contains($0.slug) }
-            for i in d.groups.indices { d.groups[i].slugs.removeAll { slugs.contains($0) } }
-            d.groups.removeAll { $0.slugs.count < 2 }
-        }
-    }
-
-    /// World point at the centre of what the canvas shows now.
-    var viewCenter: CGPoint {
-        let size = viewportSize == .zero ? CGSize(width: 800, height: 600) : viewportSize
-        return camera.toWorld(CGPoint(x: size.width / 2, y: size.height / 2))
-    }
-
-    /// Card menu "Add to Canvas": drop at the centre of the view, then show it.
+    /// Card menu "Add to Canvas": place it beside what's there (as a grid selection
+    /// does), then show the canvas.
     func addFromMenu(_ slug: String, height: CGFloat) {
-        add([slug], at: viewCenter, height: { _ in height })
+        addMany([slug], height: { _ in height })
         showOnCanvas(slug)
     }
 
     /// Grid selection "Add to Canvas": a block of up to four columns right of what's
-    /// already there, in one undo step (web `addMany`). The grid stays; a visible
-    /// canvas (Split) frames the first one.
+    /// already there, in one step (web `addMany`). The grid stays.
     @discardableResult
     func addMany(_ slugs: [String], height: (String) -> CGFloat) -> [String] {
         let fresh = slugs.reduce(into: [String]()) { out, s in
@@ -391,14 +296,11 @@ final class CanvasStore {
                 tops[c] = spot.y + h + gap
             }
         }
-        focusSlug = fresh.first
         return fresh
     }
 
-    /// Card menu "Show on Canvas": switch to the canvas (Split keeps the grid)
-    /// and frame the card.
+    /// Card menu "Show on Canvas": switch to the canvas (Free).
     func showOnCanvas(_ slug: String) {
-        focusSlug = slug
         if viewMode == .grid { viewMode = .canvas }
     }
 
@@ -431,95 +333,6 @@ final class CanvasStore {
         }
         return CGRect(x: (box.midX - size.width / 2).rounded(), y: (box.minY - 120 - size.height - 40).rounded(),
                       width: size.width, height: size.height)
-    }
-
-    // MARK: - Layer 2: marks, links, notes
-
-    /// Use / Rejected; picking the same mark again clears it and its reason.
-    func setMark(_ slug: String, _ mark: CanvasMark) {
-        change { d in
-            guard let i = d.cards.firstIndex(where: { $0.slug == slug }) else { return }
-            if d.cards[i].state == mark.rawValue {
-                d.cards[i].state = nil
-                d.cards[i].note = nil
-            } else {
-                d.cards[i].state = mark.rawValue
-            }
-        }
-    }
-
-    func setReason(_ slug: String, _ reason: String) {
-        let r = String(reason.trimmingCharacters(in: .whitespacesAndNewlines).prefix(60))
-        change { d in
-            guard let i = d.cards.firstIndex(where: { $0.slug == slug }) else { return }
-            d.cards[i].note = r.isEmpty ? nil : r
-        }
-    }
-
-    /// A link between two cards or notes; an existing one of the same kind is reused.
-    @discardableResult
-    func addLink(_ a: String, _ b: String, kind: L2Kind, label: String? = nil, source: String = "mac") -> String? {
-        guard a != b else { return nil }
-        if let dup = doc.links.first(where: {
-            $0.kind == kind.rawValue && (($0.a == a && $0.b == b) || ($0.a == b && $0.b == a))
-        }) { return dup.id }
-        let id = CanvasDoc.newID()
-        change { $0.links.append(.init(id: id, a: a, b: b, kind: kind.rawValue, label: label, source: source)) }
-        return id
-    }
-
-    /// "Not related" on a group's "+ Maybe" pill: never offer that save again here.
-    func dismissMaybe(_ slug: String) {
-        guard !doc.dismissed.contains(slug) else { return }
-        change { $0.dismissed.append(slug) }
-    }
-
-    func setLinkLabel(_ id: String, _ label: String) {
-        let l = String(label.trimmingCharacters(in: .whitespacesAndNewlines).prefix(50))
-        change { d in
-            guard let i = d.links.firstIndex(where: { $0.id == id }) else { return }
-            d.links[i].label = l.isEmpty ? nil : l
-        }
-    }
-
-    func removeLink(_ id: String) {
-        change { $0.links.removeAll { $0.id == id } }
-    }
-
-    @discardableResult
-    func addNote(_ kind: CanvasNoteKind, at p: CGPoint, slug: String? = nil,
-                 rx: Double? = nil, ry: Double? = nil) -> String {
-        let id = CanvasDoc.newID()
-        change {
-            $0.notes.append(.init(id: id, kind: kind.rawValue, text: "", x: Double(p.x.rounded()),
-                                  y: Double(p.y.rounded()), near: nil, slug: slug, rx: rx, ry: ry, slugs: nil))
-        }
-        return id
-    }
-
-    /// Note text is committed when you finish typing, so one edit is one undo step.
-    func setNoteText(_ id: String, _ text: String) {
-        change { d in
-            guard let i = d.notes.firstIndex(where: { $0.id == id }) else { return }
-            d.notes[i].text = text
-        }
-    }
-
-    func moveNote(_ id: String, to p: CGPoint) {
-        change { d in
-            guard let i = d.notes.firstIndex(where: { $0.id == id }) else { return }
-            d.notes[i].x = Double(p.x.rounded())
-            d.notes[i].y = Double(p.y.rounded())
-        }
-    }
-
-    /// A note goes with every link that touches it (web).
-    func removeNote(_ id: String) {
-        change { d in
-            d.notes.removeAll { $0.id == id }
-            d.links.removeAll { $0.a == id || $0.b == id }
-        }
-        if selected == id { selected = nil }
     }
 
     // MARK: - Named canvases
@@ -660,18 +473,9 @@ final class CanvasStore {
         currentID = id
         if show != Self.allID || arrange == .free { show = id }
         if !isShot { UserDefaults.standard.set(id, forKey: Self.currentKey) }
-        undoStack = []
         dirty = false
-        selected = nil
-        pick = nil
-        focusSlug = nil
-        cameraMoved = false
         loadLocal()
-        cameraPlaced = false
-        let hadCards = !doc.cards.isEmpty
         await pull()
-        // The server copy brought the cards: frame them once.
-        if !hadCards && !doc.cards.isEmpty && !cameraMoved { cameraPlaced = false }
         if let i = canvases.firstIndex(where: { $0.id == id }) { canvases[i].name = doc.name }
         publishForSafari()
     }
@@ -785,49 +589,3 @@ nonisolated struct CanvasListEntry: Codable, Identifiable, Equatable, Sendable {
     var cards: Int? = nil
 }
 
-
-/// Canvas layer switches, the web's `layers` (canvas.js): Layer 1 similarity
-/// (on, always show lines, one switch per kind) and the insight parts the Apple
-/// canvas draws (marks, notes).
-nonisolated struct CanvasLayers: Codable, Equatable, Sendable {
-    var simOn = true
-    var alwaysLines = false
-    var kinds: Set<String> = Set(SimKind.allCases.map(\.rawValue))
-    var marks = true
-    var notes = true
-    /// "Gaps: maybe related, empty spots": the dashed "+ Maybe" pill on a group.
-    var gaps = true
-    /// "Revisits: glow and fade": cards opened in the last 14 days glow, cards not
-    /// opened for 120 days fade.
-    var glow = true
-
-    init() {}
-
-    /// Missing keys keep their defaults, so settings saved before a part existed load.
-    init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        let d = CanvasLayers()
-        simOn = try c.decodeIfPresent(Bool.self, forKey: .simOn) ?? d.simOn
-        alwaysLines = try c.decodeIfPresent(Bool.self, forKey: .alwaysLines) ?? d.alwaysLines
-        kinds = try c.decodeIfPresent(Set<String>.self, forKey: .kinds) ?? d.kinds
-        marks = try c.decodeIfPresent(Bool.self, forKey: .marks) ?? d.marks
-        notes = try c.decodeIfPresent(Bool.self, forKey: .notes) ?? d.notes
-        gaps = try c.decodeIfPresent(Bool.self, forKey: .gaps) ?? d.gaps
-        glow = try c.decodeIfPresent(Bool.self, forKey: .glow) ?? d.glow
-    }
-
-    func shows(_ kind: SimKind) -> Bool { simOn && kinds.contains(kind.rawValue) }
-
-    private static let key = "stello.canvas.layers"
-
-    static func load() -> CanvasLayers {
-        guard !ProcessInfo.processInfo.arguments.contains("-screenshotCleanStore"),
-              let data = UserDefaults.standard.data(forKey: key),
-              let layers = try? JSONDecoder().decode(CanvasLayers.self, from: data) else { return CanvasLayers() }
-        return layers
-    }
-
-    func save() {
-        if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: Self.key) }
-    }
-}
