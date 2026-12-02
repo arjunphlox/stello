@@ -44,3 +44,7 @@ Moved out of `CLAUDE.md` on 2026-12-02 so it loads only when needed. The one-par
 
 - `node scripts/export-folder.mjs --out <folder>` — read-only export of the library into the folder format v2 (pairs through /pair.html; a v1 folder must be converted first)
 - `node scripts/convert-folder-v2.mjs --dir <folder> [--apply]` — one-time v1 → v2 folder conversion (trial by default; `--apply` keeps v1 in `.stello-v1/`)
+
+## Ideas
+
+- `docs/ideas.html` — the one list of feature ideas (sharing and export, voice, sensors and camera, plus ideas Arjun parked for later). Open it in a browser. Add new ideas there; same page as the "Stello wild ideas" artifact.
