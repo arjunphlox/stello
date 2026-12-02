@@ -479,7 +479,8 @@ final class WebLibraryImporter {
         }
 
         var finished = 0
-        while !Task.isCancelled, let item = next() {
+        // iPhone: only while charging (BackgroundBudget); the rest waits for a later run.
+        while !Task.isCancelled, BackgroundBudget.allowsLongWork, let item = next() {
             await enrich(item)
             if Task.isCancelled { break }
             if item.enrichmentStatus == status { item.enrichmentStatus = awaitingOpenStatus }
