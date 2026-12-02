@@ -1173,6 +1173,7 @@
   // ---------- search: grouped tag pills above the bar ----------
   const CATS = [['subject', 'Subject'], ['style', 'Style'], ['format', 'Format'], ['domain', 'Field'], ['tool', 'Tool'], ['location', 'Place'], ['mood', 'Mood'], ['color', 'Colour']];
   let tagIndex = null, tagSig = '';
+  const flip = new Set(); let flipQ = '';   // groups opened or closed by hand
   function tagsIndex() {   // tag -> { cat, n }, rebuilt only when the library changes
     const all = App.items(), sig = all.length + ':' + (all[0] && all[0].slug);
     if (tagIndex && sig === tagSig) return tagIndex;
@@ -1187,20 +1188,25 @@
     const inp = document.getElementById('search-input');
     if (!sugg || !inp) return;
     const q = inp.value.trim().toLowerCase(), picked = new Set(App.activeTags ? App.activeTags() : []);
-    const by = new Map();
+    if (q !== flipQ) { flip.clear(); flipQ = q; }   // a new search resets hand-opened groups
+    const all = new Map(), hit = new Map();
     for (const [tag, e] of tagsIndex()) {
-      if (picked.has(tag) || (q && !tag.toLowerCase().includes(q))) continue;
-      let l = by.get(e.cat); if (!l) by.set(e.cat, l = []); l.push([tag, e.n]);
+      if (picked.has(tag)) continue;
+      let l = all.get(e.cat); if (!l) all.set(e.cat, l = []); l.push([tag, e.n]);
+      if (q && tag.toLowerCase().includes(q)) { let m = hit.get(e.cat); if (!m) hit.set(e.cat, m = []); m.push([tag, e.n]); }
     }
     let h = '';
     const fixed = [];
     if (App.needsReview) fixed.push(`<button type="button" data-fx="review" aria-pressed="${App.needsReview()}">Needs review</button>`);
     if (App.offlineOnly && window.StelloOffline) fixed.push(`<button type="button" data-fx="offline" aria-pressed="${App.offlineOnly()}">Available offline</button>`);
     if (fixed.length && !q) h += `<div class="sg">${fixed.join('')}</div>`;
+    // each group is a button; it opens its tags beside it. A search opens the groups it matches.
     for (const [cat, name] of CATS) {
-      const l = by.get(cat); if (!l || !l.length) continue;
+      const l = (hit.get(cat) || all.get(cat)); if (!l || !l.length) continue;
+      const open = !!hit.get(cat) !== flip.has(cat);
       l.sort((a, b) => b[1] - a[1]);
-      h += `<div class="sg"><span class="gt">${name}</span>` + l.slice(0, q ? 8 : 5).map(([t, n]) => `<button type="button" data-tag="${esc(t)}">${esc(t)}<span>${n}</span></button>`).join('') + '</div>';
+      h += `<div class="sg"><button type="button" class="gt" data-cat="${cat}" aria-expanded="${open}">${name}</button>` +
+        (open ? l.slice(0, q ? 8 : 5).map(([t, n]) => `<button type="button" data-tag="${esc(t)}">${esc(t)}<span>${n}</span></button>`).join('') : '') + '</div>';
     }
     if (!h) h = q ? '<div class="none">No tags match. Search still looks through titles, notes and links.</div>' : '';
     sugg.innerHTML = h;
@@ -1230,6 +1236,7 @@
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.fx === 'review') App.setNeedsReview(!App.needsReview());
       else if (b.dataset.fx === 'offline') App.setOfflineOnly(!App.offlineOnly());
+      else if (b.dataset.cat) { if (flip.has(b.dataset.cat)) flip.delete(b.dataset.cat); else flip.add(b.dataset.cat); }
       else if (b.dataset.tag) {
         App.toggleTag(b.dataset.tag);
         if (inp.value) { inp.value = ''; inp.dispatchEvent(new Event('input')); }

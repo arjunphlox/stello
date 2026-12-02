@@ -295,6 +295,8 @@ struct TimeGridTagPills: View {
     @State private var indexKey = ""
     /// Words from the on-device model that find something (see `SearchSuggestions`).
     @State private var tryWords: [Tag] = []
+    /// Groups opened or closed by hand, against their default (open when the search matches them).
+    @State private var flipped: Set<String> = []
 
     private struct Group: Identifiable { let id: String; let name: String }
     private struct Tag: Identifiable { let id: String; let count: Int }
@@ -311,7 +313,7 @@ struct TimeGridTagPills: View {
                 if q.isEmpty {
                     group(nil) { pill("Needs review", on: needsReviewOnly) { needsReviewOnly.toggle() } }
                 } else if !tryWords.isEmpty {
-                    group("Try") {
+                    group("Try", id: "try", open: !flipped.contains("try")) {
                         ForEach(tryWords) { t in
                             pill(t.id, count: t.count, on: false) {
                                 searchText = SearchQuery.parse(searchText).replacingWords(with: t.id)
@@ -319,10 +321,11 @@ struct TimeGridTagPills: View {
                         }
                     }
                 }
+                // Each group is a button that opens its tags beside it; a search opens the groups it matches.
                 ForEach(Self.groups) { g in
-                    let tags = top(g.id, q)
+                    let (tags, matched) = top(g.id, q)
                     if !tags.isEmpty {
-                        group(g.name) {
+                        group(g.name, id: g.id, open: matched != flipped.contains(g.id)) {
                             ForEach(tags) { t in
                                 pill(t.id, count: t.count, on: false) {
                                     selectedTagNames.insert(t.id)
@@ -337,6 +340,8 @@ struct TimeGridTagPills: View {
         }
         .onAppear(perform: rebuild)
         .onChange(of: allItems.count) { _, _ in rebuild() }
+        // A new search resets the groups opened or closed by hand.
+        .onChange(of: q) { _, _ in flipped = [] }
         // Ask the on-device model once typing pauses; a new keystroke cancels the ask.
         .task(id: q) {
             tryWords = []
@@ -362,19 +367,42 @@ struct TimeGridTagPills: View {
         index = m
     }
 
-    private func top(_ cat: String, _ q: String) -> [Tag] {
-        let list = index.filter { $0.value.category == cat && !selectedTagNames.contains($0.key) && (q.isEmpty || $0.key.lowercased().contains(q)) }
+    /// A group's tags, and whether the search matched any. With no match it lists its top tags.
+    private func top(_ cat: String, _ q: String) -> ([Tag], Bool) {
+        let mine = index.filter { $0.value.category == cat && !selectedTagNames.contains($0.key) }
+        let hits = q.isEmpty ? [:] : mine.filter { $0.key.lowercased().contains(q) }
+        let list = (hits.isEmpty ? mine : hits)
             .map { Tag(id: $0.key, count: $0.value.count) }
             .sorted { $0.count != $1.count ? $0.count > $1.count : $0.id < $1.id }
-        return Array(list.prefix(q.isEmpty ? 5 : 8))
+        return (Array(list.prefix(q.isEmpty ? 5 : 8)), !hits.isEmpty)
     }
 
-    private func group<C: View>(_ title: String?, @ViewBuilder _ content: () -> C) -> some View {
+    private func group<C: View>(_ title: String?, id: String = "", open: Bool = true, @ViewBuilder _ content: () -> C) -> some View {
         HStack(spacing: 4) {
             if let title {
-                Text(title).font(.karst(size: 11)).foregroundStyle(theme.textSecondary).padding(.leading, 9).padding(.trailing, 4)
+                // Group button: the same glass as the tags, quieter text and a chevron that turns when open.
+                Button {
+                    withAnimation(.smooth(duration: 0.16)) {
+                        if flipped.contains(id) { flipped.remove(id) } else { flipped.insert(id) }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(title).font(.karst(size: 13)).lineLimit(1)
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                            .rotationEffect(.degrees(open ? 180 : 0))
+                    }
+                    .foregroundStyle(open ? theme.textPrimary : theme.textSecondary)
+                    .padding(.leading, 12).padding(.trailing, 10)
+                    .frame(height: 30)
+                    .background(Capsule().fill(theme.surfaceRaised.opacity(0.72)))
+                    .overlay(Capsule().stroke(theme.border, lineWidth: 1))
+                    .glassEffect(.regular, in: .capsule)
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(open ? "Open" : "Closed")
             }
-            content()
+            if title == nil || open { content() }
         }
         .padding(.vertical, 3)
     }
