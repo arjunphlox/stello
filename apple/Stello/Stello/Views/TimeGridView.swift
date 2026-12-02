@@ -136,13 +136,12 @@ struct TimeGridView: View {
     /// The canvas sprang back from an edge: the trackpad's coasting is ignored until the next scroll.
     @State private var coastBlocked = false
     #endif
-    @State private var live = false
-    @State private var liveToken = 0
     @State private var settleToken = 0
     @State private var labelMain = ""
     @State private var labelWeek = ""
+    @State private var labelSub = ""
     @State private var lastLabelAt = Date.distantPast
-    @State private var pillWidth: CGFloat = 120
+    @State private var coverNext = false
     @State private var months: [TimeGridMonth] = []
     @State private var tagIndex = 0
     @State private var thumbs = TimeGridThumbs()
@@ -482,6 +481,22 @@ struct TimeGridView: View {
         return "\(cal.component(.day, from: d)) \(m)" + (y != cal.component(.year, from: .now) ? " \(y)" : "")
     }
 
+    /// The detail view pill (Arjun, Dec 2 2026): a shorter title, about 24 letters (web `pillTitle`).
+    private static func pillTitle(_ t: String) -> String {
+        let t = shortTitle(t)
+        guard t.count > 24 else { return t }
+        return String(t.prefix(23)).replacingOccurrences(of: "\\s+\\S*$", with: "", options: .regularExpression)
+            .replacingOccurrences(of: "[\\s,.;:–—-]+$", with: "", options: .regularExpression) + "…"
+    }
+
+    /// …and a shorter date: "2 Dec", or "2 Dec ’24" for another year (web `pillDate`).
+    private static func pillDate(_ d: Date) -> String {
+        let cal = Calendar.current
+        let m = TimeGridDates.months3[cal.component(.month, from: d) - 1]
+        let y = cal.component(.year, from: d)
+        return "\(cal.component(.day, from: d)) \(m)" + (y != cal.component(.year, from: .now) ? " ’\(String(y).suffix(2))" : "")
+    }
+
     private static func clock(_ d: Date) -> String {
         let c = Calendar.current.dateComponents([.hour, .minute], from: d)
         return String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0)
@@ -524,8 +539,8 @@ struct TimeGridView: View {
     /// The detail view's toolbar: back and the pill at the left, older / newer at the top right.
     private func fullPill(_ f: CGRect) -> some View {
         let item = fullItem
-        let title = Self.shortTitle(item.map { $0.title.isEmpty ? $0.displayLink : $0.title } ?? "")
-        let date = full.flatMap { $0 < layout.cards.count ? Self.fullDate(layout.cards[$0].date) : nil } ?? ""
+        let title = Self.pillTitle(item.map { $0.title.isEmpty ? $0.displayLink : $0.title } ?? "")
+        let date = full.flatMap { $0 < layout.cards.count ? Self.pillDate(layout.cards[$0].date) : nil } ?? ""
         let nav: CGFloat = 2 * barHeight + 8
         return ZStack(alignment: .topLeading) {
             HStack(spacing: 8) {
@@ -685,7 +700,8 @@ struct TimeGridView: View {
             if layout.isConstellation && full == nil { conGroupPills(c, f) }
             if full != nil { fullLayer(c) }
 
-            if !filled && full == nil { topPill(f); exportButton }
+            if full == nil && (!filled || cover) { topBar(f) }
+            if !filled && full == nil { exportButton }
         }
         .frame(width: s.width, height: s.height, alignment: .topLeading)
         .clipped()
@@ -981,13 +997,31 @@ struct TimeGridView: View {
         }
     }
 
-    // MARK: - Top pill + jump menu
+    // MARK: - Top bar: Folders, the view pill, then the pill the view needs
 
-    private func topPill(_ f: CGRect) -> some View {
+    /// Cover (Arjun, Dec 2 2026): the home screen, the Stello card filling the window over
+    /// All by time. Only Folders and the view pill, reading "Cover", show there.
+    private var cover: Bool { filled && !constellation && !kindArrange && showSlugs == nil }
+
+    /// Folders leads (Arjun, Dec 2 2026), then the view pill, then the year in Time or the
+    /// kind in view in Kind. Export alone sits at the top right. Web twin: `#tg-top`.
+    private func topBar(_ f: CGRect) -> some View {
+        let phone = barHeight > 40
+        return HStack(spacing: 8) {
+            FolderButton(compactPhone: phone, collapsed: size.width < 500)
+            viewPill
+            if !cover && !layout.isConstellation && !labelSub.isEmpty { subPill }
+        }
+        .fixedSize()
+        .offset(x: pillX, y: toolbarTop)
+    }
+
+    /// The view pill: Cover, then Show (All or a saved view), then Arrange (Time, Kind, Free).
+    private var viewPill: some View {
         Menu {
-            // One canvas (Dec 1 2026): what it shows, how it's arranged, then where to go.
+            menuCheck("Cover", on: cover) { goCover() }
             Section("Show") {
-                menuCheck("All", on: store.show == CanvasStore.allID) { Task { await store.setShow(CanvasStore.allID) } }
+                menuCheck("All", on: !cover && store.show == CanvasStore.allID) { Task { await store.setShow(CanvasStore.allID) } }
                 ForEach(store.canvases) { c in
                     menuCheck(c.name, on: store.show == c.id) { Task { await store.setShow(c.id) } }
                 }
@@ -995,7 +1029,7 @@ struct TimeGridView: View {
             }
             Section("Arrange") {
                 ForEach(CanvasArrange.allCases) { a in
-                    menuCheck(a == .free && store.show == CanvasStore.allID ? "Free · pick a view" : a.label, on: store.arrange == a) {
+                    menuCheck(a == .free && store.show == CanvasStore.allID ? "Free · pick a view" : a.label, on: !cover && store.arrange == a) {
                         if store.arrange != a { Feel.tap(.tick) }
                         withAnimation(.smooth(duration: 0.25)) { store.arrange = a }
                     }
@@ -1003,43 +1037,62 @@ struct TimeGridView: View {
                 }
             }
             if layout.isConstellation { conMenu() }
-            else if layout.isKind {
-                Section("Jump to") {
-                    ForEach(Array(layout.bands.enumerated()), id: \.offset) { _, b in
-                        Button("\(b.name) · \(b.count)") { jumpBand(b) }
-                    }
-                }
-            } else {
-            // One line per item, its count beside the label; each year is a sub-menu of
-            // its months (Arjun, Nov 30 2026), so the menu stays short.
-            Section("Jump to") {
-            if showSlugs == nil, let r = TimeGridResume.load() {
-                Button("Resume · \(r.title)") { goResume(r) }
-            }
-            Button("Recent · \(showSlugs?.count ?? libraryCount) saves") { goRecent(fill: false) }
-            ForEach(menuYears) { y in
-                Menu("\(y.year == TimeGridDates.year(.now) ? "This year" : String(y.year)) · \(y.months.reduce(0) { $0 + $1.count })") {
-                    ForEach(y.months) { m in
-                        Button("\(TimeGridDates.months[m.month]) · \(m.count)") { jump(to: m) }
-                    }
-                }
-            }
-            }
-            }
         } label: {
             glassPill(HStack(spacing: 6) {
-                Text(labelMain.isEmpty ? "Stello" : labelMain)
-                if !labelWeek.isEmpty { Text("· \(labelWeek)").opacity(0.6) }
+                Text(cover ? "Cover" : labelMain.isEmpty ? "Stello" : labelMain)
+                if !cover && !labelWeek.isEmpty { Text("· \(labelWeek)").opacity(0.6) }
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(0.7)
-            }, accent: live)
+            })
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pillWidth = $0 }
-        .help("Show, arrange, go to")
-        .offset(x: pillX, y: toolbarTop)
+        .help("Change view")
+    }
+
+    /// Time: Resume, Recent and the years (each a sub-menu of its months, Arjun Nov 30
+    /// 2026). Kind: the kinds.
+    private var subPill: some View {
+        Menu {
+            if layout.isKind {
+                ForEach(Array(layout.bands.enumerated()), id: \.offset) { _, b in
+                    Button("\(b.name) · \(b.count)") { jumpBand(b) }
+                }
+            } else {
+                if showSlugs == nil, let r = TimeGridResume.load() {
+                    Button("Resume · \(r.title)") { goResume(r) }
+                }
+                Button("Recent · \(showSlugs?.count ?? libraryCount) saves") { goRecent(fill: false) }
+                ForEach(menuYears) { y in
+                    Menu("\(y.year == TimeGridDates.year(.now) ? "This year" : String(y.year)) · \(y.months.reduce(0) { $0 + $1.count })") {
+                        ForEach(y.months) { m in
+                            Button("\(TimeGridDates.months[m.month]) · \(m.count)") { jump(to: m) }
+                        }
+                    }
+                }
+            }
+        } label: {
+            glassPill(HStack(spacing: 6) {
+                Text(labelSub)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(0.7)
+            })
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(layout.isKind ? "Go to a kind" : "Go to a time")
+    }
+
+    /// Cover always goes home: All, by time, this year, the Stello card filling the window.
+    private func goCover() {
+        if !constellation && !kindArrange && showSlugs == nil { goRecent(fill: true); return }
+        coverNext = true
+        Task {
+            if store.show != CanvasStore.allID { await store.setShow(CanvasStore.allID) }
+            if store.arrange != .time { withAnimation(.smooth(duration: 0.25)) { store.arrange = .time } }
+        }
     }
 
     private func menuCheck(_ title: String, on: Bool, _ action: @escaping () -> Void) -> some View {
@@ -1124,14 +1177,9 @@ struct TimeGridView: View {
         start(TimeGridMotion(kind: .glide(from: cam, velocity: v), start: .now, duration: d))
     }
 
+    /// Panning re-reads the pills now and then (Dec 2 2026: no accent flash; the week
+    /// and month labels on the canvas say where you are).
     private func pulse() {
-        live = true
-        liveToken &+= 1
-        let token = liveToken
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2))
-            if liveToken == token { live = false }
-        }
         if Date.now.timeIntervalSince(lastLabelAt) > 0.25 { updateLabel() }
     }
 
@@ -1533,6 +1581,7 @@ struct TimeGridView: View {
         else { fly(to: .centred(on: CGPoint(x: layout.bounds.midX, y: layout.bounds.midY), k: minK(size), size: size), duration: 0.7) }
         labelMain = ""
         updateLabel(force: true)
+        if coverNext && !kindArrange && showSlugs == nil { coverNext = false; goRecent(fill: true) }
     }
 
     private func setYear(_ y: Int) {
@@ -1613,52 +1662,32 @@ struct TimeGridView: View {
 
     // MARK: - Label
 
+    /// The view pill names the view and how it's arranged ("All · Time", "Aampe · Free");
+    /// the pill after it is the year in Time and the kind in view in Kind (Arjun, Dec 2 2026).
     private func updateLabel(force: Bool = false) {
         guard !filled, full == nil, size.width > 0, !layout.cards.isEmpty || layout.hasStello else {
             if filled { lastLabelAt = .now }
             return
         }
         lastLabelAt = .now
-        if layout.isConstellation, let con = CanvasStore.shared.con {   // the pill names the canvas
-            let n = con.pos.count
-            let sub = n == 0 ? "Nothing saved here" : "\(n) save\(n == 1 ? "" : "s")"
-            if con.name != labelMain || sub != labelWeek {
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { labelMain = con.name; labelWeek = sub }
-            }
-            return
-        }
-        let c = currentCam(at: .now)
-        let view = c.toWorld(CGRect(origin: .zero, size: size))
-        var n = 0
-        for i in layout.cards(in: view) {
-            let idx = layout.cards[i].index
-            if let m = matches, idx < items.count, !m.contains(items[idx].slug) { continue }
-            n += 1
-        }
-        let mid = c.toWorld(CGRect(x: size.width * 0.2, y: size.height * 0.2, width: size.width * 0.6, height: size.height * 0.6))
-        var fast = false
-        if let m = motion, case let .glide(_, v) = m.kind {
-            let t = Date.now.timeIntervalSince(m.start)
-            fast = hypot(v.dx, v.dy) * exp(-TimeGridMotion.friction * t) > 1400
-        }
-        let words: (main: String, week: String)? = layout.isKind
-            ? layout.band(at: mid.midX).map { ($0.name, "") }
-            : layout.phrase(screen: size, world: mid, toScreen: { c.toScreen($0) }, coarse: fast, now: .now)
-        let narrowed = matches != nil
-        var main: String, week: String
-        if n > 0 {
-            main = narrowed ? "\(n) match\(n == 1 ? "" : "es")" : "\(n) save\(n == 1 ? "" : "s")"
-            week = words?.main ?? ""
+        var main: String, week: String, sub = ""
+        if layout.isConstellation, let con = CanvasStore.shared.con {
+            main = con.name; week = CanvasArrange.free.label
         } else {
-            main = narrowed ? "No matches here" : "Nothing saved here"
-            week = ""
+            main = CanvasStore.shared.showName; week = (layout.isKind ? CanvasArrange.kind : .time).label
+            if layout.isKind {
+                let c = currentCam(at: .now)
+                let mid = c.toWorld(CGRect(x: size.width * 0.2, y: size.height * 0.2, width: size.width * 0.6, height: size.height * 0.6))
+                sub = layout.band(at: mid.midX)?.name ?? layout.bands.first?.name ?? ""
+            } else {
+                sub = String(year)
+            }
         }
-        if !layout.isKind, year != homeYear, !week.isEmpty, week.range(of: #"\d{4}"#, options: .regularExpression) == nil { week += " \(year)" }
-        if showSlugs != nil { main = "\(CanvasStore.shared.showName) · \(main)" }
-        if main != labelMain || week != labelWeek {
+        if main != labelMain || week != labelWeek || sub != labelSub {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
                 labelMain = main
                 labelWeek = week
+                labelSub = sub
             }
         }
     }

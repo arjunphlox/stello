@@ -92,16 +92,22 @@ html:not(.view-calendar) #tg { display: none; }
 #tg-exp { display: grid; flex: none; width: 44px; height: 44px; padding: 0; border-radius: 50%; place-items: center; cursor: pointer; }
 #tg-exp svg { width: 18px; height: 18px; }
 #tg-exp:hover, #tg-exp[aria-expanded="true"] { background: color-mix(in srgb, var(--card-hover) 85%, transparent); }
-#tg-label, .tg-tb, #tg-exp { border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--text); }
-#tg-label { flex: none; height: 44px; padding: 0 16px; border-radius: 22px; font: inherit; font-size: 14px; line-height: 42px; max-width: min(52vw, 420px); overflow: hidden; white-space: nowrap; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background .6s, color .6s, border-color .6s, opacity .25s; }
-#tg-label:hover { background: color-mix(in srgb, var(--card-hover) 85%, transparent); }
-#tg.live #tg-label { background: var(--accent); color: var(--accent-contrast); border-color: transparent; transition: background .15s, color .15s, border-color .15s; }
+#tg-label, #tg-yr, .tg-tb, #tg-exp { border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--text); }
+#tg-label, #tg-yr { flex: none; height: 44px; padding: 0 16px; border-radius: 22px; font: inherit; font-size: 14px; line-height: 42px; max-width: min(52vw, 420px); overflow: hidden; white-space: nowrap; cursor: pointer; display: flex; align-items: center; gap: 6px; transition: background .6s, color .6s, border-color .6s, opacity .25s; }
+#tg-label:hover, #tg-yr:hover, #tg-label[aria-expanded="true"], #tg-yr[aria-expanded="true"] { background: color-mix(in srgb, var(--card-hover) 85%, transparent); }
+#tg-yr[hidden] { display: none; }
+#tg-yr .ph { white-space: nowrap; }
+#tg-yr svg { width: 10px; height: 10px; opacity: .7; flex: none; }
+/* Folders leads the top bar (style.css .bar-folders keeps its look) */
+#tg-top #folders-btn { flex: none; }
+/* Cover (the Stello card home): only Folders and the view pill; a save open: only its pill */
+#tg.cover #tg-yr, #tg.cover #tg-tr, #tg.filled #tg-yr, #tg.fc #folders-btn { display: none; }
 #tg-label .w { opacity: .6; }
 #tg-label .ph { display: inline-block; overflow: hidden; text-overflow: ellipsis; transition: opacity .16s, transform .16s; }
 #tg-label .ph.out { opacity: 0; transform: translateY(-5px); }
 #tg-label .ph.in { opacity: 0; transform: translateY(5px); transition: none; }
 #tg-label svg { width: 10px; height: 10px; opacity: .7; flex: none; }
-#tg.filled:not(.fc) #tg-label { opacity: 0; pointer-events: none; }
+#tg.filled:not(.fc):not(.cover) #tg-label, #tg.filled:not(.fc):not(.cover) #folders-btn { opacity: 0; pointer-events: none; }
 
 /* jump menu */
 #tg-menu, #tg-sub, #tg-xmenu { position: absolute; z-index: 6; min-width: 220px; max-height: min(60vh, 440px); overflow: auto; padding: 6px; border-radius: 12px; background: var(--bg-secondary); border: 1px solid var(--tg-line); box-shadow: 0 12px 32px rgba(0,0,0,.35); opacity: 0; transform: translateY(-6px); pointer-events: none; transition: opacity .16s, transform .16s; }
@@ -142,8 +148,7 @@ html.tg-fc.tg-idle #tg-top, html.tg-fc.tg-idle #tg-nav, html.view-calendar.tg-fc
 #tg-acts { display: none; flex: 1 1 0; min-width: 0; align-items: center; justify-content: center; gap: 8px; }
 html.view-calendar.tg-fc #tg-acts { display: flex; }
 html.view-calendar.tg-fc .bottom-bar .bar-search,
-html.view-calendar.tg-fc .bottom-bar #filter-panel-btn,
-html.view-calendar.tg-fc .bottom-bar .bar-folders { display: none; }
+html.view-calendar.tg-fc .bottom-bar #filter-panel-btn { display: none; }
 #tg-acts a, #tg-acts button { flex: 0 1 auto; min-width: 0; height: 44px; padding: 0 16px; border: 1px solid var(--border); border-radius: 22px; background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0, 0, 0, .18); color: var(--text); font: inherit; font-size: 14px; display: flex; gap: 8px; align-items: center; cursor: pointer; text-decoration: none; white-space: nowrap; }
 #tg-acts svg { width: 17px; height: 17px; flex: none; }
 #tg-acts a:hover, #tg-acts button:hover { background: color-mix(in srgb, var(--bg-secondary) 85%, var(--text) 8%); }
@@ -177,6 +182,8 @@ html.view-calendar .bottom-bar #filter-panel-btn { display: none; }
 /* account and add open as popovers above their buttons (they were side panels) */
 html.view-calendar .panels-container:has(> .panel-tool) { position: fixed; z-index: 1000; padding: 0; height: auto; left: var(--gap-left); bottom: calc(var(--gap-bottom) + 56px); }
 html.view-calendar .panels-container:has(> .panel-tool[data-tool="import"]) { left: auto; right: var(--gap-right); }
+/* Folders opens under its button, top left of the toolbar (Dec 2 2026) */
+html.view-calendar .panels-container:has(> .panel-tool[data-tool="folders"]) { bottom: auto; top: calc(var(--gutter, 20px) + 52px); }
 html.view-calendar .panel.panel-tool { height: auto; max-height: calc(100dvh - var(--gap-bottom) - 56px - 64px); width: min(400px, calc(100vw - 2 * var(--gap-left))); min-width: 0; border-radius: 16px; box-shadow: 0 16px 40px rgba(0,0,0,.35); }
 html.view-calendar .panel.panel-tool .panel-body { overflow-y: auto; }
 /* the details panel lines up with the top toolbar */
