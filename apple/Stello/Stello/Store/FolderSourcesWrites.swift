@@ -82,6 +82,7 @@ extension FolderSources {
     }
 
     private func finishWrites(_ folderIDs: Set<UUID>) {
+        if batchedFinish != nil { batchedFinish?.formUnion(folderIDs); return }
         for id in folderIDs {
             guard let i = folders.firstIndex(where: { $0.id == id }), let files = indexes[id] else { continue }
             folders[i].count = Self.countItems(files, found[id])
@@ -89,6 +90,16 @@ extension FolderSources {
         }
         persist()
         rebuildLookup()
+    }
+
+    /// Many writes in a row (catch-up, a burst of edits): save the index and rebuild the
+    /// lookup once per batch, not once per file (per file it was O(n²) on 8k items).
+    func beginWriteBatch() { if batchedFinish == nil { batchedFinish = [] } }
+
+    func endWriteBatch() {
+        guard let ids = batchedFinish else { return }
+        batchedFinish = nil
+        if !ids.isEmpty { finishWrites(ids) }
     }
 
     /// Writes one item to its main copy, or to the new-saves folder when no folder holds it.
@@ -130,6 +141,8 @@ extension FolderSources {
         var done = 0
         var tried = 0
         var failedInARow = 0
+        beginWriteBatch()
+        defer { endWriteBatch() }
         for raw in owed.sorted() {
             // The folder is refusing everything right now: stop and try again next round.
             guard canWrite, failedInARow < 10 else { break }
@@ -140,6 +153,8 @@ extension FolderSources {
             if write(item) != nil { left.remove(raw); done += 1; failedInARow = 0 } else { failedInARow += 1 }
             tried += 1
             if tried % 25 == 0 {
+                endWriteBatch()
+                beginWriteBatch()
                 pendingWrites = left
                 await Task.yield()
                 try? await Task.sleep(for: .milliseconds(50))

@@ -97,6 +97,8 @@ final class FolderWriteObserver {
             }
             let sources = FolderSources.shared
             let context = container.mainContext
+            sources.beginWriteBatch()
+            defer { sources.endWriteBatch() }
             for (id, kind) in changes {
                 switch kind {
                 case .deleted:

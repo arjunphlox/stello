@@ -101,6 +101,9 @@ final class FolderSources {
     /// Item id (lowercased) → the folder whose spreadsheet or export it came from: its
     /// Markdown file is written there.
     var origin: [String: UUID] = [:]
+    /// While a batch of writes runs (`beginWriteBatch`), the folders it touched; their index
+    /// save and the lookup rebuild wait for `endWriteBatch` instead of running per file.
+    @ObservationIgnored var batchedFinish: Set<UUID>?
     /// Set at launch (FolderWriteObserver.start): where items made from files are saved.
     @ObservationIgnored var modelContainer: ModelContainer?
     private(set) var roots: [UUID: URL] = [:]
