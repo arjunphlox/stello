@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 import os
@@ -83,6 +84,9 @@ final class FolderSources {
     /// them and reads the folder again; until then they keep their last known entry.
     private(set) var downloading: [UUID: Int] = [:]
 
+    /// Per folder: Stello files that can't be read (relative path → why). They show as plain
+    /// cards (the one rule, `FolderShow`). Persisted beside the index.
+    private(set) var broken: [UUID: [String: FolderShow.BrokenFile]] = [:]
     /// Per folder: relative path → (id, modified, size). Persisted in Application Support.
     var indexes: [UUID: [String: FolderIndexEntry]] = [:]
     /// While a folder is being read: paths Stello wrote (entry) or moved away (nil) meanwhile.
@@ -115,6 +119,8 @@ final class FolderSources {
             indexes[folder.id] = Self.loadIndex(folder.id)
             if folder.ingest == true { found[folder.id] = Self.loadFound(folder.id) }
             unread[folder.id] = Self.loadUnread(folder.id)
+            let bad = Self.loadBroken(folder.id)
+            if !bad.isEmpty { broken[folder.id] = bad }
             if let url = resolve(folder) { roots[folder.id] = url; status[folder.id] = .ready }
             else { status[folder.id] = .unreachable("Not reachable. It may have moved: use Replace.") }
         }
@@ -215,6 +221,8 @@ final class FolderSources {
         try? FileManager.default.removeItem(at: Self.foundURL(id))
         unread[id] = nil
         try? FileManager.default.removeItem(at: Self.unreadURL(id))
+        broken[id] = nil
+        try? FileManager.default.removeItem(at: Self.brokenURL(id))
         persist()
         SafariBridge.publishBookmarks()  // the Safari extension reads the same folders
         rebuildLookup()
@@ -251,10 +259,10 @@ final class FolderSources {
         let ingest = folder.ingest == true
         let previousFound = found[id] ?? [:]
         Task.detached(priority: .utility) {
-            let (result, seen, waiting) = FolderScanner.scanCounting(root: root, previous: previous, previousFound: previousFound, ingest: ingest)
+            let (result, seen, waiting, bad) = FolderScanner.scanCounting(root: root, previous: previous, previousFound: previousFound, ingest: ingest)
             await MainActor.run {
                 self.downloading[id] = waiting > 0 ? waiting : nil
-                self.finishScan(id, result, found: seen)
+                self.finishScan(id, result, found: seen, broken: bad)
                 // Files iCloud is still downloading: read the folder again once some have arrived.
                 if waiting > 0 {
                     Task { @MainActor in
@@ -266,7 +274,8 @@ final class FolderSources {
         }
     }
 
-    private func finishScan(_ id: UUID, _ result: FolderScanner.Result, found seen: [String: FoundEntry] = [:]) {
+    private func finishScan(_ id: UUID, _ result: FolderScanner.Result, found seen: [String: FoundEntry] = [:],
+                            broken bad: [String: FolderShow.BrokenFile] = [:]) {
         guard let i = folders.firstIndex(where: { $0.id == id }) else { return }
         switch result {
         case .failure(let message):
@@ -283,7 +292,10 @@ final class FolderSources {
                 toRead[path] = (toRead[path] ?? false) || !previous.isEmpty
             }
             // Writes and .trash moves Stello made while the read ran win over what it saw.
-            for (path, entry) in changedDuringScan[id] ?? [:] { files[path] = entry }
+            var bad = bad
+            for (path, entry) in changedDuringScan[id] ?? [:] { files[path] = entry; bad[path] = nil }
+            broken[id] = bad.isEmpty ? nil : bad
+            Self.saveBroken(id, bad)
             for path in toRead.keys where files[path] == nil { toRead[path] = nil }
             unread[id] = toRead
             Self.saveUnread(id, toRead)
@@ -296,6 +308,7 @@ final class FolderSources {
             folderLog.notice("read \(self.folders[i].name, privacy: .public): \(files.count) files, \(toRead.count) to read, \(changed.count) moved or new")
             Self.saveIndex(id, files)
             persist()
+            haveStale = true
             rebuildLookup()
             if isWritable(id) {
                 if !changed.isEmpty { mergeCopies(changed, changedIn: id) }
@@ -341,7 +354,102 @@ final class FolderSources {
             }
         }
         lookup = out
-        held = Set(out.compactMap { id, locs in FolderWriter.isLibraryID(id) && locs.contains { !$0.found } ? id.lowercased() : nil })
+        held = Set(shownNow().items.map(\.id))
+        refreshPlain()
+    }
+
+    /// Plain cards as items the grid can lay out (kept, so a card keeps its identity), and
+    /// their files by item id. They're never saved: no context, no edits, no sync.
+    private(set) var plainItems: [Item] = []
+    @ObservationIgnored private var plainByID: [UUID: PlainFile] = [:]
+    @ObservationIgnored private var plainCache: [UUID: Item] = [:]
+    @ObservationIgnored private var haveCache: Set<String>?
+    @ObservationIgnored var haveStale = true
+
+    /// The plain card for an item id, when the item is one (ItemCardView, ContentView).
+    func plain(for itemID: UUID) -> PlainFile? { plainByID[itemID] }
+
+    /// Re-works the plain cards after a read (the one rule, `FolderShow`).
+    func refreshPlain() {
+        guard Self.showsOnlyFolders else { if !plainItems.isEmpty { plainItems = [] }; return }
+        // The library's ids are fetched again only after a folder read (not after each write:
+        // a new save is in the grid's own items, which ContentView checks).
+        if haveStale || haveCache == nil, modelContainer != nil { haveCache = haveIDs(); haveStale = false }
+        let have = haveCache
+        var byID: [UUID: PlainFile] = [:]
+        var items: [Item] = []
+        for p in plainFiles(have: have) {
+            let id = Self.plainID(p)
+            byID[id] = p
+            let item = plainCache[id] ?? Item(id: id, slug: "file-\(id.uuidString.prefix(8).lowercased())", title: p.title,
+                                              summary: p.note, needsReview: false, addedAt: p.modified,
+                                              enrichmentStatus: "done", kind: "link")
+            item.title = p.title; item.summary = p.note; item.addedAt = p.modified
+            items.append(item)
+        }
+        plainByID = byID
+        plainCache = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        if items.map(\.id) != plainItems.map(\.id) { plainItems = items }
+    }
+
+    /// The same id for the same file every time: from the folder and the path.
+    nonisolated static func plainID(_ p: PlainFile) -> UUID {
+        let d = Array(SHA256.hash(data: Data("\(p.folderID.uuidString)|\(p.path)".utf8)))
+        return UUID(uuid: (d[0], d[1], d[2], d[3], d[4], d[5], d[6], d[7], d[8], d[9], d[10], d[11], d[12], d[13], d[14], d[15]))
+    }
+
+    /// The header count: the cards shown (the one rule). Items with a file, read in or not,
+    /// plus files Stello can't read.
+    var shownCount: Int { held.count + broken.values.reduce(0) { $0 + $1.count } }
+
+    /// The one rule (`FolderShow`, twin of the web's folder-show.js) over every added folder's
+    /// last read, reachable right now or not (as the web does). `have`: item ids this device's
+    /// library holds, for telling which files it hasn't read in yet.
+    func shownNow(have: Set<String> = []) -> FolderShow.Shown {
+        let list = folders.map { FolderShow.Folder(id: $0.id.uuidString, addedAt: $0.addedAt.timeIntervalSince1970) }
+        var files: [String: [String: String]] = [:]
+        for (id, index) in indexes { files[id.uuidString] = index.mapValues(\.id) }
+        var bad: [String: [String: FolderShow.BrokenFile]] = [:]
+        for (id, b) in broken { bad[id.uuidString] = b }
+        return FolderShow.shown(list, files: files, broken: bad, have: have)
+    }
+
+    /// A plain card: a Stello file that can't be read, or whose item this device hasn't read in yet.
+    struct PlainFile: Identifiable, Equatable {
+        var id: String { "\(folderID.uuidString)|\(path)" }
+        let folderID: UUID
+        let path: String
+        let title: String
+        let note: String
+        let modified: Date
+        /// The item the file is for, when it is a readable file not read in yet.
+        var itemID: String? = nil
+    }
+
+    /// The plain cards, newest file first. `have`: ids of the items this device holds (nil: only
+    /// files that can't be read, while the library is still loading).
+    func plainFiles(have: Set<String>?) -> [PlainFile] {
+        let out = shownNow(have: have ?? [])
+        var list = out.broken.compactMap { b -> PlainFile? in
+            guard let fid = UUID(uuidString: b.folderID) else { return nil }
+            return PlainFile(folderID: fid, path: b.path, title: FolderShow.plainTitle(b.path), note: b.note,
+                             modified: Date(timeIntervalSince1970: b.modified))
+        }
+        if have != nil {
+            for it in out.items where !it.have {
+                guard let fid = UUID(uuidString: it.folderID) else { continue }
+                let modified = indexes[fid]?[it.path]?.modified ?? 0
+                list.append(PlainFile(folderID: fid, path: it.path, title: FolderShow.plainTitle(it.path), note: "Not read yet",
+                                      modified: Date(timeIntervalSince1970: modified), itemID: it.id))
+            }
+        }
+        return list.sorted { $0.modified > $1.modified }
+    }
+
+    /// Shows a plain card's file: Finder on the Mac, the Files app on iPad and iPhone.
+    func reveal(_ plain: PlainFile) {
+        guard let root = roots[plain.folderID] else { return }
+        reveal(Location(folderID: plain.folderID, name: "", fileURL: root.appendingPathComponent(plain.path)))
     }
 
     /// True when an added folder holds a Stello file for the item: only those show (grid part 1).
@@ -544,6 +652,21 @@ final class FolderSources {
         indexURL(id).deletingLastPathComponent().appendingPathComponent("\(id.uuidString).unread.json")
     }
 
+    static func brokenURL(_ id: UUID) -> URL {
+        indexURL(id).deletingLastPathComponent().appendingPathComponent("\(id.uuidString).broken.json")
+    }
+
+    static func loadBroken(_ id: UUID) -> [String: FolderShow.BrokenFile] {
+        guard let data = try? Data(contentsOf: brokenURL(id)),
+              let list = try? JSONDecoder().decode([String: FolderShow.BrokenFile].self, from: data) else { return [:] }
+        return list
+    }
+
+    static func saveBroken(_ id: UUID, _ list: [String: FolderShow.BrokenFile]) {
+        if list.isEmpty { try? FileManager.default.removeItem(at: brokenURL(id)); return }
+        if let data = try? JSONEncoder().encode(list) { try? data.write(to: brokenURL(id), options: .atomic) }
+    }
+
     static func loadUnread(_ id: UUID) -> [String: Bool] {
         guard let data = try? Data(contentsOf: unreadURL(id)),
               let list = try? JSONDecoder().decode([String: Bool].self, from: data) else { return [:] }
@@ -647,7 +770,7 @@ nonisolated enum FolderScanner {
     /// `FolderSources.ingest` to read in full.
     static func scan(root: URL, previous: [String: FolderIndexEntry], previousFound: [String: FoundEntry],
                      ingest: Bool) -> (Result, [String: FoundEntry]) {
-        let (result, found, _) = scanCounting(root: root, previous: previous, previousFound: previousFound, ingest: ingest)
+        let (result, found, _, _) = scanCounting(root: root, previous: previous, previousFound: previousFound, ingest: ingest)
         return (result, found)
     }
 
@@ -656,24 +779,29 @@ nonisolated enum FolderScanner {
     /// kept "Reading…" up for many minutes): Stello asks iCloud for them and keeps their last
     /// known entry meanwhile; a file it has never seen joins on a later read.
     static func scanCounting(root: URL, previous: [String: FolderIndexEntry], previousFound: [String: FoundEntry],
-                             ingest: Bool) -> (Result, [String: FoundEntry], Int) {
+                             ingest: Bool) -> (Result, [String: FoundEntry], Int, [String: FolderShow.BrokenFile]) {
         let scoped = root.startAccessingSecurityScopedResource()
         defer { if scoped { root.stopAccessingSecurityScopedResource() } }
         let fm = FileManager.default
         var isDir: ObjCBool = false
         guard fm.fileExists(atPath: root.path, isDirectory: &isDir), isDir.boolValue else {
-            return (.failure("Not reachable. It may have moved: use Replace."), [:], 0)
+            return (.failure("Not reachable. It may have moved: use Replace."), [:], 0, [:])
         }
         let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey, .fileSizeKey,
                                       .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
         var waiting = 0
         guard let walker = fm.enumerator(at: root, includingPropertiesForKeys: keys, options: [.skipsPackageDescendants]) else {
-            return (.failure("Not reachable right now."), [:], 0)
+            return (.failure("Not reachable right now."), [:], 0, [:])
         }
         let base = root.standardizedFileURL.path
         var out: [String: FolderIndexEntry] = [:]
         var found: [String: FoundEntry] = [:]
         var changed = Set<String>()
+        // Stello files that can't be read: plain cards (the one rule, FolderShow).
+        var broken: [String: FolderShow.BrokenFile] = [:]
+        func markBroken(_ path: String, _ kind: FolderShow.Kind?, _ modified: Double) {
+            if case .broken(let reason) = kind { broken[path] = .init(reason: reason, modified: modified) }
+        }
         func maybeFound(_ path: String, _ modified: Double, _ size: Int) {
             guard ingest, size <= FolderIngest.maxFileBytes else { return }
             if let old = previousFound[path], old.modified == modified, old.size == size, old.stale != true { found[path] = old; return }
@@ -694,12 +822,12 @@ nonisolated enum FolderScanner {
                 let full = real.standardizedFileURL.path
                 guard full.hasPrefix(base + "/") else { continue }
                 let path = String(full.dropFirst(base.count + 1))
-                if let old = previous[path] { out[path] = old }
+                if let old = previous[path] { out[path] = old } else { markBroken(path, FolderShow.fileKind(path, head: nil, notDownloaded: true), 0) }
                 try? fm.startDownloadingUbiquitousItem(at: real)
                 waiting += 1
                 continue
             }
-            let isMD = name.hasSuffix(".md") && !name.hasPrefix(".")
+            let isMD = name.lowercased().hasSuffix(".md") && !name.hasPrefix(".")
             guard isMD || (ingest && FolderIngest.ingestType(name) != nil) else { continue }
             let full = url.standardizedFileURL.path
             guard full.hasPrefix(base + "/") else { continue }
@@ -721,16 +849,22 @@ nonisolated enum FolderScanner {
             }
             // In iCloud but not downloaded: ask for it, keep the last known entry, read it next time.
             if values?.isUbiquitousItem == true, let state = values?.ubiquitousItemDownloadingStatus, state != .current {
-                if let old = previous[path] { out[path] = old }
+                if let old = previous[path] { out[path] = old } else { markBroken(path, FolderShow.fileKind(path, head: nil, notDownloaded: true), modified) }
                 try? fm.startDownloadingUbiquitousItem(at: url)
                 waiting += 1
                 continue
             }
-            guard let handle = try? FileHandle(forReadingFrom: url) else { continue }
+            guard let handle = try? FileHandle(forReadingFrom: url) else {
+                markBroken(path, FolderShow.fileKind(path, head: nil), modified)
+                continue
+            }
             let head = (try? handle.read(upToCount: 4096)) ?? Data()
             try? handle.close()
             let text = String(decoding: head, as: UTF8.self)
-            if let id = headerID(text) {
+            let kind = FolderShow.fileKind(path, head: text)
+            if case .broken = kind { markBroken(path, kind, modified); continue }
+            let id: String? = { switch kind { case .item(let i), .entity(let i): return i; default: return nil } }()
+            if let id {
                 var entry = FolderIndexEntry(id: id, modified: modified, size: size)
                 if isEntity { entry.ent = headerEntity(text) }
                 out[path] = entry
@@ -740,6 +874,6 @@ nonisolated enum FolderScanner {
                 maybeFound(path, modified, size)
             }
         }
-        return (.success(out, changed), found, waiting)
+        return (.success(out, changed), found, waiting, broken)
     }
 }

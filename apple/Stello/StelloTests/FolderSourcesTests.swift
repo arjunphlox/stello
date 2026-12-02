@@ -17,6 +17,20 @@ final class FolderSourcesTests: XCTestCase {
         for name in ["items", "people", "places", "2026"] { XCTAssertFalse(FolderScanner.skipsDirectory(name), name) }
     }
 
+    /// The one rule (FolderShow): a Stello file that can't be read is kept as a plain card,
+    /// a note of the person's own is not.
+    func testScanKeepsUnreadableStelloFilesAsPlainCards() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("items/2026/12"), withIntermediateDirectories: true)
+        try "---\ntitle: \"Pathport\"\n---\n".write(to: root.appendingPathComponent("items/2026/12/Pathport.md"), atomically: true, encoding: .utf8)
+        try "# Shopping".write(to: root.appendingPathComponent("Shopping.md"), atomically: true, encoding: .utf8)
+        let (result, _, _, broken) = FolderScanner.scanCounting(root: root, previous: [:], previousFound: [:], ingest: false)
+        guard case .success(let files, _) = result else { return XCTFail("scan failed") }
+        XCTAssertTrue(files.isEmpty)
+        XCTAssertEqual(broken.mapValues(\.reason), ["items/2026/12/Pathport.md": "no-id"])
+    }
+
     func testScanIndexesItemFilesAndReusesUnchangedOnes() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -24,13 +38,13 @@ final class FolderSourcesTests: XCTestCase {
         try fm.createDirectory(at: root.appendingPathComponent("items/2026/11"), withIntermediateDirectories: true)
         try fm.createDirectory(at: root.appendingPathComponent("media/x"), withIntermediateDirectories: true)
         try fm.createDirectory(at: root.appendingPathComponent(".stello-v1"), withIntermediateDirectories: true)
-        try "---\nid: \"a\"\n---\n".write(to: root.appendingPathComponent("items/2026/11/a.md"), atomically: true, encoding: .utf8)
+        try "---\nid: \"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\"\n---\n".write(to: root.appendingPathComponent("items/2026/11/a.md"), atomically: true, encoding: .utf8)
         try "---\nid: \"m\"\n---\n".write(to: root.appendingPathComponent("media/x/m.md"), atomically: true, encoding: .utf8)
         try "---\nid: \"old\"\n---\n".write(to: root.appendingPathComponent(".stello-v1/o.md"), atomically: true, encoding: .utf8)
         try "plain note".write(to: root.appendingPathComponent("notes.md"), atomically: true, encoding: .utf8)
 
         guard case .success(let first, _) = FolderScanner.scan(root: root, previous: [:]) else { return XCTFail("scan failed") }
-        XCTAssertEqual(first.mapValues(\.id), ["items/2026/11/a.md": "a"])
+        XCTAssertEqual(first.mapValues(\.id), ["items/2026/11/a.md": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"])
 
         // An unchanged file keeps its old entry (not re-read).
         var seeded = first

@@ -170,6 +170,40 @@ struct ItemCardView: View {
     }
 
     var body: some View {
+        // A plain card (the one rule, `FolderShow`): a folder file Stello can't read yet.
+        if let plain = FolderSources.shared.plain(for: item.id) {
+            plainCard(plain)
+        } else {
+            itemCard
+        }
+    }
+
+    /// The file icon, the file name and why it's plain. No menu, no drops: it isn't an item.
+    private func plainCard(_ plain: FolderSources.PlainFile) -> some View {
+        ZStack {
+            (theme.mode == .light ? theme.borderSubtle : theme.surfaceRaised)
+            VStack(spacing: 6) {
+                Image(systemName: "doc.text")
+                    .font(.system(size: 28, weight: .regular))
+                    .foregroundStyle(theme.textDim)
+                Text(plain.title)
+                    .font(.karst(.caption))
+                    .foregroundStyle(theme.textPrimary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                Text(plain.note)
+                    .font(.karst(.caption2))
+                    .foregroundStyle(theme.textDim)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(12)
+        }
+        .frame(maxWidth: .infinity, minHeight: 140)
+        .clipShape(RoundedRectangle(cornerRadius: Self.visualCornerRadius, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+
+    private var itemCard: some View {
         cardContent
             .onAppear {
                 WebLibraryImporter.prioritize(item)
