@@ -35,8 +35,25 @@ extension FolderSources {
         }
         set {
             Self.writtenCache = newValue
-            try? FileManager.default.createDirectory(at: Self.writtenURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if let data = try? JSONEncoder().encode(newValue) { try? data.write(to: Self.writtenURL, options: .atomic) }
+            Self.saveWrittenSoon()
+        }
+    }
+
+    /// The log is saved a moment after the last change, off the main thread. It used to be
+    /// encoded and written in full (~8,000 entries) after every single file write, so a run
+    /// of thousands of writes cost thousands of full saves on the main thread (Dec 2 2026:
+    /// the iPhone stalled while rewriting the files the Mac's image pass changed).
+    private static var writtenSave: Task<Void, Never>?
+    private static func saveWrittenSoon() {
+        writtenSave?.cancel()
+        writtenSave = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let snapshot = writtenCache else { return }
+            let url = writtenURL
+            await Task.detached(priority: .utility) {
+                try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                if let data = try? JSONEncoder().encode(snapshot) { try? data.write(to: url, options: .atomic) }
+            }.value
         }
     }
 
