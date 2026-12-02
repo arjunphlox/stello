@@ -737,6 +737,29 @@
     cam.s = ns; cam.x = wx - (sx - VW / 2) / ns; cam.y = wy - (sy - VH / 2) / ns; clampCam(); apply();
   }
   function clampCam() { if (zoomed && zoomed.i >= 0) { cam.x = zoomed.cx; cam.y = Math.max(zoomed.yTop, Math.min(zoomed.yMax, cam.y)); return; } const b = L.bounds; cam.x = Math.max(b.minX, Math.min(b.maxX, cam.x)); cam.y = Math.max(b.minY, Math.min(b.maxY, cam.y)); }
+  // Past an edge or a zoom limit, the canvas stretches (feel.js) while a finger still pulls,
+  // then springs back. Not in the detail view: that has its own rules.
+  const Feel = window.StelloFeel;
+  function stretchTo(x, y) {   // x, y: where the centre would be with no edges
+    const b = L.bounds;
+    cam.x = Feel.clamp(x, b.minX, b.maxX, VW / cam.s); cam.y = Feel.clamp(y, b.minY, b.maxY, VH / cam.s);
+  }
+  function zoomStretch(sx, sy, ns) {   // zoomAt, but past the limits it stretches
+    unfill();
+    ns = Feel.scale(ns, minS(), maxS());
+    const wx = cam.x + (sx - VW / 2) / cam.s, wy = cam.y + (sy - VH / 2) / cam.s;
+    cam.s = ns; stretchTo(wx - (sx - VW / 2) / ns, wy - (sy - VH / 2) / ns); apply();
+  }
+  function pastLimit() { const b = L.bounds; return cam.x < b.minX || cam.x > b.maxX || cam.y < b.minY || cam.y > b.maxY || cam.s < minS() - 1e-6 || cam.s > maxS() + 1e-6; }
+  function springBack(sx, sy) {   // true when it had to; sx, sy: the screen point zoom eases around
+    if (zoomed || !pastLimit()) return false;
+    if (sx == null) { sx = VW / 2; sy = VH / 2; }
+    const s = Math.max(minS(), Math.min(maxS(), cam.s));
+    const wx = cam.x + (sx - VW / 2) / cam.s, wy = cam.y + (sy - VH / 2) / cam.s, b = L.bounds;
+    const x = Math.max(b.minX, Math.min(b.maxX, wx - (sx - VW / 2) / s)), y = Math.max(b.minY, Math.min(b.maxY, wy - (sy - VH / 2) / s));
+    flyTo(x, y, s, Feel.springMs);
+    return true;
+  }
   let snapT;
   function snapFill(delay = 0) {   // the Stello card snaps to fill when it covers 85% of the width
     clearTimeout(snapT);
@@ -809,13 +832,16 @@
         const [p, q] = [...ptrs.values()]; if (!q) return;
         const mx = (p.x + q.x) / 2 - VX, my = (p.y + q.y) / 2 - VY;
         unfill(); cam.x -= (mx - drag.mx) / cam.s; cam.y -= (my - drag.my) / cam.s; drag.mx = mx; drag.my = my;
-        zoomAt(mx, my, drag.s * Math.hypot(p.x - q.x, p.y - q.y) / drag.pinch); live(); return;
+        const ns = drag.s * Math.hypot(p.x - q.x, p.y - q.y) / drag.pinch;
+        if (zoomed) zoomAt(mx, my, ns); else zoomStretch(mx, my, ns);
+        live(); return;
       }
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
       if (!drag.moved) { clearTimeout(pressT); if (!(zoomed && zoomed.i >= 0 && Math.abs(e.clientY - drag.sy) > Math.abs(e.clientX - drag.sx) && zoomed.yMax > zoomed.yTop)) unfill(); }
       drag.moved = true; stage.classList.add('dragging');
       if (drag.card) { cardDragMove(drag, e); return; }
-      cam.x -= (e.clientX - drag.lx) / cam.s; cam.y -= (e.clientY - drag.ly) / cam.s; clampCam();
+      if (zoomed) { cam.x -= (e.clientX - drag.lx) / cam.s; cam.y -= (e.clientY - drag.ly) / cam.s; clampCam(); }
+      else { if (!drag.raw) drag.raw = { x: cam.x, y: cam.y }; drag.raw.x -= (e.clientX - drag.lx) / cam.s; drag.raw.y -= (e.clientY - drag.ly) / cam.s; stretchTo(drag.raw.x, drag.raw.y); }
       drag.lx = e.clientX; drag.ly = e.clientY;
       samples.push({ x: e.clientX, y: e.clientY, t: performance.now() }); if (samples.length > 6) samples.shift();
       apply(); live();
@@ -825,11 +851,12 @@
       if (!ptrs.has(e.pointerId)) return;
       ptrs.delete(e.pointerId); stage.classList.remove('dragging');
       if (!drag) return;
-      if (drag.pinch) { drag = null; if (ptrs.size === 0) { settle(); snapFill(60); } return; }
+      if (drag.pinch) { const d = drag; drag = null; if (ptrs.size === 0) { const back = springBack(d.mx, d.my); settle(); snapFill(back ? Feel.springMs + 60 : 60); } return; }
       if (!drag.moved) { const t = drag.t; drag = null; tap(e, t); return; }
       if (drag.card) { const d = drag; drag = null; cardDrop(d); return; }
       const now = performance.now(), s = samples.filter(p => now - p.t < 90);
       drag = null;
+      if (springBack()) return;
       if (s.length > 1) {
         const a = s[0], b = s[s.length - 1], dt = Math.max(16, b.t - a.t);
         vel = { x: (b.x - a.x) / dt * 1000, y: (b.y - a.y) / dt * 1000 };
@@ -839,18 +866,37 @@
     };
     stage.addEventListener('pointerup', endPtr); stage.addEventListener('pointercancel', endPtr);
     let wheelT;
+    // A wheel burst's own camera, before the edges stretch it. Past an edge, the trackpad's
+    // coasting (deltas that keep shrinking) stops pushing and the canvas springs back at once.
+    let wheelRaw = null, coast = { last: 0, n: 0, blocked: false, t: 0 };
     stage.addEventListener('wheel', e => {
-      e.preventDefault(); e.stopPropagation(); stopGlide(); closeMenu();   // the old grid's pinch zoom on .main-content stays out of it
+      e.preventDefault(); e.stopPropagation(); closeMenu();   // the old grid's pinch zoom on .main-content stays out of it
       const [lx, ly] = local(e);
       if ((e.ctrlKey || e.metaKey) && gest) return;   // Safari sends the pinch as gesture events too
+      const now = performance.now(), mag = Math.hypot(e.deltaX, e.deltaY);
+      if (now - coast.t > 120 || mag > coast.last * 1.05) coast.blocked = false;
+      coast.t = now;
+      if (coast.blocked && !(e.ctrlKey || e.metaKey)) { coast.last = mag; return; }
+      stopGlide();
+      if (anim && !zoomed) { cancelAnimationFrame(anim); anim = null; }
       if (e.ctrlKey || e.metaKey) {
         // lines (Firefox) and pages as pixels; a mouse wheel notch zooms one even step
         const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? VH : 1);
-        zoomAt(lx, ly, cam.s * Math.exp(-Math.max(-50, Math.min(50, dy)) * .01));
+        const ns = (wheelRaw && wheelRaw.s || cam.s) * Math.exp(-Math.max(-50, Math.min(50, dy)) * .01);
+        if (zoomed) zoomAt(lx, ly, ns); else { wheelRaw = { s: ns, lx, ly }; zoomStretch(lx, ly, ns); }
       }
       else if (zoomed && zoomed.i >= 0 && Math.abs(e.deltaY) >= Math.abs(e.deltaX) && zoomed.yMax > zoomed.yTop) { cam.y += e.deltaY / cam.s; clampCam(); apply(); return; }
-      else { unfill(); let dx = e.deltaX, dy = e.deltaY; if (e.shiftKey && !dx) { dx = dy; dy = 0; } cam.x += dx / cam.s; cam.y += dy / cam.s; clampCam(); apply(); }
-      live(); clearTimeout(wheelT); wheelT = setTimeout(() => { settle(); snapFill(); }, 180);
+      else {
+        unfill(); let dx = e.deltaX, dy = e.deltaY; if (e.shiftKey && !dx) { dx = dy; dy = 0; }
+        if (!wheelRaw || wheelRaw.s) wheelRaw = { x: cam.x, y: cam.y };
+        wheelRaw.x += dx / cam.s; wheelRaw.y += dy / cam.s; stretchTo(wheelRaw.x, wheelRaw.y); apply();
+        // past an edge and the deltas keep shrinking: that's the coast, so spring back now
+        if (pastLimit()) { coast.n = mag < coast.last ? coast.n + 1 : 0; if (coast.n >= 2) { coast.blocked = true; coast.n = 0; wheelRaw = null; springBack(); } }
+        else coast.n = 0;
+      }
+      coast.last = mag;
+      live(); clearTimeout(wheelT);
+      wheelT = setTimeout(() => { const r = wheelRaw; wheelRaw = null; const back = !anim && springBack(r && r.lx, r && r.ly); settle(); snapFill(back ? Feel.springMs + 20 : 0); }, 180);
     }, { passive: false });
     // Safari: a trackpad pinch comes as gesture events, not ctrl-wheel, so zoom from their scale
     // (and keep the page itself from zooming). On iPad and iPhone the two pointers already pinch.
@@ -865,11 +911,13 @@
       e.preventDefault(); e.stopPropagation();
       if (!gest || ptrs.size >= 2 || !(e.scale > 0)) return;
       const [lx, ly] = e.clientX != null ? local(e) : [VW / 2, VH / 2];
-      zoomAt(lx, ly, gest.s * e.scale); live();
+      gest.lx = lx; gest.ly = ly;
+      if (zoomed) zoomAt(lx, ly, gest.s * e.scale); else zoomStretch(lx, ly, gest.s * e.scale);
+      live();
     }, { passive: false });
     stage.addEventListener('gestureend', e => {
       e.preventDefault(); e.stopPropagation();
-      if (!gest) return; gest = null; settle(); snapFill(60);
+      if (!gest) return; const g = gest; gest = null; const back = springBack(g.lx, g.ly); settle(); snapFill(back ? Feel.springMs + 60 : 60);
     }, { passive: false });
     // the old grid's touch pinch on .main-content stays out of the calendar
     ['touchstart', 'touchmove'].forEach(n => stage.addEventListener(n, e => e.stopPropagation(), { passive: true }));

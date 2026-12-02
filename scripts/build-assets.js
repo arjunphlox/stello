@@ -24,6 +24,7 @@ const FILES = [
   'save.html',
   'pair.html',
   'app.js',
+  'feel.js',
   'panel-layout.js',
   'folders.js',
   'auth-client.js',
