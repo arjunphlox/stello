@@ -24,6 +24,16 @@ struct CanvasDocTests {
         #expect(back == doc)
     }
 
+    @Test func groupSumUpRoundTripsAndOldGroupsDecode() throws {
+        var doc = CanvasDoc(name: "x")
+        doc.groups = [.init(id: "g1", name: "Labels", slugs: ["a", "b"], summary: "Old-pharmacy labels.")]
+        let back = try JSONDecoder().decode(CanvasDoc.self, from: JSONEncoder().encode(doc))
+        #expect(back.groups.first?.summary == "Old-pharmacy labels.")
+        let old = #"{"groups":[{"id":"g2","name":"Type","slugs":["a","b"]}]}"#
+        let decoded = try JSONDecoder().decode(CanvasDoc.self, from: Data(old.utf8))
+        #expect(decoded.groups.first?.summary == nil)
+    }
+
     @Test func cardHeightMatchesTheWebClamp() {
         #expect(CanvasMetrics.cardHeight(imageWidth: 1000, imageHeight: 500, hasImage: true) == 137)
         #expect(CanvasMetrics.cardHeight(imageWidth: 100, imageHeight: 1000, hasImage: true) == (274 * 1.3).rounded())

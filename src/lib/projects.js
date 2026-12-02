@@ -13,7 +13,7 @@
  *     links:     [{ id, a, b, kind, label?, source? }]  Layer 2 only; Layer 1 similarity is computed
  *                 kind:   'manual' | 'influence' | 'contrast' | 'part_of' | 'question' | 'maybe'
  *                 source: 'web' | 'mac' | 'figjam' | 'mcp'
- *     groups:    [{ id, name, slugs: [slug] }]
+ *     groups:    [{ id, name, slugs: [slug], summary? }]
  *     notes:     [{ id, kind, text, x?, y?, near?, slug?, rx?, ry?, slugs? }]
  *                 kind: 'note' | 'question' | 'region' | 'set'
  *                 region: { slug, rx, ry } = a point on that item's image, as 0–1 fractions
@@ -72,7 +72,11 @@ export function normalizeDoc(input) {
   for (const g of arr(d.groups, LIMITS.groups)) {
     if (!g) continue;
     const slugs = arr(g.slugs, LIMITS.cards).filter(slugOk);
-    groups.push({ id: idOk(g.id) ? g.id : newId(), name: str(g.name, LIMITS.name), slugs: [...new Set(slugs)] });
+    const group = { id: idOk(g.id) ? g.id : newId(), name: str(g.name, LIMITS.name), slugs: [...new Set(slugs)] };
+    // Apple apps: what ties the group together, written on request by the on-device model.
+    const summary = str(g.summary, 400);
+    if (summary) group.summary = summary;
+    groups.push(group);
   }
   const notes = [];
   for (const n of arr(d.notes, LIMITS.notes)) {
