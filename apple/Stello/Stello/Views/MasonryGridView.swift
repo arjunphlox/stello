@@ -237,6 +237,12 @@ struct MasonryGridView: View {
             .equatable()
         }
         .modifier(BulkActionPresenters(selection: selection, libraryWindow: libraryWindow, theme: theme))
+        // The Lock Screen widget on iPhone: open the add sheet.
+        .onChange(of: WidgetLinks.shared.openCapture, initial: true) { _, open in
+            guard open, onImport == nil else { return }
+            WidgetLinks.shared.openCapture = false
+            showCapture = true
+        }
         .sheet(isPresented: $showCapture) {
             CaptureSheet()
                 .environment(\.appTheme, theme)

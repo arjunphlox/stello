@@ -81,16 +81,12 @@ struct ContentView: View {
             theme.background.ignoresSafeArea()
         }
         .environment(\.font, .karst(.body))
-        // The Lock Screen widget: open the add screen (sheet on iPhone, side panel on iPad).
+        // The Lock Screen widget on iPad: open the add panel (iPhone: MasonryGridView's sheet).
         .onChange(of: WidgetLinks.shared.openCapture, initial: true) { _, open in
-            guard open else { return }
+            guard open, isRegular else { return }
             WidgetLinks.shared.openCapture = false
-            if isRegular {
-                selectedItem = nil
-                panelContent = .import
-            } else {
-                showCompactCapture = true
-            }
+            selectedItem = nil
+            panelContent = .import
         }
         #if DEBUG
         .task { await ScaleCheck.run(context: context) }
