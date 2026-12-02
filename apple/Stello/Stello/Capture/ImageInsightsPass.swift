@@ -33,16 +33,19 @@ enum ImageInsightsPass {
     }
 
     /// Reads every item still waiting. True when it handled any.
+    ///
+    /// The waiting list is fetched once (the version loaded only), so each item costs one lookup on the
+    /// main thread (fetching items again per step grew with the library: ~7,800 items made
+    /// the iPhone crawl, Dec 2 2026). Decoding and Vision run off the main thread.
     static func drain(context: ModelContext) async -> Bool {
         let current = ImageInsights.version
         var descriptor = FetchDescriptor<Item>(
             predicate: #Predicate<Item> { $0.imageInsightsVersion < current },
             sortBy: [SortDescriptor(\.addedAt, order: .reverse)]
         )
-        // Items whose cover hasn't downloaded yet wait for a later round. Items read since
-        // the last save may still match in the store, so they're skipped too.
-        var waiting = Set<PersistentIdentifier>()
-        var done = Set<PersistentIdentifier>()
+        // Only the version is loaded here; each item's rest loads when its turn comes.
+        descriptor.propertiesToFetch = [\.imageInsightsVersion]
+        guard let ids = (try? context.fetch(descriptor))?.map(\.persistentModelID), !ids.isEmpty else { return false }
         var unsaved = 0
         var lastSave = ContinuousClock.now
         var handled = 0
@@ -52,14 +55,12 @@ enum ImageInsightsPass {
             unsaved = 0
             lastSave = .now
         }
-        while !Task.isCancelled {
-            descriptor.fetchLimit = waiting.count + done.count + 1
-            guard let item = (try? context.fetch(descriptor))?.first(where: {
-                !waiting.contains($0.persistentModelID) && !done.contains($0.persistentModelID) && $0.imageInsightsVersion < current
-            }) else { break }
+        for id in ids {
+            if Task.isCancelled { break }
+            guard let item = context.model(for: id) as? Item, item.imageInsightsVersion < current else { continue }
             switch cover(of: item) {
             case .waiting:
-                waiting.insert(item.persistentModelID)
+                // Its cover hasn't downloaded yet: a later round picks it up.
                 continue
             case .none:
                 item.imageInsightsVersion = current
@@ -69,7 +70,6 @@ enum ImageInsightsPass {
                 if let result { apply(result, to: item) }
                 item.imageInsightsVersion = current
             }
-            done.insert(item.persistentModelID)
             unsaved += 1
             handled += 1
             if unsaved >= saveBatchSize || ContinuousClock.now - lastSave >= saveBatchInterval { flush() }
