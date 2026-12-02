@@ -2,6 +2,7 @@
 import AppKit
 import ServiceManagement
 import UniformTypeIdentifiers
+import os
 
 /// The Stello icon in the Mac menu bar. Drop a link, some text or a picture on it and it is
 /// saved into Stello (the item file is written to the new-saves folder at once, through
@@ -14,6 +15,7 @@ import UniformTypeIdentifiers
 @MainActor
 final class MenuBarDropZone: NSObject, NSWindowDelegate, NSDraggingDestination, NSMenuDelegate, NSServicesMenuRequestor {
     static let shared = MenuBarDropZone()
+    private static let log = Logger(subsystem: "com.arjunphlox.Stello", category: "MenuBarDrop")
 
     private var statusItem: NSStatusItem?
     private var resetTask: Task<Void, Never>?
@@ -113,10 +115,26 @@ final class MenuBarDropZone: NSObject, NSWindowDelegate, NSDraggingDestination, 
     // MARK: Drops
 
     func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        let types = sender.draggingPasteboard.types?.map(\.rawValue).joined(separator: ", ") ?? "none"
+        Self.log.info("Drag entered with \(types, privacy: .public)")
         guard MenuBarDrop.canSave(sender.draggingPasteboard) else { return [] }
         show(.over)
+        return operation(for: sender)
+    }
+
+    /// The window asks again as the drag moves; without an answer it turns the drop down.
+    func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        MenuBarDrop.canSave(sender.draggingPasteboard) ? operation(for: sender) : []
+    }
+
+    /// Copy when the source allows it; some apps only offer generic, link or move.
+    private func operation(for sender: any NSDraggingInfo) -> NSDragOperation {
+        let allowed = sender.draggingSourceOperationMask
+        for op: NSDragOperation in [.copy, .generic, .link, .move] where allowed.contains(op) { return op }
         return .copy
     }
+
+    func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool { true }
 
     func draggingExited(_ sender: (any NSDraggingInfo)?) {
         show(.idle)
@@ -124,7 +142,8 @@ final class MenuBarDropZone: NSObject, NSWindowDelegate, NSDraggingDestination, 
 
     func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         let inputs = MenuBarDrop.inputs(from: sender.draggingPasteboard)
-        guard !inputs.isEmpty else { show(.idle); return false }
+        Self.log.info("Drop with \(inputs.count, privacy: .public) things to save")
+        guard !inputs.isEmpty else { flash(.failed, note: "Nothing here Stello can save"); return false }
         save(inputs, emptyNote: nil)
         return true
     }
@@ -143,6 +162,7 @@ final class MenuBarDropZone: NSObject, NSWindowDelegate, NSDraggingDestination, 
                 let note = items.count == 1 ? "Saved \(items[0].title) to Stello" : "Saved \(items.count) items to Stello"
                 flash(.done, note: note)
             } catch {
+                Self.log.error("Menu bar save failed: \(error.localizedDescription, privacy: .public)")
                 flash(.failed, note: error.localizedDescription)
             }
         }
