@@ -76,7 +76,7 @@ final class ShareViewController: NSViewController {
             return [.init(kind: "link", url: url.absoluteString)]
         }
         if let type = provider.registeredContentTypes.first(where: { $0.conforms(to: .image) }),
-           let data = try? await provider.loadDataRepresentation(for: type),
+           let data = await loadData(provider, type: type),
            let name = SafariSaveInbox.storePicture(data, fileExtension: type.preferredFilenameExtension ?? "png") {
             return [.init(kind: "picture", url: "", file: name)]
         }
@@ -85,6 +85,12 @@ final class ShareViewController: NSViewController {
             return textEntries(text)
         }
         return []
+    }
+
+    private static func loadData(_ provider: NSItemProvider, type: UTType) async -> Data? {
+        await withCheckedContinuation { done in
+            _ = provider.loadDataRepresentation(for: type) { data, _ in done.resume(returning: data) }
+        }
     }
 
     private static func loadURL(_ provider: NSItemProvider, type: UTType) async -> URL? {
