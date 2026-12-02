@@ -121,7 +121,8 @@ export async function listProjects(db, userId) {
   ).bind(userId).all();
   return (results || []).map((r) => {
     const p = rowToProject(r);
-    return { id: p.id, name: p.name, rev: p.rev, updated_at: p.updated_at, cards: p.doc.cards.length };
+    // slugs: the view's saves, so the apps can count what each view shows without opening it.
+    return { id: p.id, name: p.name, rev: p.rev, updated_at: p.updated_at, cards: p.doc.cards.length, slugs: p.doc.cards.map((c) => c.slug) };
   });
 }
 
