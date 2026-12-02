@@ -20,6 +20,7 @@ addKind('a byte-order mark before the header', 'items/2026/11/d.md', `﻿${head(
 addKind('the id further down the header', 'items/2026/11/e.md', head(['title: "E"', 'kind: "article"', `id: "${A}"`]));
 addKind('a written note outside items/ with a Stello header', 'Notes/My essay.md', head([`id: "${B}"`, 'title: "My essay"']));
 addKind('a people file', 'people/kometa.md', head(['id: "person-kometa"', 'name: "Kometa"']));
+addKind('a saved studio in people/ keeps its item id', 'people/reboot.md', head([`id: "${C}"`, 'name: "reboot"', 'kind: "studio"']));
 addKind('a places file with no id', 'places/berlin.md', head(['name: "Berlin"']));
 addKind('a person id outside people/', 'items/2026/11/p.md', head(['id: "person-jane"', 'name: "Jane"']));
 addKind('items/: no header at all', 'items/2026/11/plain.md', '# Just text\nNo header here.\n');
@@ -66,6 +67,10 @@ addSet('people and places files are not cards',
   [{ id: 'f1', addedAt: 10 }],
   { f1: { files: { 'people/kometa.md': { id: 'person-kometa' }, 'places/berlin.md': { id: 'place-berlin' }, 'items/a.md': { id: A } } } },
   [A]);
+addSet('a saved studio in people/ is a card',
+  [{ id: 'f1', addedAt: 10 }],
+  { f1: { files: { 'people/reboot.md': { id: C }, 'people/kometa.md': { id: 'person-kometa' }, 'items/a.md': { id: A } } } },
+  [A, C]);
 addSet('no folders: nothing shows, everything is missing',
   [], {}, [B, A]);
 addSet('a folder added but not read yet holds nothing',
