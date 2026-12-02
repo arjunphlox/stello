@@ -284,6 +284,7 @@
             { "path": "FloatingSearchBar.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "GridSelection.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "ItemCardView.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "LiveTextOverlay.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "MacWindowConfigurator.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "MasonryGridView.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "MasonryLayout.swift", "target-membership": [ "Stello/compile-sources" ] },

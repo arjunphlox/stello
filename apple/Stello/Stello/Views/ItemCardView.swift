@@ -230,7 +230,7 @@ struct ItemCardView: View {
         // A width change keeps the last bitmap on screen while the new size decodes.
         if hasImage, let cover = CoverImageCache.decodedImage(forKey: coverCacheKey)
             ?? CoverImageCache.anyDecodedImage(forCover: coverBaseKey) {
-            imageCard(Image(decorative: cover, scale: 1))
+            imageCard(Image(decorative: cover, scale: 1), cover: cover)
         } else if hasImage, undecodableCoverKey != coverCacheKey {
             // Same size as the cover, so nothing shifts when the bitmap arrives.
             placeholderGradient
@@ -243,11 +243,15 @@ struct ItemCardView: View {
         }
     }
 
-    private func imageCard(_ img: Image) -> some View {
+    private func imageCard(_ img: Image, cover: CGImage) -> some View {
         hoverDim(
             img
                 .resizable()
                 .aspectRatio(aspect, contentMode: .fit)
+                .overlay {
+                    // Detail view only: Live Text and subject lift-out on the picture.
+                    if fullView { LiveTextOverlay(image: cover, key: coverBaseKey) }
+                }
                 .frame(maxWidth: .infinity)
         )
         .overlay(alignment: .bottomTrailing) {
@@ -647,6 +651,12 @@ struct ItemCardView: View {
             }
         }
 
+        if fullView, hasImage {
+            Button { saveCutout() } label: {
+                Label("Save Cutout", systemImage: "person.crop.rectangle.badge.plus")
+            }
+        }
+
         // Web #97: every platform can send a card to the canvas from its menu.
         if CanvasStore.shared.doc.contains(item.slug) {
             Button {
@@ -816,6 +826,25 @@ struct ItemCardView: View {
         #else
         UIPasteboard.general.string = text
         #endif
+    }
+
+    /// Lifts the shown picture's subject out (Vision) and keeps it as one more picture of
+    /// this save: a PNG in the save's media folder next to its file, shown in the detail
+    /// view at once. Nothing happens when Vision finds no subject.
+    private func saveCutout() {
+        guard let data = primaryImage?.data else { return }
+        Task { @MainActor in
+            guard let png = await Task.detached(priority: .userInitiated, operation: { ImageInsights.cutout(data) }).value else { return }
+            let (w, h) = CaptureService.imageDimensions(data: png)
+            let img = ItemImage(data: png, source: "cutout", isPrimary: false, width: w, height: h, label: "cutout", role: ItemImageRole.gallery.rawValue)
+            context.insert(img)
+            img.item = item
+            if item.images == nil { item.images = [] }
+            item.images?.append(img)
+            item.updatedAt = .now
+            try? context.save()
+            DetailViewState.shared.id = img.persistentModelID
+        }
     }
 
     private func copyImage(_ data: Data) {
