@@ -337,22 +337,6 @@ final class CanvasStore {
         }
     }
 
-    #if DEBUG
-    /// Screenshot runs only: make `slugs` one of your groups.
-    func screenshotGroup(_ slugs: [String], name: String) {
-        change { d in d.groups.append(.init(id: CanvasDoc.newID(), name: name, slugs: slugs)) }
-    }
-    #endif
-
-    /// Keep (or clear, with nil) a group's sum-up, and optionally rename it.
-    func setGroupSummary(_ id: String, summary: String?, name: String? = nil) {
-        change { d in
-            guard let g = d.groups.firstIndex(where: { $0.id == id }) else { return }
-            d.groups[g].summary = summary
-            if let name, !name.isEmpty { d.groups[g].name = name }
-        }
-    }
-
     /// Take a card out of your group, leaving it where it is.
     func leaveGroup(_ slug: String) {
         change { d in

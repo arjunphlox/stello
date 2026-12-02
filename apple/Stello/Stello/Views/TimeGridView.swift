@@ -1,4 +1,5 @@
 import SwiftUI
+import FoundationModels
 import SwiftData
 import Combine
 import ImageIO
@@ -157,6 +158,9 @@ struct TimeGridView: View {
     @State private var savePrompt = false
     @State private var saveName = ""
     @State private var renameGroup: String?
+    /// Group sum-ups (on-device model): groups being summed up, and the name it suggested.
+    @State private var summing: Set<String> = []
+    @State private var suggestedNames: [String: String] = [:]
     @State private var renameText = ""
     @State private var groupDrag: (id: String, from: [String: CGPoint])?
     @State private var newestSeen: UUID?
@@ -2143,9 +2147,14 @@ extension TimeGridView {
                 ForEach(con.groups, id: \.id) { g in
                     if let b = groupBox(g.slugs) {
                         let r = c.toScreen(b.insetBy(dx: -16, dy: -16))
+                        let x = max(r.minX, f.minX + 12), y = max(r.minY - 32, f.minY + 12)
                         groupRow(g)
                             .fixedSize()
-                            .offset(x: max(r.minX, f.minX + 12), y: max(r.minY - 32, f.minY + 12))
+                            .offset(x: x, y: y)
+                        // The kept sum-up sits just above the pills, growing upwards.
+                        sumUpBlock(g)
+                            .frame(width: 0, height: 0, alignment: .bottomLeading)
+                            .offset(x: x, y: y - 6)
                     }
                 }
             }
@@ -2205,7 +2214,93 @@ extension TimeGridView {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Not related")
             }
+            if g.summary == nil, SystemLanguageModel.default.isAvailable {
+                let busy = summing.contains(g.id)
+                Button { conSumUp(g) } label: {
+                    Text(busy ? "Summing up…" : "Sum up")
+                        .font(.karst(size: 12)).foregroundStyle(theme.textSecondary)
+                        .padding(.horizontal, 10).frame(height: 24)
+                        .overlay(Capsule().stroke(theme.border, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+                }
+                .buttonStyle(.plain)
+                .disabled(busy)
+                .help("Say what ties this group together, written on this device")
+            }
         }
+    }
+
+    // MARK: Group sum-ups (Apple's on-device model)
+
+    /// The kept sum-up, the name the model suggested ("Name it …") and ✕ to remove it.
+    @ViewBuilder private func sumUpBlock(_ g: CanvasDoc.Group) -> some View {
+        if let summary = g.summary {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(summary)
+                    .font(.karst(size: 12)).foregroundStyle(theme.textSecondary)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: 300, alignment: .leading)
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(theme.surfaceRaised.opacity(0.85)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme.border, lineWidth: 1))
+                HStack(spacing: 6) {
+                    if let name = suggestedNames[g.id], name.caseInsensitiveCompare(g.name) != .orderedSame {
+                        Button { conSetSummary(g.id, summary, name: name) } label: {
+                            Text("Name it " + name)
+                                .font(.karst(size: 12)).foregroundStyle(theme.textSecondary)
+                                .padding(.horizontal, 10).frame(height: 24)
+                                .overlay(Capsule().stroke(theme.border, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Rename the group")
+                    }
+                    Button { conSetSummary(g.id, nil) } label: {
+                        Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).foregroundStyle(theme.textSecondary)
+                            .frame(width: 24, height: 24).overlay(Circle().stroke(theme.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Remove sum-up")
+                    .accessibilityLabel("Remove sum-up")
+                }
+            }
+            .fixedSize()
+        }
+    }
+
+    /// Up to 12 members' titles, short summaries and top tags go to the on-device model.
+    func conSumUp(_ g: CanvasDoc.Group) {
+        guard !summing.contains(g.id) else { return }
+        let lines = g.slugs.prefix(12).compactMap { slug -> String? in
+            guard let i = slugIndex[slug] else { return nil }
+            let item = items[i]
+            var extra: [String] = []
+            if let s = item.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                extra.append(String(s.prefix(140)))
+            }
+            let tags = item.tags.sorted { $0.weight > $1.weight }.prefix(4).map(\.name)
+            if !tags.isEmpty { extra.append(tags.joined(separator: ", ")) }
+            return "- " + item.title + (extra.isEmpty ? "" : " (" + extra.joined(separator: "; ") + ")")
+        }
+        guard lines.count >= 2 else { return }
+        summing.insert(g.id)
+        Task {
+            defer { summing.remove(g.id) }
+            guard let r = try? await EnrichmentRunner.sumUpGroup(lines.joined(separator: "\n")),
+                  !r.summary.isEmpty else { return }
+            conSetSummary(g.id, r.summary)
+            if !r.name.isEmpty { suggestedNames[g.id] = r.name }
+        }
+    }
+
+    /// Keep (or remove, with nil) a group's sum-up, optionally renaming it; saved in the canvas.
+    private func conSetSummary(_ id: String, _ summary: String?, name: String? = nil) {
+        guard var con = store.con, let gi = con.groups.firstIndex(where: { $0.id == id }) else { return }
+        con.groups[gi].summary = summary
+        if let name, !name.isEmpty { con.groups[gi].name = name }
+        con.edited = true
+        store.con = con
+        store.conPersist([])
+        suggestedNames[id] = nil
     }
 
     private func conAcceptMaybe(_ it: Item, into g: CanvasDoc.Group) {
@@ -2275,6 +2370,8 @@ extension TimeGridView {
             con.groups = [.init(id: "shot", name: "Typographic", slugs: [a, b])]
             if var p = con.pos[a] { p.x += 216; con.pos[b] = p }
             CanvasStore.shared.con = con
+            // -screenshotSumUp: sum the group up on this device.
+            if args.contains("-screenshotSumUp"), let g = con.groups.first { conSumUp(g) }
         }
         if args.contains("-screenshotConHover") {
             conFeatures.prepare(items)
