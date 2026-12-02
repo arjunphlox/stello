@@ -1207,6 +1207,15 @@ struct CanvasView: View {
         guard let best else { return }
         store.selected = best
         if args.contains("-screenshotDetails") { openDetails = [best] }
+        #if DEBUG
+        // -screenshotSumUp: the first three cards as your group, summed up on this device.
+        if args.contains("-screenshotSumUp"), store.doc.groups.isEmpty {
+            let slugs = Array(store.doc.cards.prefix(3).map(\.slug))
+            store.screenshotGroup(slugs, name: "New group")
+            store.selected = nil
+            if let group = store.doc.groups.first { sumUp(group) }
+        }
+        #endif
     }
 
     private func refreshFamilies() {
