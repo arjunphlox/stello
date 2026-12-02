@@ -157,7 +157,9 @@ extension FolderSources {
     /// an unchanged file is skipped, so only files that really missed something change.
     func oweCatchUpOnce(context: ModelContext) {
         #if os(macOS)  // only the Mac's folder refused; iPhone and iPad wrote fine
-        let key = "stello.folderWrites.catchUp.2026-12-01"
+        // Second round (Dec 2 2026): the first one ran while only a test folder took writes,
+        // and those writes landed there instead of in the library folder.
+        let key = "stello.folderWrites.catchUp.2026-12-02"
         guard !UserDefaults.standard.bool(forKey: key), canWrite else { return }
         let from = Date(timeIntervalSince1970: 1_796_133_600)  // 2026-12-01 14:00 UTC
         let descriptor = FetchDescriptor<Item>(predicate: #Predicate { $0.updatedAt > from || $0.imageInsightsVersion > 0 })
@@ -171,6 +173,13 @@ extension FolderSources {
     @discardableResult
     func write(_ item: Item) -> String? {
         let main = mainCopy(item.id)
+        // The item already lives in a folder that can't be written right now (refused, or
+        // not reachable): keep the write owed for that folder. Writing it into another
+        // folder would leave its real file behind and drop it from the owed list.
+        if main == nil {
+            let home = copies(for: item.id).map(\.folderID) + [origin[item.id.uuidString.lowercased()]].compactMap { $0 }
+            if !home.isEmpty, !home.contains(where: isWritable) { owe(item.id); return nil }
+        }
         let from = origin[item.id.uuidString.lowercased()].flatMap { isWritable($0) ? $0 : nil }
         guard let folderID = main?.folderID ?? from ?? savesFolderID.flatMap({ isWritable($0) ? $0 : nil }) ?? folders.first(where: { isWritable($0.id) })?.id,
               let root = roots[folderID] else { owe(item.id); return nil }
