@@ -65,8 +65,12 @@ struct ContentView: View {
 
     private var isRegular: Bool { hSizeClass == .regular }
 
+    /// While the divider is dragged past its narrowest or widest, the panel stretches a
+    /// little (Feel.rubber) and springs back on release.
     private var clampedPanelFraction: Double {
-        min(0.5, max(0.25, panelWidthFraction))
+        isResizingPanel
+            ? Double(Feel.rubber(CGFloat(panelWidthFraction), lo: 0.25, hi: 0.5, span: 0.12))
+            : min(0.5, max(0.25, panelWidthFraction))
     }
 
     var body: some View {
@@ -280,7 +284,7 @@ struct ContentView: View {
             let scrollTopInset = StelloLayout.headerOverlayScrollInset
             let panelOpen = panelContent != .none
             let panelWidth = panelOpen
-                ? SidePanelContent.width(for: geo.size.width, fraction: clampedPanelFraction)
+                ? SidePanelContent.width(for: geo.size.width, fraction: clampedPanelFraction, stretch: isResizingPanel)
                 : 0
             let contentWidth = geo.size.width - 2 * StelloLayout.windowInset
             let gridWidth = max(
@@ -485,6 +489,7 @@ private struct PanelResizeHandle: View {
 
     @Environment(\.appTheme) private var theme
     @State private var dragStartFraction: Double?
+    @State private var pastLimit = false
 
     var body: some View {
         ZStack {
@@ -506,11 +511,19 @@ private struct PanelResizeHandle: View {
                     }
                     let start = dragStartFraction ?? fraction
                     let delta = -value.translation.width / viewportWidth
-                    fraction = min(0.5, max(0.25, start + delta))
+                    let want = start + delta
+                    let past = want < 0.25 || want > 0.5
+                    if past && !pastLimit { Feel.tap(.edge) }
+                    pastLimit = past
+                    fraction = want   // ContentView stretches it past the ends
                 }
                 .onEnded { _ in
                     dragStartFraction = nil
-                    isDragging = false
+                    pastLimit = false
+                    withAnimation(.spring(duration: Feel.springBack)) {   // spring back inside the ends
+                        isDragging = false
+                        fraction = min(0.5, max(0.25, fraction))
+                    }
                 }
         )
         #if os(macOS)

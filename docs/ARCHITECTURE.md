@@ -32,6 +32,7 @@ Moved out of `CLAUDE.md` on 2026-12-02 so it loads only when needed. The one-par
 | `src/routes/mcp.js` | Stello MCP server at `POST /api/mcp` (bearer device token): search, related, projects, add/link/note |
 | `engine/index.js` + `src/routes/read.js` | The engine with no storage: `read()` a link into a folder-v2 item header, rule tags, related, dedupe, folder formats. Worker: stateless `POST /api/read`, `GET /api/fetch-image` |
 | `src/routes/pair.js` + `pair.html` | Pair a plugin or MCP client: code → approve in Stello → device token |
+| `apple/Stello/StelloWidgets/` + `Stello/Widgets/` | Apple Home Screen / Mac desktop widget "Pictures" (one picture at a time from All or a canvas, timing in Edit widget). The app writes an open JSON cache + thumbnails to the App Group (`WidgetCacheWriter`, format `WidgetSnapshot`); `stello://item/<slug>` links open the detail view (`WidgetLinks`). Shared extension for all widgets and controls |
 
 ## Maintenance Scripts
 
