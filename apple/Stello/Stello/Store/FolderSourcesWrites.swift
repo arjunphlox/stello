@@ -105,9 +105,14 @@ extension FolderSources {
         set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: Self.pendingKey) }
     }
 
-    func owe(_ itemID: UUID) {
-        var p = pendingWrites
-        if p.insert(itemID.uuidString.lowercased()).inserted { pendingWrites = p }
+    func owe(_ itemID: UUID) { owe([itemID]) }
+
+    /// One read and one write of the list, however many items.
+    func owe(_ itemIDs: [UUID]) {
+        guard !itemIDs.isEmpty else { return }
+        let p = pendingWrites
+        let more = p.union(itemIDs.map { $0.uuidString.lowercased() })
+        if more.count != p.count { pendingWrites = more }
     }
 
     /// Tries every owed write again, a few at a time so the app stays responsive. Stops at
@@ -145,6 +150,7 @@ extension FolderSources {
     /// Every item the image pass has read, or changed since then, is owed one write. Writing
     /// an unchanged file is skipped, so only files that really missed something change.
     func oweCatchUpOnce(context: ModelContext) {
+        #if os(macOS)  // only the Mac's folder refused; iPhone and iPad wrote fine
         let key = "stello.folderWrites.catchUp.2026-12-01"
         guard !UserDefaults.standard.bool(forKey: key), canWrite else { return }
         let from = Date(timeIntervalSince1970: 1_796_133_600)  // 2026-12-01 14:00 UTC
@@ -153,6 +159,7 @@ extension FolderSources {
         pendingWrites = pendingWrites.union(ids)
         UserDefaults.standard.set(true, forKey: key)
         folderLog.info("catch-up: \(ids.count, privacy: .public) items owed a write")
+        #endif
     }
 
     /// The folder said no (macOS took back Stello's access, e.g. after the app was replaced):

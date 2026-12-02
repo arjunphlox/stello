@@ -90,7 +90,7 @@ final class FolderWriteObserver {
             if let last { UserDefaults.standard.set(last, forKey: Self.tokenKey) }
             // Nothing to write to: remember what is owed, then move the history position on.
             guard FolderSources.shared.canWrite, !changes.isEmpty else {
-                for (id, kind) in changes where kind == .changed { FolderSources.shared.owe(id) }
+                FolderSources.shared.owe(changes.filter { $0.1 == .changed }.map(\.0))
                 continue
             }
             let sources = FolderSources.shared
