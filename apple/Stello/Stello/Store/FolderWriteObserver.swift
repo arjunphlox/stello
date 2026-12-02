@@ -63,6 +63,8 @@ final class FolderWriteObserver {
         defer { running = false }
         // Share-sheet saves already wrote their file: take those first, so they aren't written twice.
         FolderSources.shared.adoptExtensionWrites()
+        // Writes a folder refused earlier (or that had nowhere to go): try them again.
+        FolderSources.shared.writePending(context: container.mainContext)
         repeat {
             again = false
             let tokenData = UserDefaults.standard.data(forKey: Self.tokenKey)
@@ -85,8 +87,11 @@ final class FolderWriteObserver {
                 folderLog.info("history: \(changes.count) item change(s), can write: \(FolderSources.shared.canWrite)")
             }
             if let last { UserDefaults.standard.set(last, forKey: Self.tokenKey) }
-            // Nothing to write to: just move the history position on.
-            guard FolderSources.shared.canWrite, !changes.isEmpty else { continue }
+            // Nothing to write to: remember what is owed, then move the history position on.
+            guard FolderSources.shared.canWrite, !changes.isEmpty else {
+                for (id, kind) in changes where kind == .changed { FolderSources.shared.owe(id) }
+                continue
+            }
             let sources = FolderSources.shared
             let context = container.mainContext
             for (id, kind) in changes {
