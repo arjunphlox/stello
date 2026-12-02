@@ -1220,13 +1220,30 @@ struct TimeGridView: View {
             } else { openFull(i, animated: false) }
         }
         #endif
-        if let slug = pendingSlug, let idx = items.firstIndex(where: { $0.slug == slug }) {
+        if WidgetLinks.shared.openSlug != nil {
+            takeWidgetLink()
+        } else if let slug = pendingSlug, let idx = items.firstIndex(where: { $0.slug == slug }) {
             pendingSlug = nil
             if TimeGridDates.isoWeek(items[idx].addedAt).year != year { setYear(TimeGridDates.isoWeek(items[idx].addedAt).year) }
             flyToItem(at: idx)
         } else {
             updateLabel(force: true)
         }
+    }
+
+    /// Opens the save a widget link asked for (`WidgetLinks`) in the detail view, once the
+    /// calendar (not Constellation) is laid out and the save is loaded. Saves older than
+    /// the launch window load the rest of the library first; relayout calls back here.
+    fileprivate func takeWidgetLink() {
+        guard let slug = WidgetLinks.shared.openSlug, !constellation, placed, size.width > 0 else { return }
+        guard let idx = items.firstIndex(where: { $0.slug == slug }) else {
+            if libraryWindow?.limit == nil { WidgetLinks.shared.openSlug = nil } else { libraryWindow?.loadAll() }
+            return
+        }
+        WidgetLinks.shared.openSlug = nil
+        let y = TimeGridDates.isoWeek(items[idx].addedAt).year
+        if y != year { setYear(y) }
+        if let ci = layout.cardOfItem[idx] { openFull(ci) } else { flyToItem(at: idx) }
     }
 
     /// Which saved view is shown, for the layout key.
@@ -1824,7 +1841,9 @@ extension TimeGridView {
     /// Constellation's and the full view's hooks on the body (split out so the body type-checks quickly).
     fileprivate func conChrome<V: View>(_ v: V) -> some View {
         v
-            .onChange(of: constellation) { _, on in switchView(on) }
+            .onChange(of: constellation) { _, on in switchView(on); takeWidgetLink() }
+            // A widget was tapped on a save: open it in the detail view.
+            .onChange(of: WidgetLinks.shared.openSlug, initial: true) { _, _ in takeWidgetLink() }
             .onChange(of: kindArrange) { _, _ in if !constellation { rearrange() } }
             .onChange(of: showKey) { _, _ in if !constellation { rearrange() } }
             #if os(macOS)
