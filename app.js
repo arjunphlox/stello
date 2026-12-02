@@ -3085,6 +3085,7 @@
     document.getElementById('settings-btn')?.addEventListener('click', () => PanelManager.openTool('settings'));
     document.getElementById('folders-btn')?.addEventListener('click', () => PanelManager.openTool('folders'));
     FolderButton.init();
+    UnsavedPill.init();
 
     // Render tool bodies when the tool panel opens
     document.addEventListener('toolpanel:rendered', (e) => {
@@ -3735,6 +3736,55 @@
       };
       document.addEventListener('stello:folderschange', paint);
       if (F && F.supported) F.load().then(paint); else paint();
+    },
+  };
+
+  // Changes not saved to a folder (plan step 2, Dec 2 2026: the Mac failed ~5,500 writes
+  // and said nothing). A pill in the bottom bar only while some are owed; tap for the
+  // reason and one fix. Apple twin: UnsavedPill in FolderButton.swift.
+  const UnsavedPill = {
+    init() {
+      const $w = document.getElementById('unsaved'), F = window.StelloFolders;
+      if (!$w || !F || !F.supported || !F.unsaved) return;
+      const $b = $w.querySelector('#unsaved-btn'), $pop = $w.querySelector('#unsaved-pop');
+      const $title = $pop.querySelector('.unsaved-title'), $why = $pop.querySelector('.unsaved-why'), $fix = $pop.querySelector('.unsaved-fix');
+      let st = { count: 0 };
+      const close = () => { $pop.hidden = true; $b.setAttribute('aria-expanded', 'false'); $b.classList.remove('is-open'); };
+      const paint = () => {
+        st = F.unsaved();
+        $w.hidden = !st.count;
+        if (!st.count) { close(); return; }
+        const changes = st.count === 1 ? '1 change' : `${st.count} changes`;
+        const place = st.folderName || 'your folders';
+        $b.innerHTML = `<span class="unsaved-icon">${icon('warning')}</span><span class="unsaved-long">${changes} not saved</span><span class="unsaved-short">${st.count} not saved</span>`;
+        $b.title = `${changes} not saved to ${place}`;
+        $b.setAttribute('aria-label', $b.title);
+        $title.textContent = `${changes} not saved to ${place}`;
+        const name = st.folderName || 'The folder';
+        $why.textContent = st.reason === 'needs-access' ? `This browser needs your OK again to save to ${name}. Stello saves them once you allow it.`
+          : st.reason === 'refused' ? `${name} doesn't let Stello write to it right now. Pick the folder again to give Stello access, and Stello saves them.`
+          : st.reason === 'unreachable' ? `Stello can't reach ${name}. It may have moved. Pick the folder again and Stello saves them.`
+          : st.reason === 'waiting' ? 'Stello saves them as soon as your library has loaded.'
+          : 'Saving to the folder failed. Stello tries again when you come back to it.';
+        $fix.textContent = st.reason === 'needs-access' ? 'Allow access' : st.reason === 'error' || st.reason === 'waiting' ? 'Try again' : 'Pick the folder again';
+      };
+      $b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const open = $pop.hidden;
+        $pop.hidden = !open; $b.setAttribute('aria-expanded', String(open)); $b.classList.toggle('is-open', open);
+      });
+      $fix.addEventListener('click', async () => {
+        close();
+        try {
+          if (st.reason === 'needs-access') await F.reconnect(st.folderId);
+          else if (st.reason === 'error' || st.reason === 'waiting') await F.retryUnsaved();
+          else await F.replace(st.folderId);
+        } catch (e) { console.warn('[folders] fix failed', e); }
+      });
+      document.addEventListener('click', (e) => { if (!$w.contains(e.target)) close(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
+      document.addEventListener('stello:folderschange', paint);
+      F.load().then(paint);
     },
   };
 
