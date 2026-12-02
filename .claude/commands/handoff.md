@@ -23,7 +23,7 @@ Use when the session limit is near or I ask for "a prompt for a fresh session". 
 4. **Write the prompt** with these sections, in order (omit a section only if empty):
    1. **Roles** — the list from step 3 + "Use these exact model ids; never substitute."
    2. **Read first** — files in reading order (repo CLAUDE.md, owning docs, plan in `docs/plans/`, the latest report).
-   3. **Standing norms** — one line: "Follow the Working contract in each repo's CLAUDE.md." Don't re-paste rules that already live in CLAUDE.md / memory.
+   3. **Standing norms** — one line: "Follow Arjun's account preferences and each repo's CLAUDE.md." Don't re-paste rules that already live in CLAUDE.md / memory.
    4. **Where we are** — `main` SHA per repo, open PRs + state, branches, artefact contract (what's shipped, where, md5 if relevant).
    5. **Gates & commands** — exact commands that prove done.
    6. **Owner rules set this session** — verbatim quotes, each one line.
