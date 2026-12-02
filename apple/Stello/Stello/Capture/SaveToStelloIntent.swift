@@ -61,7 +61,7 @@ enum QuickSave {
         var errorDescription: String? {
             switch self {
             case .notReady: "Stello isn't ready yet. Open it once, then try again."
-            case .folderRefused: "Saved, but Stello can't write to your folder. Open Folders and pick it again."
+            case .folderRefused: "Saved in Stello, but its file couldn't be written yet. Stello will keep trying."
             }
         }
     }

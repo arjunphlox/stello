@@ -162,20 +162,6 @@ extension FolderSources {
         #endif
     }
 
-    /// The folder said no (macOS took back Stello's access, e.g. after the app was replaced):
-    /// mark it as needing to be picked again, so Folders shows "Allow writing".
-    private func refused(_ folderID: UUID, _ error: Error) {
-        let ns = error as NSError
-        let under = ns.userInfo[NSUnderlyingErrorKey] as? NSError
-        let denied = (ns.domain == NSCocoaErrorDomain && ns.code == NSFileWriteNoPermissionError)
-            || (ns.domain == NSPOSIXErrorDomain && (ns.code == Int(EPERM) || ns.code == Int(EACCES)))
-            || (under?.domain == NSPOSIXErrorDomain && (under?.code == Int(EPERM) || under?.code == Int(EACCES)))
-        guard denied, let i = folders.firstIndex(where: { $0.id == folderID }), folders[i].writable == true else { return }
-        folders[i].writable = false
-        persist()
-        folderLog.error("folder \(self.folders[i].name, privacy: .public) refused writing: pick it again in Folders")
-    }
-
     @discardableResult
     func write(_ item: Item) -> String? {
         let main = mainCopy(item.id)
@@ -231,7 +217,6 @@ extension FolderSources {
         } catch {
             folderLog.error("write failed \(itemID, privacy: .public): \(String(describing: error), privacy: .public)")
             owe(item.id)
-            refused(folderID, error)
             return nil
         }
     }
