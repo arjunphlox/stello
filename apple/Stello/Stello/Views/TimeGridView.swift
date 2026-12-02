@@ -138,8 +138,16 @@ struct TimeGridView: View {
     @State private var pendingSlug: String?
     /// The full view: the card (index into layout.cards) that fills the frame.
     @State private var full: Int?
-    /// The zoom into the detail view is still flying: nothing is clipped until it lands.
-    @State private var fullLanding = false
+    /// Full view (Arjun, Dec 2 2026): zoom in from the detail view and what's open fits the
+    /// whole window, every bar hidden; zoom and pan freely. Zooming out past the fit pulls
+    /// back with friction; let go past the line (75% of the fit) for the detail view again.
+    @State private var fullScreen = false
+    /// Still zooming in from the detail view: no friction until the fit is reached.
+    @State private var fullEntering = false
+    /// Past the line out (a haptic tap marks it); letting go now leaves the full view.
+    @State private var fullArmed = false
+    /// The scale a trackpad zoom asks for in the full view (before friction).
+    @State private var fullRaw: CGFloat?
     /// The picture the detail view shows when it isn't the cover (picked in the Details panel's pictures).
     private var fullImageID: PersistentIdentifier? { DetailViewState.shared.id }
     // Constellation (TimeGridConstellation.swift): the calendar's layout kept while the
@@ -239,36 +247,101 @@ struct TimeGridView: View {
 
     // MARK: - Full view (a save fills the inside of the frame; web fillItem)
 
-    private func fullCamera(_ i: Int) -> TimeGridCamera {
-        let f = frameRect(size), r = fullRect(i), s = f.width / max(1, r.width)
-        return TimeGridCamera(x: f.minX - r.minX * s, y: f.minY + fullPad(f, r) - r.minY * s, k: s)
+    /// The Stello card and every save open the same way (Arjun, Dec 2 2026): the whole
+    /// picture (or the card) fits the detail view's box, its own shape, no box around it.
+    private var openRect: CGRect? {
+        if let i = full, i < layout.cards.count { return fullRect(i) }
+        return filled && layout.hasStello ? layout.headerRect : nil
     }
 
-    /// A picture shorter than the frame sits in the middle of it, not at the top.
-    private func fullPad(_ f: CGRect, _ r: CGRect) -> CGFloat {
-        let h = r.height * f.width / max(1, r.width)
-        return max(0, ((f.height - h) / 2).rounded())
+    private func fitCamera(_ r: CGRect, in box: CGRect) -> TimeGridCamera {
+        let k = min(box.width / max(1, r.width), box.height / max(1, r.height))
+        return TimeGridCamera(x: box.midX - r.midX * k, y: box.midY - r.midY * k, k: k)
     }
 
-    /// What shows of the full view: the frame, or less when the image is shorter.
-    private func fullClip(_ f: CGRect) -> CGRect {
-        guard let i = full, i < layout.cards.count else { return f }
-        let r = fullRect(i), h = r.height * f.width / max(1, r.width)
-        return CGRect(x: f.minX, y: f.minY + fullPad(f, r), width: f.width, height: min(f.height, h.rounded()))
+    /// The detail view: what's open fits the box between the toolbar and the bottom bar.
+    private func detailCamera() -> TimeGridCamera {
+        guard let r = openRect else { return cam }
+        return fitCamera(r, in: detailRect(size))
     }
 
-    /// A long image scrolls: the camera moves only up and down, between its top and bottom.
-    private func clampedFull(_ c: TimeGridCamera) -> TimeGridCamera {
-        guard let i = full, i < layout.cards.count else { return c }
-        let t = fullCamera(i), r = fullRect(i), clip = fullClip(frameRect(size))
-        let yBottom = clip.maxY - r.maxY * t.k
-        return TimeGridCamera(x: t.x, y: min(t.y, max(min(yBottom, t.y), c.y)), k: t.k)
+    /// The full view at rest: what's open fits the whole window.
+    private func fullScreenCamera() -> TimeGridCamera {
+        guard let r = openRect else { return cam }
+        return fitCamera(r, in: CGRect(origin: .zero, size: size))
     }
 
-    private var fullScrolls: Bool {
-        guard let i = full, i < layout.cards.count else { return false }
-        let f = frameRect(size), r = fullRect(i)
-        return r.height * f.width / max(1, r.width) > f.height + 1
+    private func openCamera() -> TimeGridCamera { fullScreen ? fullScreenCamera() : detailCamera() }
+
+    /// Full view: the picture stays in the window, centred while it's smaller than it.
+    private func clampedFullScreen(_ c: TimeGridCamera) -> TimeGridCamera {
+        guard let r = openRect else { return c }
+        var c = c
+        let w = r.width * c.k, h = r.height * c.k
+        c.x = w <= size.width ? (size.width - w) / 2 - r.minX * c.k : min(-r.minX * c.k, max(size.width - r.maxX * c.k, c.x))
+        c.y = h <= size.height ? (size.height - h) / 2 - r.minY * c.k : min(-r.minY * c.k, max(size.height - r.maxY * c.k, c.y))
+        return c
+    }
+
+    private static let fullMax: CGFloat = 8, fullExit: CGFloat = 0.75
+
+    private func setFullScreen(_ on: Bool) {
+        fullScreen = on; fullEntering = false; fullArmed = false; fullRaw = nil
+        DetailViewState.shared.fullView = on
+        if !on, full != nil { DetailViewState.shared.poke() }
+    }
+
+    private func enterFullScreen() {
+        guard openRect != nil, !fullScreen else { return }
+        setFullScreen(true)
+        fly(to: fullScreenCamera(), duration: 0.42)
+    }
+
+    private func exitFullScreen() {
+        guard fullScreen else { return }
+        setFullScreen(false)
+        fly(to: detailCamera(), duration: 0.42)
+    }
+
+    /// A zoom in the full view: raw is the scale the fingers ask for. Under the fit it
+    /// moves less and less (friction); past the line out, a haptic tap.
+    private func fullZoom(raw: CGFloat, anchor: CGPoint) {
+        let f = fullScreenCamera().k
+        var k: CGFloat
+        if fullEntering {
+            if raw >= f { fullEntering = false }
+            k = max(detailCamera().k, min(f * Self.fullMax, raw))
+        } else {
+            k = raw >= f ? min(f * Self.fullMax, raw) : f * max(0.6, pow(raw / f, 0.35))
+            let armed = raw / f < Self.fullExit
+            if armed != fullArmed { fullArmed = armed; if armed { Self.haptic() } }
+        }
+        var c = cam
+        c.zoom(to: k, anchor: anchor)
+        cam = clampedFullScreen(c)
+    }
+
+    /// Fingers off: out to the detail view, or back to the fit.
+    private func endFullZoom() {
+        guard fullScreen else { return }
+        let armed = fullArmed, f = fullScreenCamera().k
+        fullArmed = false; fullRaw = nil
+        if fullEntering {
+            fullEntering = false
+            if cam.k <= detailCamera().k * 1.02 { exitFullScreen() } else { fly(to: fullScreenCamera(), duration: 0.36) }
+            return
+        }
+        if armed { exitFullScreen(); return }
+        if cam.k < f { fly(to: fullScreenCamera(), duration: 0.32) }
+    }
+
+    /// A light tap: the trackpad on Mac, the Taptic Engine on iPad and iPhone.
+    private static func haptic() {
+        #if os(iOS)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        #else
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        #endif
     }
 
     private var fullItem: Item? {
@@ -280,15 +353,16 @@ struct TimeGridView: View {
         guard i < layout.cards.count, layout.cards[i].index < items.count else { return }
         filled = false
         let first = full == nil
+        if first && fullScreen { setFullScreen(false) }   // opening a save starts in its detail view
         if full != i { DetailViewState.shared.id = nil }
         full = i
         DetailViewState.shared.slug = items[layout.cards[i].index].slug
         DetailViewState.shared.startIdle()
         onFullView(items[layout.cards[i].index])
-        let target = fullCamera(i)
+        let target = openCamera()   // older / newer in the full view stay full
         // the open details panel follows the save
         if !first, let d = detailsSlug, d != items[layout.cards[i].index].slug { onOpen(items[layout.cards[i].index]) }
-        if animated && first { fullLanding = true; fly(to: target, duration: 0.64 * Self.shotSlow) { fullLanding = false } } else { fullLanding = false; interrupt(); cam = target }
+        if animated && first { fly(to: target, duration: 0.64 * Self.shotSlow) } else { interrupt(); cam = target }
         labelMain = ""; labelWeek = ""
     }
 
@@ -296,7 +370,7 @@ struct TimeGridView: View {
     private func leaveFull() {
         guard full != nil else { return }
         if let item = fullItem, detailsSlug == item.slug { onOpen(item) }   // closes its details panel
-        full = nil; fullLanding = false
+        full = nil; setFullScreen(false)
         DetailViewState.shared.slug = nil; DetailViewState.shared.id = nil
         DetailViewState.shared.stopIdle()
         onFullView(nil)
@@ -376,6 +450,8 @@ struct TimeGridView: View {
             ItemCardView(item: item, resolvedColumns: gridColumns, columnWidth: r.width, coverDrawWidth: r.width,
                          fullView: true, shownImage: fullShownImage, onOpen: nil)
                 .frame(width: r.width, height: r.height, alignment: .top)
+                // no box around the picture: its own 12-pt corners, square in the full view
+                .clipShape(RoundedRectangle(cornerRadius: fullScreen ? 0 : radius, style: .continuous))
                 .offset(x: r.minX, y: r.minY)
         }
     }
@@ -437,12 +513,6 @@ struct TimeGridView: View {
         }
     }
 
-    private func fillCamera() -> TimeGridCamera {
-        let f = frameRect(size), h = layout.headerRect
-        let s = f.width / h.width
-        return TimeGridCamera(x: f.minX - h.minX * s, y: f.minY - h.minY * s, k: s)
-    }
-
     // MARK: - Body
 
     // Constellation's and the full view's hooks wrap the body (conChrome): a function on
@@ -484,7 +554,8 @@ struct TimeGridView: View {
         let f = frameRect(s)
         let view = c.toWorld(CGRect(origin: .zero, size: s).insetBy(dx: -200, dy: -200))
         let inView = layout.cards(in: view)
-        let painting = full == nil && (c.k * Self.col < Self.paintColumn || inView.count > Self.cardCap)
+        let open = filled || full != nil   // something is open: everything else fades out
+        let painting = !open && (c.k * Self.col < Self.paintColumn || inView.count > Self.cardCap)
         let _ = thumbs.version
         let _ = covers.version
         let _ = painting ? (c.k * Self.col >= 10 ? requestThumbs(inView) : ()) : requestCovers(inView, k: c.k)
@@ -492,11 +563,16 @@ struct TimeGridView: View {
             // One full-screen canvas (each one costs a screen-size surface): world,
             // brackets and the Stello title; the frame is a plain shape over the cards.
             Canvas { ctx, _ in
-                drawWorld(ctx, c, s, painting: painting, inView: inView)
+                drawWorld(ctx, c, s, painting: painting, inView: open ? [] : inView)
                 drawOverlay(ctx, c, s, f)
             }
             .allowsHitTesting(false)
-            if !painting { cardsLayer(inView, c) } else { a11yList(inView) }
+            if !painting {
+                cardsLayer(inView, c)
+                    .opacity(open ? 0 : 1)
+                    .allowsHitTesting(!open)
+                    .animation(.easeOut(duration: 0.25), value: open)
+            } else { a11yList(inView) }
             if layout.isConstellation && full == nil {
                 Canvas { ctx, _ in drawCon(ctx, c, s) }.allowsHitTesting(false)
                 conGroupPills(c, f)
@@ -506,19 +582,20 @@ struct TimeGridView: View {
             if !filled && full == nil { topPill(f) }
         }
         .frame(width: s.width, height: s.height, alignment: .topLeading)
-        .clipShape(TimeGridClip(rect: full != nil && !fullLanding ? fullClip(f) : filled ? f : CGRect(origin: .zero, size: s),
-                                 radius: filled || (full != nil && !fullLanding) ? radius : 0))
-        // the detail view's toolbar, above its picture and outside its clip
+        .clipped()
+        // the detail view's toolbar, above its picture (hidden in the full view)
         .overlay(alignment: .topLeading) {
             if full != nil {
+                let hide = DetailViewState.shared.chromeHidden || fullScreen
                 fullPill(f)
-                    .opacity(DetailViewState.shared.chromeHidden ? 0 : 1)
-                    .allowsHitTesting(!DetailViewState.shared.chromeHidden)
+                    .opacity(hide ? 0 : 1)
+                    .allowsHitTesting(!hide)
+                    .animation(.easeOut(duration: 0.2), value: fullScreen)
             }
         }
         // iPhone: the details under the picture, in their own rounded box (its pictures first)
         .overlay(alignment: .topLeading) {
-            if full != nil, inlineDetails, let item = fullItem {
+            if full != nil, inlineDetails, !fullScreen, let item = fullItem {
                 let top = f.maxY + 8
                 ScrollView { CardSubcards(item: item).padding(12) }
                     .frame(width: f.width, height: max(0, s.height - bottomReserve - top - 4))
@@ -663,9 +740,10 @@ struct TimeGridView: View {
     // MARK: - Drawing
 
     private func drawWorld(_ ctx: GraphicsContext, _ c: TimeGridCamera, _ s: CGSize, painting: Bool, inView: [Int]) {
-        if layout.hasStello {
+        if layout.hasStello, full == nil {   // a save is open: the Stello card steps aside too
             let r = c.toScreen(layout.headerRect)
-            ctx.fill(Path(roundedRect: r, cornerRadius: filled ? 0 : 6 * c.k), with: .color(theme.accentColor))
+            // open: 12-pt corners at any zoom, square in the full view (it fills the window)
+            ctx.fill(Path(roundedRect: r, cornerRadius: filled ? (fullScreen ? 0 : radius) : 6 * c.k, style: .continuous), with: .color(theme.accentColor))
         }
         if !painting {
             for i in inView {
@@ -707,8 +785,8 @@ struct TimeGridView: View {
     }
 
     private func drawOverlay(_ ctx: GraphicsContext, _ c: TimeGridCamera, _ s: CGSize, _ f: CGRect) {
-        if !filled { drawBrackets(ctx, c, s, f) }
-        drawStelloTitle(ctx, c, s)
+        if !filled && full == nil { drawBrackets(ctx, c, s, f) }
+        if full == nil { drawStelloTitle(ctx, c, s) }
     }
 
     private func drawBrackets(_ ctx: GraphicsContext, _ c: TimeGridCamera, _ s: CGSize, _ f: CGRect) {
@@ -914,8 +992,9 @@ struct TimeGridView: View {
 
     private func fill(animated: Bool) {
         guard layout.hasStello else { return }
-        filled = true
-        let target = fillCamera()
+        if full != nil { leaveFull() }
+        filled = true; setFullScreen(false)
+        let target = detailCamera()
         if animated { fly(to: target, duration: 0.64) } else { interrupt(); cam = target }
     }
 
@@ -959,15 +1038,15 @@ struct TimeGridView: View {
                 if pinchStart != nil { return }
                 if conDrag != nil || (panStart == nil && conBeginDrag(at: v.startLocation)) { conDragMove(v.translation); return }
                 if panStart == nil {
-                    interrupt(); panStart = cam; filled = false; focused = true
-                    // a long save scrolls up and down; a sideways drag goes back to the calendar
-                    if full != nil && !(fullScrolls && abs(v.translation.height) > abs(v.translation.width)) { leaveFull() }
+                    interrupt(); panStart = cam; focused = true
+                    // the full view pans the picture; a drag in the detail view goes back to the calendar
+                    if !fullScreen { filled = false; leaveFull() }
                 }
                 guard let s = panStart else { return }
                 var c = s
                 c.y += v.translation.height
-                if full != nil { cam = clampedFull(c); return }
                 c.x += v.translation.width
+                if fullScreen { cam = clampedFullScreen(c); return }
                 cam = clamped(c)
                 pulse()
             }
@@ -975,7 +1054,7 @@ struct TimeGridView: View {
                 if conDrag != nil { conDrop(); return }
                 guard panStart != nil else { return }
                 panStart = nil
-                if full != nil { return }
+                if fullScreen { return }
                 var vel = CGVector(dx: v.velocity.width, dy: v.velocity.height)
                 let sp = hypot(vel.dx, vel.dy)
                 if sp > 3200 { vel.dx *= 3200 / sp; vel.dy *= 3200 / sp }
@@ -986,15 +1065,25 @@ struct TimeGridView: View {
     private var pinchGesture: some Gesture {
         MagnifyGesture()
             .onChanged { v in
-                if pinchStart == nil { interrupt(); pinchStart = cam; panStart = nil; filled = false; leaveFull() }
+                let open = filled || full != nil
+                if pinchStart == nil {
+                    // a still open save ignores a pinch's first wobble; zooming in goes to the full view
+                    if open && !fullScreen && abs(v.magnification - 1) < 0.03 { return }
+                    interrupt(); pinchStart = cam; panStart = nil
+                    if open && !fullScreen && v.magnification > 1 { setFullScreen(true); fullEntering = true }
+                    else if !fullScreen { filled = false; leaveFull() }
+                }
                 guard let s = pinchStart else { return }
+                if fullScreen { fullZoom(raw: s.k * v.magnification, anchor: v.startLocation); return }
                 var c = s
                 c.zoom(to: min(maxK(size), max(minK(size), s.k * v.magnification)), anchor: v.startLocation)
                 cam = clamped(c)
                 pulse()
             }
             .onEnded { _ in
+                guard pinchStart != nil else { return }
                 pinchStart = nil
+                if fullScreen { endFullZoom(); return }
                 settled()
                 snapFill(after: 0.06)
             }
@@ -1002,6 +1091,7 @@ struct TimeGridView: View {
 
     private func doubleTap(at p: CGPoint) {
         interrupt()
+        if fullScreen { exitFullScreen(); return }   // full view: a double tap goes back to the detail view
         if filled { zoomOutStello(); return }
         if full != nil { closeFull(); return }
         let w = cam.toWorld(p)
@@ -1015,17 +1105,30 @@ struct TimeGridView: View {
         interrupt()
         if full != nil { DetailViewState.shared.poke() }
         var c = cam
-        if full != nil, !(e.modifierFlags.contains(.command) || e.modifierFlags.contains(.control)) {
-            let m: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 10
-            if fullScrolls, abs(e.scrollingDeltaY) >= abs(e.scrollingDeltaX) { c.y += e.scrollingDeltaY * m; cam = clampedFull(c); return }
-            if abs(e.scrollingDeltaX) < 2 { return }
-            leaveFull()
+        let zooms = e.modifierFlags.contains(.command) || e.modifierFlags.contains(.control)
+        let m: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 10
+        if zooms, (filled || full != nil) {
+            // ⌘/⌃ + scroll on what's open: in, to the full view; in the full view, zoom with friction
+            let dy = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 8
+            if !fullScreen && dy > 0 { setFullScreen(true); fullEntering = true }
+            if fullScreen {
+                let raw = (fullRaw ?? cam.k) * exp(dy * 0.01)
+                fullZoom(raw: raw, anchor: p); fullRaw = raw
+                endSoon { endFullZoom() }
+                return
+            }
         }
-        if e.modifierFlags.contains(.command) || e.modifierFlags.contains(.control) {
-            leaveFull()
+        if fullScreen {   // plain scroll pans the picture
+            c.x += e.scrollingDeltaX * m; c.y += e.scrollingDeltaY * m
+            cam = clampedFullScreen(c)
+            return
+        }
+        if zooms {
+            filled = false; leaveFull()
             let dy = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 8
             c.zoom(to: min(maxK(size), max(minK(size), c.k * exp(dy * 0.01))), anchor: p)
         } else {
+            leaveFull()
             filled = false
             let m: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 10
             var dx = e.scrollingDeltaX * m, dy = e.scrollingDeltaY * m
@@ -1035,11 +1138,16 @@ struct TimeGridView: View {
         }
         cam = clamped(c)
         pulse()
+        endSoon { settled(); snapFill() }
+    }
+
+    /// Scrolls have no end event: run `done` once they stop for 180 ms.
+    private func endSoon(_ done: @escaping () -> Void) {
         settleToken &+= 1
         let token = settleToken
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(180))
-            if settleToken == token { settled(); snapFill() }
+            if settleToken == token { done() }
         }
     }
     #endif
@@ -1049,10 +1157,8 @@ struct TimeGridView: View {
         let step: CGFloat = 240
         let centre = CGPoint(x: size.width / 2, y: size.height / 2)
         func move(_ dx: CGFloat, _ dy: CGFloat) {
-            if full != nil {
-                if fullScrolls, dx == 0 { cam = clampedFull(TimeGridCamera(x: cam.x, y: cam.y + dy, k: cam.k)) }
-                return
-            }
+            if fullScreen { cam = clampedFullScreen(TimeGridCamera(x: cam.x + dx, y: cam.y + dy, k: cam.k)); return }
+            if full != nil { return }
             filled = false
             var c = currentCam(at: .now)
             c.x += dx; c.y += dy
@@ -1060,6 +1166,7 @@ struct TimeGridView: View {
         }
         switch press.key {
         case .escape:
+            if fullScreen { exitFullScreen(); return .handled }
             if full != nil { closeFull(); return .handled }
             if filled { zoomOutStello(); return .handled }
             return .ignored
@@ -1074,10 +1181,18 @@ struct TimeGridView: View {
         default:
             switch press.characters {
             case "h", "H": goRecent(fill: true)
+            case "+" where fullScreen, "=" where fullScreen:
+                interrupt(); fullZoom(raw: cam.k * 1.25, anchor: centre); fullArmed = false
+            case "+" where filled || full != nil, "=" where filled || full != nil:
+                enterFullScreen()
             case "+", "=":
                 interrupt(); filled = false; leaveFull()
                 var c = cam; c.zoom(to: min(maxK(size), c.k * 1.25), anchor: centre); cam = clamped(c)
                 settled(); snapFill(after: 0.2)
+            case "-" where fullScreen, "_" where fullScreen:
+                interrupt()
+                let f = fullScreenCamera().k
+                if cam.k <= f * 1.01 { exitFullScreen() } else { fullZoom(raw: max(f, cam.k / 1.25), anchor: centre); fullArmed = false }
             case "-", "_":
                 interrupt(); filled = false; leaveFull()
                 var c = cam; c.zoom(to: max(minK(size), c.k / 1.25), anchor: centre); cam = clamped(c)
@@ -1148,10 +1263,12 @@ struct TimeGridView: View {
         } else if let keepFull {
             // the same save stays open after a resize (or a new save landing elsewhere)
             if let ci = layout.cards.indices.first(where: { layout.cards[$0].index < ids.count && ids[layout.cards[$0].index] == keepFull }) {
-                full = ci; cam = fullCamera(ci)
+                full = ci; cam = openCamera()
             } else { leaveFull() }
         } else if filled {
+            let keep = fullScreen
             fill(animated: false)
+            if keep { setFullScreen(true); cam = fullScreenCamera() }
         } else if sizeChanged {
             cam = clamped(cam)
         }
@@ -1417,13 +1534,6 @@ struct TimeGridStep: Equatable {
     let id: Int
     /// -1 older, +1 newer, 0 back to the calendar.
     let delta: Int
-}
-
-/// The stage's clip: the frame's inside while the Stello card fills it.
-struct TimeGridClip: Shape {
-    var rect: CGRect
-    var radius: CGFloat
-    func path(in _: CGRect) -> Path { Path(roundedRect: rect, cornerRadius: radius) }
 }
 
 // MARK: - Far-zoom pictures
@@ -1745,8 +1855,9 @@ extension TimeGridView {
                 }
             }
             #endif
-            .onChange(of: DetailViewState.shared.id) { _, _ in if let i = full { interrupt(); cam = fullCamera(i) } }
-        .onChange(of: inlineDetails) { _, _ in if let i = full { withAnimation(.smooth(duration: 0.3)) { interrupt(); cam = fullCamera(i) } } }
+            .onChange(of: DetailViewState.shared.id) { _, _ in if full != nil { interrupt(); cam = openCamera() } }
+            .onChange(of: filled) { _, f in if !f && full == nil && fullScreen { setFullScreen(false) } }
+        .onChange(of: inlineDetails) { _, _ in if full != nil { withAnimation(.smooth(duration: 0.3)) { interrupt(); cam = openCamera() } } }
             .onChange(of: CanvasStore.shared.con) { _, _ in if constellation, conDrag == nil, groupDrag == nil { layout = conLayout(); updateLabel(force: true) } }
             .overlay(alignment: .top) {
             if let notice = CanvasStore.shared.notice {

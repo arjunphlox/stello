@@ -20,6 +20,8 @@ import UIKit
     /// The detail view's toolbar and bottom bar hide after 4 s with no pointer movement
     /// or touch (Arjun, Nov 30 2026); moving or touching brings them back.
     var chromeHidden = false
+    /// The full view is on (Stello card or a save fills the window): every bar hides.
+    var fullView = false
     @ObservationIgnored var lastActivity = Date()
     @ObservationIgnored private var idleLoop: Task<Void, Never>?
     static let idleDelay: TimeInterval = 4
