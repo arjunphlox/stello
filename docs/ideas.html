@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stello wild ideas</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: playful but plain, a designer's idea sheet.
+   IDEA: a star chart; each idea is a star, each group a constellation ("Think in constellations").
+   PICTURE: an SVG sky with three clusters, one per group; tap a star to jump to its card.
+   COLOUR and TYPE: night ground in both themes; coral = sharing, lilac = voice, sky = sensors. Sora + Inter.
+   LAYOUT: title + sky, filter row, then three bands of glass cards. */
+:root{color-scheme:dark;--bg:#0f1324;--bg2:#161b31;--ink:#eef0f7;--dim:#a3a9c2;--line:#2a3150;--s:#ff8a6a;--v:#b9a2ff;--c:#6cc4ff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-family:Sora,Inter,sans-serif;line-height:1.08;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,4.6vw,50px);font-weight:600}h2{font-size:clamp(24px,3vw,32px);font-weight:600}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:32px;align-items:center}
+.lede{color:var(--dim);max-width:56ch;margin:14px 0 0}
+.fig{position:relative;min-height:340px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.key{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:18px;font-size:14px;color:var(--dim)}
+.key i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
+.bar{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);padding:10px max(5vw,16px)}
+.bar .wrap{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{font:500 14px Inter,sans-serif;color:var(--ink);background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:999px;padding:0 14px;min-height:40px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip:focus-visible{outline:2px solid var(--c);outline-offset:2px}.sep{width:1px;height:24px;background:var(--line);margin:0 4px}
+.count{margin-left:auto;font-size:14px;color:var(--dim)}
+.grp{border-top:1px solid var(--line)}.grp p.sub{color:var(--dim);margin:8px 0 22px;max-width:70ch}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:14px}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.03));border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:8px;scroll-margin-top:80px}
+.card:target,.card.hl{outline:2px solid var(--gc)}
+.card h3{margin:0;font:600 18px/1.25 Sora,Inter,sans-serif;color:var(--gc)}
+.card .p{margin:0}.card .f{margin:0;color:var(--dim);font-style:italic}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:6px}
+.tag{font-size:13px;border-radius:999px;padding:2px 10px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
+.tag.e{color:#8de2b8;border-color:#2f6b55}.tag.m{color:#ffd27a;border-color:#6b5a2f}.tag.h{color:#ff9d9d;border-color:#6b3434}.tag.x{color:#c9b7ff;border-color:#4b3f75}
+.tag.star{color:var(--bg);background:var(--ink);border-color:var(--ink)}
+.api{font-size:14px;color:var(--dim);margin:0}.api b{color:var(--ink);font-weight:500}
+.repo{font-size:14px;margin:0;color:var(--ink);background:rgba(255,255,255,.05);border-radius:8px;padding:6px 10px}
+.picks ol{margin:10px 0 0;padding-left:22px;max-width:80ch}.picks li{margin:6px 0}
+.small{font-size:14px;color:var(--dim)}
+a{color:var(--c)}
+@media(max-width:820px){.top{grid-template-columns:1fr}.fig{min-height:260px}}
+@media(prefers-reduced-motion:no-preference){.tw{animation:tw 3.4s ease-in-out infinite}@keyframes tw{50%{opacity:.45}}}
+</style></head><body>
+<header class="band"><div class="wrap top">
+ <div>
+  <h1>Wild ideas for sharing, voice and sensors in Stello</h1>
+  <p class="lede">40 ideas from three sources (plus one you parked for later): a Fable 5.2 brainstorm, my own, and the July 2026 "Blue-sky possibilities" doc you saved in the repo. Each has a pitch, how it feels, and how hard it is on Apple devices. Ideas only; nothing was built.</p>
+  <div class="key"><span><i style="background:var(--s)"></i>Sharing and export</span><span><i style="background:var(--v)"></i>Voice</span><span><i style="background:var(--c)"></i>Sensors and camera</span></div>
+ </div>
+ <div class="fig" id="sky" aria-label="Star chart: one star per idea, grouped into three constellations"><svg id="skysvg"></svg></div>
+</div></header>
+
+<nav class="bar" aria-label="Filters"><div class="wrap" id="filters"></div></nav>
+
+<main id="groups"></main>
+
+<section class="band grp" style="--gc:#8de2b8"><div class="wrap">
+ <h2>Parked for later: your ideas</h2>
+ <p class="sub">Saved here as you asked. You will add these later; not part of the three groups.</p>
+ <div class="cards"><article class="card" id="i-live-components"><h3>Live components</h3>
+  <p class="p">Save interactive HTML, React and similar components (a demo, a widget, a micro-interaction) as items you can open and play with inside Stello, not just a screenshot.</p>
+  <p class="f">You find a lovely slider on CodePen, save it, and it still slides on your canvas months later.</p>
+  <p class="api"><b>Medium.</b> Kept as open files in the folder (the .html or .jsx plus a preview picture). Viewed in a sandboxed web view on Apple and an iframe on web, never with access to your other files. React needs a small bundling step at save time.</p>
+  <div class="meta"><span class="tag m">Medium</span><span class="tag">Your idea</span></div></article>
+ <article class="card" id="i-taste-preview-engine"><h3>Harnesses: a taste preview engine</h3>
+  <p class="p">Save harnesses in Stello (a prompt, a layout template, a live component, an AI agent setup) and feed selected saves into one to preview or make something: a moodboard, a landing page, a brand sheet, a poster.</p>
+  <p class="f">You drop six saves onto your "landing page" harness and see your taste as a finished page in seconds; swap one save and it redraws.</p>
+  <p class="api"><b>Medium to Hard.</b> Each harness is an open file in the folder (instructions plus its template) so any agent can run it. Simple ones (templates, components) run on the device; ones that need a big model call out to it. Builds on Live components and the canvas Export menu.</p>
+  <div class="meta"><span class="tag h">Hard</span><span class="tag">Your idea</span></div></article></div>
+</div></section>
+<section class="band picks"><div class="wrap">
+ <h2>Where I would start</h2>
+ <p class="small">My pick, by delight against effort. Each builds on something Stello already has.</p>
+ <ol>
+  <li><b>Here</b> (save where you stand). Smallest build, uses the Save to Stello action you already have, and the Action button can run it directly. Your Back Tap idea works through a ready-made Shortcut.</li>
+  <li><b>Share poster</b>. The cutouts and pixel colours shipped this week, so the poster has its best parts already.</li>
+  <li><b>Voice note</b> plus the <b>Ask button</b>. One mic beside search: hold to search, or keep talking and it becomes a written note in your folder.</li>
+  <li><b>Hand to hand</b>. Once a selection can be packed as plain files, proximity AirDrop does the magic for free.</li>
+ </ol>
+ <p class="small">Runner-up: <b>Seen this before</b> (Visual Intelligence). The most magical, but it needs image similarity that we have not tested on your library yet; text meaning search was too weak in the Dec 1 tests.</p>
+ <p class="small">Already queued, so not repeated here: Apple Pencil sketching on the canvas, and Handoff from iPhone to Mac. Feasibility notes are from what Apple's frameworks allow as of iOS/macOS 26; nothing was tested on a device.</p>
+</div></section>
+
+<script>{
+const G={s:{n:'Sharing and export',c:'var(--s)',sub:'Getting saves out of Stello and into other people, places and formats, while staying plain files.'},v:{n:'Voice',c:'var(--v)',sub:'Talking to Stello: finding, saving and arranging without typing.'},c:{n:'Sensors and camera',c:'var(--c)',sub:'Using the phone itself, location, camera, motion, Pencil and Watch, as the way to save and find.'}};
+const F={e:'Easy',m:'Medium',h:'Hard',x:'Speculative'};
+const I=[
+['s','Hand to hand','Select items or a whole view, bring two iPhones together, and the bundle (Markdown files, images, canvas layout) lands in the other person\'s folder.','The cards slide off the top of your phone and pour into theirs with one soft tap of haptics.','m','Proximity AirDrop works with whatever Stello offers to the share sheet; the bundle is a zipped folder of open files. The NameDrop animation is Apple-only; a custom "pour" needs Nearby Interaction plus both apps open.',['you','fable','claude'],'',1],
+['s','Share poster','Turn a selection into one share card: cutouts, colour strip, short titles, in story, square and wide sizes.','You pinch five saves together and they settle into a poster you can nudge before posting.','e','SwiftUI ImageRenderer and the share sheet. Posting straight into Instagram Stories needs a Meta app id.',['you','fable','claude','repo'],'Repo 4.3 "Taste invitations": a "my taste this quarter" page with a short written paragraph.'],
+['s','Shared folder is the share','Share a view by sharing its iCloud Drive folder. No accounts, no server.','A friend\'s save just appears on your canvas with their initial on the corner.','e','iCloud Drive folder sharing, NSFileCoordinator (already used by the share sheet). Sync timing is Apple\'s; edits to the same file need a plain rule.',['fable','claude','repo'],'Repo 4.2 "Shared channels with provenance": every save shows who added it and why.'],
+['s','Bump and compare','When two people swap saves, Stello shows how their tastes differ.','"You lean teal and Swiss grids; Maya leans coral and editorial." A short paragraph, not a Venn diagram.','m','Tag and colour counts from both bundles, worded by the on-device model. Works offline.',['claude','repo'],'Repo 4.1 "Taste diff".'],
+['s','Same table','Arrange a Free canvas together over FaceTime.','Their finger is a small glowing dot moving your cards while you talk.','h','SharePlay (Group Activities). Both people need Stello; the rules for two people moving one card are ours to write.',['fable','claude']],
+['s','Narrated walk','A short, ordered path through saves with a spoken note on each, exported as a video or a page.','Like walking a friend through your moodboard, but they can replay it.','m','Voice recording per card, AVAssetWriter for video. A web page version needs hosting, which steps outside folders.',['claude','repo'],'Repo 5.2 "Narrated walk": "between a Twitter thread and a Pinterest board; no tool owns this."'],
+['s','Zine','Print or export a view as a small booklet: one save a page, the why-saved line as caption.','A stapled A5 zine of your Lisbon trip comes out of the printer.','e','PDFKit and the print panel on all Apple devices.',['fable','repo'],'Repo 5.3 "Print artifacts": a quarterly zine ritual.'],
+['s','Year in saves','A yearly portrait: colour strips, moods, biggest new interest, the tag you dropped.','Your own Wrapped, made from your taste, ready to post as a card.','m','Counts over your files plus the poster renderer. Gets better the longer you save.',['claude','repo'],'Repo 6.3 "Taste self-portrait" and 1.2 "Taste timeline".'],
+['s','Tap tag','Write a view link to a cheap NFC sticker on a sketchbook, sample box or studio wall.','Tap the phone to the notebook and that project\'s canvas opens.','e','Core NFC can write link tags from Stello (iPhone only). Tapping a tag only opens a link; no iPad or Mac.',['fable']],
+['s','Peek clip','A QR code or tag opens a read-only canvas for people who don\'t have Stello.','A stranger scans your poster and is browsing your moodboard in two seconds.','m','App Clip plus a hosted copy of the view on the Worker. Needs data online, which breaks "folders only", so a deliberate choice.',['fable']],
+['s','Mixtape','Send the Music saves in a view to an Apple Music playlist, with the view cover as artwork.','One button and the moodboard starts playing.','m','MusicKit playlist creation on iPhone and iPad (not Mac). Only songs found in Apple Music.',['fable']],
+['s','Sticker sheet','Every Save Cutout becomes an iMessage sticker.','You peel your saved chair off the drawer and drop it on a message.','e','Messages sticker extension reading the shared app folder. Apps can\'t add to the system Live Stickers drawer.',['fable']],
+['s','Wall','AirPlay a view to a TV or studio screen as a slow drifting board.','The studio screen quietly breathes through the project\'s references all day.','e','External display / AirPlay. A real Apple TV app is extra work.',['fable']],
+['s','Deck on Apple','Bring the web canvas Export (Figma, PDF, HTML) to the Apple apps, which only export a Package today.','Same Export button, same menu, on every device.','e','Mostly rendering what the canvas shows. Parity gap, not a new idea.',['repo'],'Repo 5.1 "One-click deck". Web part shipped Dec 2 (PR #167).'],
+['v','Ask button','A mic beside search: "the green chair I saved in spring", "videos from the Goa week".','You hold, speak, and the canvas reshuffles before you lift your thumb.','m','On-device speech (SpeechAnalyzer) turns into the search you already have: word order and time phrases shipped Dec 1. Best as filters, not "meaning", since meaning tests were weak.',['you','fable','claude','repo'],'Repo 2.1 "Vibe search" and 2.4 "Temporal phrasing".'],
+['v','Voice note','Keep holding the mic and talk: it becomes a note in your folder, with the audio beside it.','Thinking out loud on a walk, and it\'s a written item by the time you\'re home.','e','On-device transcription, saved as Markdown plus an .m4a. Over ~50 words it shows as its own item, per your written-notes rule.',['claude']],
+['v','Siri finds it','"Find the brutalist library in Stello" from anywhere.','The save rises as a glass card over whatever you were doing.','m','App Intents with items exposed to Spotlight and Siri. The "Save to Stello" action already exists; finding is the missing half. Phrases must name Stello.',['you','fable','claude','repo'],'BACKLOG "App Intents / Spotlight / Visual Intelligence", Sprint 4, still open.'],
+['v','Ask your library','Ask a question, get a short answer built only from your saves, with the cards beside it.','"What did I save about wayfinding?" gets three lines and six cards.','m','Search first, then the on-device model sums up the matches (same idea as canvas group sum-ups, PR #161). Small model, so keep answers short.',['claude','repo'],'Repo 6.2 "Synthesis pass".'],
+['v','Say why','Right after a save, speak the reason; it becomes the why-saved tag and a quote on the card.','Share a link, murmur "for the studio signage", done.','m','The share sheet can\'t use the mic, so it comes after: a notification action or the Action button.',['fable','claude','repo'],'Repo 1.1 "Intent-first recall" (why-saved shipped July, PR #30).'],
+['v','Save these tabs','"Save my open tabs as items."','Twelve tabs fold into a row of cards and Safari is clean.','m','Already possible by tap: the Safari popup has "All N tabs" (PR #126). Siri can\'t read tabs or tab groups; voice can only start it through a Shortcut on the Mac.',['you','fable','claude']],
+['v','What\'s playing','"Save this song in Stello" in a cafe or the car.','The song becomes a card with its cover colours before the chorus ends.','e','ShazamKit for music around you. Other apps\' now-playing can\'t be read; no humming.',['fable','claude']],
+['v','Drive-by','In the car: "Save this place in Stello."','You pass a building, say five words, and it\'s waiting at home.','e','The Here action spoken through Siri in CarPlay. A Stello CarPlay app isn\'t allowed.',['fable']],
+['v','Week in your ears','A two-minute spoken round-up of what you saved this week, grouped by reason.','On a walk, a calm voice reminds you what you were curious about.','m','On-device summary plus speech (Personal Voice if you allow it).',['fable','claude']],
+['v','Nod to file','A one-at-a-time review with AirPods: nod to keep, shake to skip, say a tag.','You clear the review pile while your hands hold coffee.','h','Head motion from AirPods (CMHeadphoneMotionManager) while Stello plays audio. Siri\'s own nod gesture is Apple-only.',['fable','claude','repo'],'Repo 8.5 "One-at-a-time review mode".'],
+['v','Talk to the canvas','On iPad or Mac: "group these by colour", "link these to the Kyoto ones".','The board rearranges like an assistant moving pins for you.','h','Speech plus model tool calls mapped to canvas actions. Needs solid undo; it will misfire sometimes.',['fable','claude']],
+['c','Here','Action button, Back Tap or Watch saves where you stand as a Place: name, map link and a street photo.','One press in your pocket, one tick on the wrist, the cafe is kept.','e','App Intent with location and Apple Maps place lookup. Back Tap can only run a Shortcut (we ship one); the Action button runs the intent directly. Nearest-place guess can be wrong, so offer a quick fix.',['you','fable','claude']],
+['c','Seen this before','Point Visual Intelligence at a thing; Stello shows what you already saved that looks like it, plus Save.','You aim at a lamp in a shop and three of your own saves float up.','m','iOS 26 lets apps answer Visual Intelligence searches; Vision image fingerprints for likeness. Untested on your library.',['you','fable','claude','repo'],'Repo 2.2 "Visual similarity by embedding".',1],
+['c','Wander','Start a walk; every photo, place and note joins a trail in the Dynamic Island, then becomes one Time canvas with the route.','A small glass pill counts your finds, then unfolds into the day.','m','Live Activity, location updates, Photos change watcher. Battery and background limits need care.',['fable'],'',1],
+['c','Stello camera','Camera Control or the Lock Screen opens a bare viewfinder: press to save, half-press for find similar.','The phone never unlocks; the shot drops into today\'s column.','m','Locked camera extension and Camera Control. The locked camera can\'t see your library, so "similar" needs unlock.',['you','fable','claude']],
+['c','Colour catch','Aim at a wall, fabric or sky; keep the colour and see everything you saved in it.','A glass ring fills with the paint colour and your board tints to match.','e','Camera frame plus Core Image average, matched against the pixel colours that shipped this week (PR #151). Lighting shifts colours.',['fable','claude','repo'],'Repo 8.2 "Palette view".'],
+['c','Map arrangement','Add Map next to Time, Kind and Free: Place saves on a real map.','"Everything I saved in Japan" as pins you can lasso into a view.','e','MapKit with Place items. The data exists.',['claude','repo'],'Repo 8.1 "Map view".'],
+['c','Nearby nudge','The Watch taps you when you pass a place you saved.','A double tick: "the bookshop you saved in March is 80 m left."','m','Geofences (about 20 at a time, so rotate the nearest), local notifications, Smart Stack.',['fable','claude','repo'],'Repo 3.2 "Calendar-anchored resurfacing", here by place instead of date.'],
+['c','Point to it','Hold the phone up and turn; saved places appear in the direction they are, with distance.','You sweep the skyline and cards slide in like compass needles.','m','Compass-only is easy; pinned-in-the-air AR works in a few cities only.',['fable']],
+['c','Sign reader','Photograph signage or a book cover; keep the words and a guess at the type style.','Your phone becomes a type-spotting notebook.','m','Live Text already reads every picture (PR #168). Naming the exact font is speculative; style words ("high-contrast serif") are doable.',['claude','repo'],'Repo 9.8 "Taste vocabulary teaching".'],
+['c','Screenshot catcher','Take a screenshot anywhere and Stello offers to keep it, guessing the source.','No more screenshots folder you never open.','m','Photos change watcher (needs photo access) and a nudge next time Stello opens; apps can\'t act at the moment you screenshot.',['claude','repo'],'Repo 7.1 "Screenshot-native capture".'],
+['c','Shake for a surprise','Shake to get one forgotten save that is a little off your usual taste.','A small gift from your own archive.','e','Motion shake plus open-count data you already track.',['claude','repo'],'Repo 9.11 "Taste-stretching service".'],
+['c','Keep the object','Walk around a chair or ceramic and save it as a 3D item.','You orbit it once and it sits on your canvas, spinnable.','h','Object Capture on LiDAR phones, USDZ in the folder, Quick Look. Slow, large files, fails on shiny things.',['fable','claude']],
+['c','Pencil lasso','Circle saves with Pencil to make a view; squeeze for Arrange; hover to peek.','One loose loop and the circled cards lift together.','e','Pencil interactions; squeeze needs Pencil Pro. Pairs with the queued Pencil sketching thread.',['fable']],
+['c','Focus boards','Work Focus shows only the client view; Weekend shows trips and food.','Stello already knows your mood when it opens.','e','Focus filter intent; set once in Settings.',['fable']],
+['c','Walk into the canvas','On Vision Pro, your Free canvas fills the room; pull a save off the wall to look closer.','Your moodboard as a studio you stand inside.','x','visionOS app work; Stello\'s SwiftUI helps, but it\'s a new device to build for.',['claude']]
+];
+const SRC={you:'Your idea',fable:'Fable 5.2',claude:'Claude',repo:'From repo'};
+const st={g:'all',src:'all',f:'all'};
+const esc=s=>String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const id=(x)=>'i-'+x[1].toLowerCase().replace(/[^a-z0-9]+/g,'-');
+const ok=x=>(st.g==='all'||x[0]===st.g)&&(st.src==='all'||x[6].includes(st.src))&&(st.f==='all'||x[4]===st.f);
+const flt=[['g','all','All groups'],['g','s','Sharing'],['g','v','Voice'],['g','c','Sensors'],0,['src','all','Any source'],['src','repo','From repo'],['src','fable','Fable 5.2'],['src','claude','Claude'],0,['f','all','Any effort'],['f','e','Easy'],['f','m','Medium'],['f','h','Hard']];
+const fe=document.getElementById('filters');
+function drawF(n){fe.innerHTML=flt.map(x=>x?`<button class="chip" data-k="${x[0]}" data-v="${x[1]}" aria-pressed="${st[x[0]]===x[1]}">${x[2]}</button>`:'<span class="sep"></span>').join('')+`<span class="count">${n} of ${I.length}</span>`}
+const ge=document.getElementById('groups');
+function draw(){let n=0;ge.innerHTML=Object.keys(G).map(k=>{const L=I.filter(x=>x[0]===k&&ok(x));n+=L.length;if(!L.length)return'';return`<section class="band grp" style="--gc:${G[k].c}"><div class="wrap"><h2>${G[k].n}</h2><p class="sub">${G[k].sub}</p><div class="cards">${L.map(x=>`<article class="card" id="${id(x)}"><h3>${esc(x[1])}</h3><p class="p">${esc(x[2])}</p><p class="f">${esc(x[3])}</p><p class="api"><b>${F[x[4]]}.</b> ${esc(x[5])}</p>${x[7]?`<p class="repo">${esc(x[7])}</p>`:''}<div class="meta">${x[8]?'<span class="tag star">Fable favourite</span>':''}<span class="tag ${x[4]}">${F[x[4]]}</span>${x[6].map(s=>`<span class="tag">${SRC[s]}</span>`).join('')}</div></article>`).join('')}</div></div></section>`}).join('');drawF(n)}
+fe.addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;st[b.dataset.k]=b.dataset.v;draw()});
+draw();
+const sv=document.getElementById('skysvg'),box=document.getElementById('sky');
+const C={s:[.2,.42],v:[.52,.66],c:[.8,.36]};
+function sky(){const W=box.clientWidth,H=box.clientHeight,R=Math.min(W,H)*.3;let o='';
+ for(let i=0;i<70;i++){const x=(i*97%100)/100*W,y=(i*53%100)/100*H;o+=`<circle cx="${x}" cy="${y}" r="${i%3?0.8:1.3}" fill="#fff" opacity=".25"/>`}
+ Object.keys(C).forEach(k=>{const L=I.filter(x=>x[0]===k),cx=C[k][0]*W,cy=C[k][1]*H;const P=L.map((x,j)=>{const a=j*2.4,r=R*(.25+.75*Math.sqrt((j+1)/L.length));return[cx+Math.cos(a)*r*.8,cy+Math.sin(a)*r*.65,x]});
+  o+=`<polyline points="${P.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}" fill="none" stroke="${G[k].c}" stroke-opacity=".28" stroke-width="1"/>`;
+  P.forEach((p,j)=>{const big=p[2][6].includes('you')||p[2][8];o+=`<a href="#${id(p[2])}"><title>${esc(p[2][1])}</title><circle class="${big?'tw':''}" cx="${p[0]}" cy="${p[1]}" r="${big?6:3.5}" fill="${G[k].c}" style="animation-delay:${j*.3}s"/><circle cx="${p[0]}" cy="${p[1]}" r="14" fill="transparent"/></a>`});
+  o+=`<text x="${cx}" y="${Math.min(H-8,cy+R*.75+18)}" text-anchor="middle" fill="${G[k].c}" font-family="Sora,Inter" font-size="${W<520?12:14}" font-weight="600">${G[k].n}</text>`});
+ sv.innerHTML=o}
+const ro=new ResizeObserver(sky);ro.observe(box);
+sv.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;e.preventDefault();st.g='all';st.src='all';st.f='all';draw();const t=document.querySelector(a.getAttribute('href'));if(t){t.scrollIntoView({behavior:'smooth',block:'center'});t.classList.add('hl');setTimeout(()=>t.classList.remove('hl'),1600)}});
+}</script>
+</body></html>
