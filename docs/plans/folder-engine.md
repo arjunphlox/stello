@@ -37,6 +37,7 @@ Nothing is stored twice; shared things exist once and are referenced by id.
 - **One item per thing:** links matched on the normalised URL, files on a content hash, people and places on name + aliases (+ coordinates). A repeat sighting adds to `sources:` on the existing item.
 - **Month folders:** `items/<year>/<month>/` by the real first-saved date; imports keep dates from the CSV, bookmark file or file.
 - **Ids, not paths:** renaming or moving files never breaks links.
+- **Read from the cover (Apple apps, Dec 1 2026):** `palette` (main colours as `#rrggbb`, biggest first) and `image_text` (words in the cover) come last in the header. Only the Apple apps write them; the web keeps them as they are.
 
 The v1 export from 2026-11-26 is converted once by a script at the start of phase 1.
 

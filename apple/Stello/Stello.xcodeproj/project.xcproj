@@ -84,6 +84,8 @@
             { "path": "EnrichmentPrompts.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "EnrichmentService.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "FoundationModelsEnricher.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "ImageInsights.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "ImageInsightsPass.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "MockEnricher.swift", "target-membership": [ "Stello/compile-sources" ] },
             {
               "path": "PostReader.swift",
@@ -384,6 +386,7 @@
         { "path": "SafariSaveTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "FolderWriteFixtures.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "FolderWriterTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
+        { "path": "ImageInsightsTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "ItemBundleExportTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "ItemTagTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "MasonryLayoutTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },

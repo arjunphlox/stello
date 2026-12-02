@@ -5,12 +5,13 @@
 //  On-device enrichment prompts for Apple FoundationModels (@Generable guided
 //  generation, SystemLanguageModel). Three jobs, all on-device:
 //
-//    1. Vision tags  (color / style / mood)  — from the item's cover image
+//    1. Vision tags  (style / mood)  — from the item's cover image. Colours come
+//       from the pixels instead (ImageInsights.swift), not from the model.
 //    2. Snippets     (3–5 standalone quotes) — from the page text / summary
 //    3. Why-saved    (3 kebab-case reasons)  — from the page text / summary
 //
 //  Output mirrors the Stello web app's enrichment contract exactly
-//  (src/routes/enrich.js). Vision categories are STRICTLY color / style / mood.
+//  (src/routes/enrich.js). Vision categories are STRICTLY style / mood.
 //
 //  Winning bake-off variant: "B+C hybrid" — open free-`String` tags with rich,
 //  example-laden @Guide descriptions (vocabulary stays open and emits the exact
@@ -91,7 +92,7 @@ enum EnrichmentNormalize {
     }
 }
 
-// MARK: - 1. Vision tags  (color / style / mood ONLY)
+// MARK: - 1. Vision tags  (style / mood ONLY)
 
 @available(macOS 27.0, iOS 27.0, *)
 @Generable(description: "A descriptive tag with a 0–1 weight.")
@@ -99,15 +100,13 @@ struct WeightedTag: Equatable, Sendable {
 
     @Guide(description: """
     A single lowercase tag — one word, or two words joined by a hyphen. Be SPECIFIC \
-    and DESCRIPTIVE, never generic: prefer "burgundy" over "red", "teal" over "blue", \
-    "charcoal" over "gray". No sentences, no punctuation other than an internal hyphen.
+    and DESCRIPTIVE, never generic. No sentences, no punctuation other than an internal hyphen.
     """)
     var tag: String
 
     @Guide(description: """
     How strongly this tag applies, 0.0 (barely present) to 1.0 (dominant / certain). \
-    For colors this is how much of the frame it occupies; for styles, how strongly the \
-    style reads; for moods, your confidence.
+    For styles, how strongly the style reads; for moods, your confidence.
     """, .range(0.0...1.0))
     var weight: Double
 }
@@ -115,17 +114,9 @@ struct WeightedTag: Equatable, Sendable {
 @available(macOS 27.0, iOS 27.0, *)
 @Generable(description: """
 Visual tags read directly from the cover image of a saved design reference. Exactly \
-three categories — color, style, mood — describing what the IMAGE looks like.
+two categories — style, mood — describing what the IMAGE looks like.
 """)
 struct VisionTags: Equatable, Sendable {
-
-    @Guide(description: """
-    The 2 to 4 most dominant colors, strongest first. Use SPECIFIC swatch names a \
-    designer would write down — burgundy, teal, charcoal, ivory, coral, sage, slate, \
-    amber, mustard, blush, navy, terracotta. NEVER generic "blue", "red", "green", \
-    "gray". Weight = how much of the frame that color occupies.
-    """, .count(2...4))
-    var color: [WeightedTag]
 
     @Guide(description: """
     The 1 to 3 visual styles, strongest first. Draw from design-language terms such as: \
@@ -148,7 +139,7 @@ struct VisionTags: Equatable, Sendable {
             tags.map { WeightedTag(tag: EnrichmentNormalize.tag($0.tag),
                                    weight: EnrichmentNormalize.weight($0.weight)) }
         }
-        return VisionTags(color: fix(color), style: fix(style), mood: fix(mood))
+        return VisionTags(style: fix(style), mood: fix(mood))
     }
 }
 
@@ -385,25 +376,21 @@ enum EnrichmentInstructions {
 
     static let vision = """
     You are Stello's visual tagger. You look at a single cover image from a designer's \
-    personal reference library and describe what you SEE — its colors, visual style, and \
+    personal reference library and describe what you SEE — its visual style and \
     emotional mood — so the designer can rediscover it later by feel.
 
     Rules:
-    • Return exactly three categories: color, style, mood. Never invent others.
+    • Return exactly two categories: style, mood. Never invent others (no colours).
     • Tag the IMAGE itself, not any text or logo it depicts.
-    • Colors are specific swatch names (burgundy, teal, charcoal), never generic \
-      (blue, red, gray).
     • Order each category strongest-first; weight every tag 0.0–1.0.
     • Be decisive: a confident specific tag beats a hedged generic one.
 
     Worked example — a dark editorial magazine spread, cream serif headlines on near-black \
     pages, you would return roughly:
-      color: charcoal 0.9, ivory 0.45
       style: editorial 0.85, typographic 0.6
       mood: dramatic 0.7, elegant 0.5
-    Note: colors named precisely (charcoal/ivory, not black/white), the dominant element \
-    gets the highest weight, nothing outside color/style/mood appears. Tag the provided \
-    image the same way.
+    Note: the dominant element gets the highest weight, and nothing outside style/mood \
+    appears. Tag the provided image the same way.
     """
 
     static let snippets = """
