@@ -117,6 +117,15 @@ final class CanvasStore {
 
     var slugs: Set<String> { Set(doc.cards.map(\.slug)) }
 
+    /// Each view's saves, for the counts in the view menu: the open view from its doc,
+    /// the others as the server last listed them, else this device's copy (nil = unknown).
+    func slugs(of id: String) -> [String]? {
+        if id == currentID { return doc.cards.map(\.slug) }
+        if let s = canvases.first(where: { $0.id == id })?.slugs { return s }
+        return localSlugs[id]
+    }
+    @ObservationIgnored private var localSlugs: [String: [String]] = [:]
+
     // MARK: - Local copy
 
     private static var folder: URL {
@@ -354,12 +363,13 @@ final class CanvasStore {
     /// Known canvases: the server list when signed in, plus device-only ones,
     /// so the menu works offline too (web `listCanvases`).
     func refreshList() async {
+        if !isShot { localSlugs = Self.storedDocs().mapValues { $0.cards.map(\.slug) } }
         var list = known
         if !isShot, let api = CanvasAPI.current, let remote = try? await api.list() {
             let local = list.filter { $0.id.hasPrefix("local-") }
             list = remote.map {
                 CanvasListEntry(id: $0.id, name: $0.name ?? ($0.id == Self.libraryID ? "Library canvas" : "Untitled canvas"),
-                                cards: $0.cards)
+                                cards: $0.cards, slugs: $0.slugs)
             } + local
             saveKnown(list)
         }
@@ -601,5 +611,7 @@ nonisolated struct CanvasListEntry: Codable, Identifiable, Equatable, Sendable {
     var id: String
     var name: String
     var cards: Int? = nil
+    /// The view's saves as the server listed them (not kept between launches).
+    var slugs: [String]? = nil
 }
 
