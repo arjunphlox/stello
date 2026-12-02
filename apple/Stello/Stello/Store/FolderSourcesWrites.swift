@@ -213,12 +213,19 @@ extension FolderSources {
             let stat = try FolderFiles.write(Data(text.utf8), to: root.appendingPathComponent(out.path))
             noteIndexed(folderID, out.path, id: itemID, stat)
             written[itemID] = Written(folderID: folderID, path: out.path, modified: stat.modified, size: stat.size, extra: extra)
+            if writeRefused.contains(folderID) { writeRefused.remove(folderID) }
             finishWrites([folderID])
             folderLog.info("wrote \(out.path, privacy: .public) (\(existing == nil ? "new" : "update", privacy: .public))")
             return out.path
         } catch {
             folderLog.error("write failed \(itemID, privacy: .public): \(String(describing: error), privacy: .public)")
             owe(item.id)
+            let ns = error as NSError
+            if ns.domain == NSCocoaErrorDomain && ns.code == NSFileWriteNoPermissionError, !writeRefused.contains(folderID),
+               !Self.canCreateFiles(in: root) {
+                writeRefused.insert(folderID)
+                folderLog.error("folder refuses all writes: pick it again in Folders")
+            }
             return nil
         }
     }

@@ -23,7 +23,7 @@ struct FolderButton: View {
     private var needsAttention: Bool {
         sources.folders.contains { f in
             if case .unreachable? = sources.status[f.id] { return true }
-            return false
+            return sources.writeRefused.contains(f.id)
         }
     }
 
