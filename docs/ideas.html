@@ -1,62 +1,44 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Stello wild ideas</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<title>Stello ideas</title>
 <style>
-/* VOICE: playful but plain, a designer's idea sheet.
-   IDEA: a star chart; each idea is a star, each group a constellation ("Think in constellations").
-   PICTURE: an SVG sky with three clusters, one per group; tap a star to jump to its card.
-   COLOUR and TYPE: night ground in both themes; coral = sharing, lilac = voice, sky = sensors. Sora + Inter.
-   LAYOUT: title + sky, filter row, then three bands of glass cards. */
-:root{color-scheme:dark;--bg:#0f1324;--bg2:#161b31;--ink:#eef0f7;--dim:#a3a9c2;--line:#2a3150;--s:#ff8a6a;--v:#b9a2ff;--c:#6cc4ff}
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1f1f1e);--ink:light-dark(#1f1f1e,#ececea);--dim:light-dark(#6b6a66,#a3a29d);--line:light-dark(#e5e4df,#3a3a37);--chip:light-dark(#f4f3ef,#2a2a28)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
-.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
-h1,h2{font-family:Sora,Inter,sans-serif;line-height:1.08;text-wrap:balance;margin:0}
-h1{font-size:clamp(32px,4.6vw,50px);font-weight:600}h2{font-size:clamp(24px,3vw,32px);font-weight:600}
-.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:32px;align-items:center}
-.lede{color:var(--dim);max-width:56ch;margin:14px 0 0}
-.fig{position:relative;min-height:340px}.fig>svg{position:absolute;inset:0;width:100%;height:100%}
-.key{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:18px;font-size:14px;color:var(--dim)}
-.key i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:middle}
-.bar{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(14px);border-bottom:1px solid var(--line);padding:10px max(5vw,16px)}
-.bar .wrap{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.chip{font:500 14px Inter,sans-serif;color:var(--ink);background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:999px;padding:0 14px;min-height:40px;cursor:pointer}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:28px max(5vw,16px)}.wrap{max-width:960px;margin:0 auto}
+h1,h2,h3{line-height:1.2;text-wrap:balance;margin:0;font-weight:600}
+h1{font-size:30px}h2{font-size:22px}
+.lede{color:var(--dim);max-width:65ch;margin:10px 0 0}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px max(5vw,16px)}
+.bar .wrap{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{font:inherit;font-size:14px;color:var(--ink);background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:0 12px;min-height:36px;cursor:pointer}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.chip:focus-visible{outline:2px solid var(--c);outline-offset:2px}.sep{width:1px;height:24px;background:var(--line);margin:0 4px}
+.chip:focus-visible{outline:2px solid currentColor;outline-offset:2px}.sep{width:1px;height:22px;background:var(--line);margin:0 4px}
 .count{margin-left:auto;font-size:14px;color:var(--dim)}
-.grp{border-top:1px solid var(--line)}.grp p.sub{color:var(--dim);margin:8px 0 22px;max-width:70ch}
-.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:14px}
-.card{background:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.03));border:1px solid var(--line);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:8px;scroll-margin-top:80px}
-.card:target,.card.hl{outline:2px solid var(--gc)}
-.card h3{margin:0;font:600 18px/1.25 Sora,Inter,sans-serif;color:var(--gc)}
-.card .p{margin:0}.card .f{margin:0;color:var(--dim);font-style:italic}
+.grp p.sub{color:var(--dim);margin:6px 0 16px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:12px}
+.card{border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:6px;scroll-margin-top:70px}
+.card:target{outline:2px solid var(--ink)}
+.card h3{font-size:17px}
+.card .p{margin:0}.card .f{margin:0;color:var(--dim)}
 .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:6px}
-.tag{font-size:13px;border-radius:999px;padding:2px 10px;border:1px solid var(--line);color:var(--dim);white-space:nowrap}
-.tag.e{color:#8de2b8;border-color:#2f6b55}.tag.m{color:#ffd27a;border-color:#6b5a2f}.tag.h{color:#ff9d9d;border-color:#6b3434}.tag.x{color:#c9b7ff;border-color:#4b3f75}
-.tag.star{color:var(--bg);background:var(--ink);border-color:var(--ink)}
-.api{font-size:14px;color:var(--dim);margin:0}.api b{color:var(--ink);font-weight:500}
-.repo{font-size:14px;margin:0;color:var(--ink);background:rgba(255,255,255,.05);border-radius:8px;padding:6px 10px}
-.picks ol{margin:10px 0 0;padding-left:22px;max-width:80ch}.picks li{margin:6px 0}
+.tag{font-size:13px;border-radius:6px;padding:1px 8px;background:var(--chip);color:var(--dim);white-space:nowrap}
+.api{font-size:14px;color:var(--dim);margin:0}.api b{color:var(--ink);font-weight:600}
+.repo{font-size:14px;margin:0;color:var(--dim);border-left:2px solid var(--line);padding-left:10px}
+.picks ol{margin:10px 0 0;padding-left:22px}.picks li{margin:6px 0}
 .small{font-size:14px;color:var(--dim)}
-a{color:var(--c)}
-@media(max-width:820px){.top{grid-template-columns:1fr}.fig{min-height:260px}}
-@media(prefers-reduced-motion:no-preference){.tw{animation:tw 3.4s ease-in-out infinite}@keyframes tw{50%{opacity:.45}}}
 </style></head><body>
-<header class="band"><div class="wrap top">
- <div>
-  <h1>Wild ideas for sharing, voice and sensors in Stello</h1>
-  <p class="lede">40 ideas from three sources (plus one you parked for later): a Fable 5.2 brainstorm, my own, and the July 2026 "Blue-sky possibilities" doc you saved in the repo. Each has a pitch, how it feels, and how hard it is on Apple devices. Ideas only; nothing was built.</p>
-  <div class="key"><span><i style="background:var(--s)"></i>Sharing and export</span><span><i style="background:var(--v)"></i>Voice</span><span><i style="background:var(--c)"></i>Sensors and camera</span></div>
- </div>
- <div class="fig" id="sky" aria-label="Star chart: one star per idea, grouped into three constellations"><svg id="skysvg"></svg></div>
+<header class="band"><div class="wrap">
+  <h1>Stello ideas: sharing, voice and sensors</h1>
+  <p class="lede">40 ideas from three sources (plus two you parked for later): a Fable 5.2 brainstorm, my own, and the July 2026 "Blue-sky possibilities" doc you saved in the repo. Each has a pitch, how it feels, and how hard it is on Apple devices. Ideas only; nothing was built.</p>
 </div></header>
 
 <nav class="bar" aria-label="Filters"><div class="wrap" id="filters"></div></nav>
 
 <main id="groups"></main>
 
-<section class="band grp" style="--gc:#8de2b8"><div class="wrap">
+<section class="band grp"><div class="wrap">
  <h2>Parked for later: your ideas</h2>
  <p class="sub">Saved here as you asked. You will add these later; not part of the three groups.</p>
  <div class="cards"><article class="card" id="i-live-components"><h3>Live components</h3>
@@ -137,19 +119,8 @@ const flt=[['g','all','All groups'],['g','s','Sharing'],['g','v','Voice'],['g','
 const fe=document.getElementById('filters');
 function drawF(n){fe.innerHTML=flt.map(x=>x?`<button class="chip" data-k="${x[0]}" data-v="${x[1]}" aria-pressed="${st[x[0]]===x[1]}">${x[2]}</button>`:'<span class="sep"></span>').join('')+`<span class="count">${n} of ${I.length}</span>`}
 const ge=document.getElementById('groups');
-function draw(){let n=0;ge.innerHTML=Object.keys(G).map(k=>{const L=I.filter(x=>x[0]===k&&ok(x));n+=L.length;if(!L.length)return'';return`<section class="band grp" style="--gc:${G[k].c}"><div class="wrap"><h2>${G[k].n}</h2><p class="sub">${G[k].sub}</p><div class="cards">${L.map(x=>`<article class="card" id="${id(x)}"><h3>${esc(x[1])}</h3><p class="p">${esc(x[2])}</p><p class="f">${esc(x[3])}</p><p class="api"><b>${F[x[4]]}.</b> ${esc(x[5])}</p>${x[7]?`<p class="repo">${esc(x[7])}</p>`:''}<div class="meta">${x[8]?'<span class="tag star">Fable favourite</span>':''}<span class="tag ${x[4]}">${F[x[4]]}</span>${x[6].map(s=>`<span class="tag">${SRC[s]}</span>`).join('')}</div></article>`).join('')}</div></div></section>`}).join('');drawF(n)}
+function draw(){let n=0;ge.innerHTML=Object.keys(G).map(k=>{const L=I.filter(x=>x[0]===k&&ok(x));n+=L.length;if(!L.length)return'';return`<section class="band grp"><div class="wrap"><h2>${G[k].n}</h2><p class="sub">${G[k].sub}</p><div class="cards">${L.map(x=>`<article class="card" id="${id(x)}"><h3>${esc(x[1])}</h3><p class="p">${esc(x[2])}</p><p class="f">${esc(x[3])}</p><p class="api"><b>${F[x[4]]}.</b> ${esc(x[5])}</p>${x[7]?`<p class="repo">${esc(x[7])}</p>`:''}<div class="meta">${x[8]?'<span class="tag">Fable favourite</span>':''}<span class="tag ${x[4]}">${F[x[4]]}</span>${x[6].map(s=>`<span class="tag">${SRC[s]}</span>`).join('')}</div></article>`).join('')}</div></div></section>`}).join('');drawF(n)}
 fe.addEventListener('click',e=>{const b=e.target.closest('.chip');if(!b)return;st[b.dataset.k]=b.dataset.v;draw()});
 draw();
-const sv=document.getElementById('skysvg'),box=document.getElementById('sky');
-const C={s:[.2,.42],v:[.52,.66],c:[.8,.36]};
-function sky(){const W=box.clientWidth,H=box.clientHeight,R=Math.min(W,H)*.3;let o='';
- for(let i=0;i<70;i++){const x=(i*97%100)/100*W,y=(i*53%100)/100*H;o+=`<circle cx="${x}" cy="${y}" r="${i%3?0.8:1.3}" fill="#fff" opacity=".25"/>`}
- Object.keys(C).forEach(k=>{const L=I.filter(x=>x[0]===k),cx=C[k][0]*W,cy=C[k][1]*H;const P=L.map((x,j)=>{const a=j*2.4,r=R*(.25+.75*Math.sqrt((j+1)/L.length));return[cx+Math.cos(a)*r*.8,cy+Math.sin(a)*r*.65,x]});
-  o+=`<polyline points="${P.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ')}" fill="none" stroke="${G[k].c}" stroke-opacity=".28" stroke-width="1"/>`;
-  P.forEach((p,j)=>{const big=p[2][6].includes('you')||p[2][8];o+=`<a href="#${id(p[2])}"><title>${esc(p[2][1])}</title><circle class="${big?'tw':''}" cx="${p[0]}" cy="${p[1]}" r="${big?6:3.5}" fill="${G[k].c}" style="animation-delay:${j*.3}s"/><circle cx="${p[0]}" cy="${p[1]}" r="14" fill="transparent"/></a>`});
-  o+=`<text x="${cx}" y="${Math.min(H-8,cy+R*.75+18)}" text-anchor="middle" fill="${G[k].c}" font-family="Sora,Inter" font-size="${W<520?12:14}" font-weight="600">${G[k].n}</text>`});
- sv.innerHTML=o}
-const ro=new ResizeObserver(sky);ro.observe(box);
-sv.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;e.preventDefault();st.g='all';st.src='all';st.f='all';draw();const t=document.querySelector(a.getAttribute('href'));if(t){t.scrollIntoView({behavior:'smooth',block:'center'});t.classList.add('hl');setTimeout(()=>t.classList.remove('hl'),1600)}});
 }</script>
 </body></html>
