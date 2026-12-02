@@ -126,6 +126,14 @@ struct TimeGridView: View {
     @State private var size: CGSize = .zero
     @State private var panStart: TimeGridCamera?
     @State private var pinchStart: TimeGridCamera?
+    /// Past an edge or a zoom limit right now (one haptic tap per push, Feel.swift).
+    @State private var pastLimit = false
+    #if os(macOS)
+    /// A trackpad scroll's own camera, before the edges stretch it.
+    @State private var scrollRaw: TimeGridCamera?
+    /// The canvas sprang back from an edge: the trackpad's coasting is ignored until the next scroll.
+    @State private var coastBlocked = false
+    #endif
     @State private var live = false
     @State private var liveToken = 0
     @State private var settleToken = 0
@@ -241,6 +249,39 @@ struct TimeGridView: View {
         c.x = size.width / 2 - cx * c.k
         c.y = size.height / 2 - cy * c.k
         return c
+    }
+
+    /// `clamped`, but while a finger still pulls, the canvas stretches past its edges
+    /// instead of stopping dead (Feel.rubber), with one tap as it crosses.
+    private func stretched(_ c: TimeGridCamera, zoomPast: Bool = false) -> TimeGridCamera {
+        let b = layout.bounds
+        guard b.width > 0, size.width > 0 else { return c }
+        var c = c
+        let ctr = c.centre(size)
+        let cx = Feel.rubber(ctr.x, lo: b.minX, hi: b.maxX, span: size.width / c.k)
+        let cy = Feel.rubber(ctr.y, lo: b.minY, hi: b.maxY, span: size.height / c.k)
+        c.x = size.width / 2 - cx * c.k
+        c.y = size.height / 2 - cy * c.k
+        feelLimit(zoomPast || cx != ctr.x || cy != ctr.y)
+        return c
+    }
+
+    private func feelLimit(_ past: Bool) {
+        if past && !pastLimit { Feel.tap(.edge) }
+        if past != pastLimit { pastLimit = past }
+    }
+
+    /// After a stretch: spring back inside the edges and zoom limits. False when nothing was past.
+    @discardableResult
+    private func springBack(anchor: CGPoint? = nil) -> Bool {
+        pastLimit = false
+        var t = cam
+        let k = min(maxK(size), max(minK(size), cam.k))
+        if k != cam.k { t.zoom(to: k, anchor: anchor ?? CGPoint(x: size.width / 2, y: size.height / 2)) }
+        t = clamped(t)
+        guard abs(t.x - cam.x) > 0.5 || abs(t.y - cam.y) > 0.5 || abs(t.k - cam.k) > 0.0001 else { return false }
+        fly(to: t, duration: Feel.springBack)
+        return true
     }
 
     // MARK: - Full view (a save fills the inside of the frame; web fillItem)
@@ -809,6 +850,7 @@ struct TimeGridView: View {
             Section("Arrange") {
                 ForEach(CanvasArrange.allCases) { a in
                     menuCheck(a == .free && store.show == CanvasStore.allID ? "Free · pick a view" : a.label, on: store.arrange == a) {
+                        if store.arrange != a { Feel.tap(.tick) }
                         withAnimation(.smooth(duration: 0.25)) { store.arrange = a }
                     }
                     .disabled(a == .free && store.show == CanvasStore.allID)
@@ -863,7 +905,9 @@ struct TimeGridView: View {
         filled = false
         let f = frameRect(size)
         let k = max(minK(size), min(cam.k, f.width * 0.9 / (6 * (Self.col + TimeGridLayout.gap))))
-        fly(to: .centred(on: CGPoint(x: b.x0 + (f.width / 2 - Self.inset) / k - 40, y: cam.centre(size).y), k: k, size: size), duration: 0.8)
+        fly(to: .centred(on: CGPoint(x: b.x0 + (f.width / 2 - Self.inset) / k - 40, y: cam.centre(size).y), k: k, size: size), duration: 0.8) {
+            Feel.tap(.tick)   // landed
+        }
     }
 
     private struct MenuYear: Identifiable {
@@ -1015,7 +1059,7 @@ struct TimeGridView: View {
                 c.y += v.translation.height
                 if full != nil { cam = clampedFull(c); return }
                 c.x += v.translation.width
-                cam = clamped(c)
+                cam = stretched(c)
                 pulse()
             }
             .onEnded { v in
@@ -1023,6 +1067,7 @@ struct TimeGridView: View {
                 guard panStart != nil else { return }
                 panStart = nil
                 if full != nil { return }
+                if springBack() { return }
                 var vel = CGVector(dx: v.velocity.width, dy: v.velocity.height)
                 let sp = hypot(vel.dx, vel.dy)
                 if sp > 3200 { vel.dx *= 3200 / sp; vel.dy *= 3200 / sp }
@@ -1036,14 +1081,16 @@ struct TimeGridView: View {
                 if pinchStart == nil { interrupt(); pinchStart = cam; panStart = nil; filled = false; leaveFull() }
                 guard let s = pinchStart else { return }
                 var c = s
-                c.zoom(to: min(maxK(size), max(minK(size), s.k * v.magnification)), anchor: v.startLocation)
-                cam = clamped(c)
+                let lo = minK(size), hi = maxK(size), want = s.k * v.magnification
+                c.zoom(to: Feel.rubberScale(want, lo: lo, hi: hi), anchor: v.startLocation)
+                cam = stretched(c, zoomPast: want < lo || want > hi)
                 pulse()
             }
-            .onEnded { _ in
+            .onEnded { v in
                 pinchStart = nil
+                let back = springBack(anchor: v.startLocation)
                 settled()
-                snapFill(after: 0.06)
+                snapFill(after: back ? Feel.springBack + 0.06 : 0.06)
             }
     }
 
@@ -1059,6 +1106,13 @@ struct TimeGridView: View {
     #if os(macOS)
     /// Trackpad two-finger scroll and the mouse wheel pan; ⌘ or ⌃ + scroll zooms at the pointer.
     private func scroll(_ e: NSEvent, at p: CGPoint) {
+        // Past an edge, the trackpad's coasting stops pushing and the canvas springs back
+        // at once (as a Mac scroll view does), rather than after the coast runs out.
+        if e.phase == .began { coastBlocked = false }
+        if !e.momentumPhase.isEmpty, full == nil {
+            if coastBlocked { return }
+            if pastLimit { scrollRaw = nil; coastBlocked = springBack(); return }
+        }
         interrupt()
         if full != nil { DetailViewState.shared.poke() }
         var c = cam
@@ -1070,23 +1124,39 @@ struct TimeGridView: View {
         }
         if e.modifierFlags.contains(.command) || e.modifierFlags.contains(.control) {
             leaveFull()
+            scrollRaw = nil
             let dy = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 8
-            c.zoom(to: min(maxK(size), max(minK(size), c.k * exp(dy * 0.01))), anchor: p)
+            let want = c.k * exp(dy * 0.01), lo = minK(size), hi = maxK(size)
+            feelLimit(want < lo || want > hi)
+            c.zoom(to: min(hi, max(lo, want)), anchor: p)
+            cam = clamped(c)
         } else {
             filled = false
             let m: CGFloat = e.hasPreciseScrollingDeltas ? 1 : 10
             var dx = e.scrollingDeltaX * m, dy = e.scrollingDeltaY * m
             if e.modifierFlags.contains(.shift) && dx == 0 { dx = dy; dy = 0 }
-            c.x += dx
-            c.y += dy
+            if e.hasPreciseScrollingDeltas {
+                // trackpad: stretch past the edges while the fingers push, spring back on lift
+                var r = scrollRaw ?? cam
+                r.x += dx; r.y += dy
+                scrollRaw = r
+                cam = stretched(r)
+                if e.phase == .ended || e.phase == .cancelled { scrollRaw = nil; coastBlocked = springBack() }
+            } else {
+                c.x += dx
+                c.y += dy
+                cam = clamped(c)
+            }
         }
-        cam = clamped(c)
         pulse()
         settleToken &+= 1
         let token = settleToken
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(180))
-            if settleToken == token { settled(); snapFill() }
+            guard settleToken == token else { return }
+            let back = scrollRaw != nil && springBack()
+            scrollRaw = nil
+            settled(); snapFill(after: back ? Feel.springBack + 0.02 : 0)
         }
     }
     #endif
@@ -1303,6 +1373,7 @@ struct TimeGridView: View {
         fly(to: clamped(.centred(on: CGPoint(x: card.rect.midX, y: card.rect.midY), k: outK(card.rect, size), size: size)),
             duration: 0.8) {
             glowSlug = slug
+            Feel.tap(.tick)   // landed
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(900))
                 if glowSlug == slug { glowSlug = nil }
@@ -2022,6 +2093,7 @@ extension TimeGridView {
         interrupt(); focused = true
         conDrag = (i, layout.cards[i].rect.origin)
         hoverCard = nil
+        Feel.tap(.lift)
         return true
     }
 
@@ -2029,12 +2101,15 @@ extension TimeGridView {
         guard let d = conDrag else { return }
         let o = CGPoint(x: (d.origin.x + t.width / cam.k).rounded(), y: (d.origin.y + t.height / cam.k).rounded())
         layout.move(card: d.i, to: o)
-        conSuggest = suggest(for: d.i)
+        let sg = suggest(for: d.i)
+        if let sg, sg.with != conSuggest?.with || sg.join != conSuggest?.join { Feel.tap(.tick) }   // a group box appears
+        conSuggest = sg
     }
 
     func conDrop() {
         guard let d = conDrag, var con = store.con, d.i < layout.cards.count else { conDrag = nil; return }
         conDrag = nil
+        Feel.tap(.drop)
         let card = layout.cards[d.i], slug = items[card.index].slug
         con.pos[slug] = card.rect.origin
         con.edited = true
@@ -2247,7 +2322,7 @@ extension TimeGridView {
 
     private func conMoveGroup(_ g: CanvasDoc.Group, by t: CGSize) {
         guard let con = store.con else { return }
-        if groupDrag?.id != g.id { groupDrag = (g.id, con.pos.filter { g.slugs.contains($0.key) }) }
+        if groupDrag?.id != g.id { groupDrag = (g.id, con.pos.filter { g.slugs.contains($0.key) }); Feel.tap(.lift) }
         guard let from = groupDrag?.from else { return }
         for (slug, p) in from {
             guard let i = slugIndex[slug], let ci = layout.cardOfItem[i] else { continue }
@@ -2258,6 +2333,7 @@ extension TimeGridView {
     private func conEndGroupMove(_ g: CanvasDoc.Group) {
         guard var con = store.con else { return }
         groupDrag = nil
+        Feel.tap(.drop)
         for slug in g.slugs { if let i = slugIndex[slug], let ci = layout.cardOfItem[i] { con.pos[slug] = layout.cards[ci].rect.origin } }
         con.edited = true
         store.con = con
