@@ -47,4 +47,4 @@ Moved out of `CLAUDE.md` on 2026-12-02 so it loads only when needed. The one-par
 
 ## Ideas
 
-- `docs/ideas.html` — the one list of feature ideas (sharing and export, voice, sensors and camera, plus ideas Arjun parked for later). Open it in a browser. Add new ideas there; same page as the "Stello wild ideas" artifact.
+- `docs/ideas.md` — the one list of feature ideas (insights, sharing and export, voice, sensors and camera, plus ideas Arjun parked for later). Mirrors the "Stello ideas" Claude Doc (https://claude.ai/artifact/EraEMgCsyxfVCvwSiUaLwP); update both together.
