@@ -243,12 +243,12 @@ struct StelloTests {
         #expect(await SeedData.backfillSeedCovers(in: ctx) == 0)
     }
 
-    @Test("header layout constants; window inset follows the width-based gutter")
+    @Test("header layout constants; window inset is the 20 gutter at every width")
     func headerLayoutConstants() {
         #expect(StelloLayout.macTitleBarLeadingInset == 78)
-        #expect(StelloLayout.gutter(forWidth: 1376) == 24)
-        #expect(StelloLayout.gutter(forWidth: 700) == 16)
-        #expect(StelloLayout.gutter(forWidth: 402) == 12)
+        #expect(StelloLayout.gutter(forWidth: 1376) == 20)
+        #expect(StelloLayout.gutter(forWidth: 700) == 20)
+        #expect(StelloLayout.gutter(forWidth: 402) == 20)
         #expect(StelloLayout.cardGap(forWidth: 1376) == 24)
         #expect(StelloLayout.cardGap(forWidth: 700) == 12)
         #expect(StelloLayout.windowInset == StelloLayout.gutter)

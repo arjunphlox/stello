@@ -4,7 +4,7 @@ Approved by Arjun on 2026-11-29. Source: the mapping doc "Time grid in Stello: w
 
 ## What it is
 
-One main screen on web, Mac, iPad and iPhone: a pannable, zoomable calendar of day columns, one row per week, one year at a time. The Stello card sits in last week's Thursday column, and the app opens with it filling the frame. A second view, Constellation, is the canvas for grouping saves by topic.
+One main screen on web, Mac, iPad and iPhone: a pannable, zoomable calendar of day columns, one row per week, one year at a time. The Stello card sits in last week's Thursday column, and the app opens with it filling the frame. Since Dec 1 2026 it is one Canvas: Constellation folded in as the Free arrangement (see One Canvas below).
 
 ## Decisions (Arjun, 2026-11-29)
 
@@ -64,7 +64,17 @@ Budgets: launch to first view under 1 s, no stall over 50 ms while panning on we
 - Jump menu: each year is a sub-menu of its months; every count on its label's line.
 - Only days with saves get a column: no empty-day dots, and empty weeks and rows take no room.
 
+## One Canvas (Arjun, 2026-12-01; web #147, #149; Apple #146)
+
+- One canvas, not separate ones. The top-left pill holds **Show** (All, or a saved view) and **Arrange** (Time, Kind, Free), plus Jump to.
+- Saved views (the old canvases, e.g. Aampe) are view settings over the same cards: hand-added saves now, an optional filter later. Free keeps each view's hand layout, groups and lines (the old Constellation tools).
+- Time: one row per year (single row, easy to pan). Kind: kinds side by side, newest first inside each, month boxes per kind.
+- A **Folders** button replaces the Calendar / Constellation switch. It manages folders only (add, replace, remove; an orange dot when a folder can't be reached). The Folders section left the account panel.
+- Old settings migrate: a saved Constellation opens as Free.
+- Margins 20 on every side (above).
+
 ## Still open
 
-- Apple canvas count before and after (Arjun to check the canvas list).
+- Apple canvas count before and after (count the Show list in the pill).
+- Saved-view filters, "Add to view" in the right-click menu, lines to related saves on hover in Time and Kind.
 - The Constellation's old extras (Similarity / Intent layers, notes, links, marks, export) don't show; their data stays in the canvas files.
