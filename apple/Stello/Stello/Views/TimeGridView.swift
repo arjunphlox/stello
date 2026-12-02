@@ -143,6 +143,12 @@ struct TimeGridView: View {
     @State private var lastLabelAt = Date.distantPast
     @State private var coverNext = false
     @State private var months: [TimeGridMonth] = []
+    /// Every save's slug, id and date (whole library, read in the background).
+    @State private var saves: [TimeGridSave] = []
+    /// Slugs of the saves the library on show holds (the Mac: only those in added folders).
+    @State private var shownSlugSet: Set<String> = []
+    /// A saved view was just picked: open on a year that holds its saves (web `pickYear`).
+    @State private var viewYearDue = true
     @State private var tagIndex = 0
     @State private var thumbs = TimeGridThumbs()
     @State private var covers = TimeGridCovers()
@@ -1021,9 +1027,10 @@ struct TimeGridView: View {
         Menu {
             menuCheck("Cover", on: cover) { goCover() }
             Section("Show") {
-                menuCheck("All", on: !cover && store.show == CanvasStore.allID) { Task { await store.setShow(CanvasStore.allID) } }
+                // Each with how many saves it shows (Arjun, Dec 2 2026).
+                menuCheck("All · \(libraryCount)", on: !cover && store.show == CanvasStore.allID) { Task { await store.setShow(CanvasStore.allID) } }
                 ForEach(store.canvases) { c in
-                    menuCheck(c.name, on: store.show == c.id) { Task { await store.setShow(c.id) } }
+                    menuCheck(viewCount(c.id).map { "\(c.name) · \($0)" } ?? c.name, on: store.show == c.id) { Task { await store.setShow(c.id) } }
                 }
                 Button("New view…") { saveName = ""; savePrompt = true }
             }
@@ -1063,7 +1070,7 @@ struct TimeGridView: View {
                 if showSlugs == nil, let r = TimeGridResume.load() {
                     Button("Resume · \(r.title)") { goResume(r) }
                 }
-                Button("Recent · \(showSlugs?.count ?? libraryCount) saves") { goRecent(fill: false) }
+                Button("Recent · \(showSlugs == nil ? libraryCount : months.reduce(0) { $0 + $1.count }) saves") { goRecent(fill: false) }
                 ForEach(menuYears) { y in
                     Menu("\(y.year == TimeGridDates.year(.now) ? "This year" : String(y.year)) · \(y.months.reduce(0) { $0 + $1.count })") {
                         ForEach(y.months) { m in
@@ -1447,6 +1454,7 @@ struct TimeGridView: View {
 
     private func relayout() {
         guard size.width > 0, size.height > 0 else { return }
+        pickViewYear()
         let key = "\(year):\(items.count):\(items.first?.id.uuidString ?? ""):\(datesKey):\(Int(size.width))x\(Int(size.height)):\(Int(topInset)):\(Int(bottomReserve)):\(kindArrange):\(showKey)"
         guard key != layoutKey else { return }
         let sizeChanged = layoutSize != size
@@ -1569,6 +1577,7 @@ struct TimeGridView: View {
         filled = false
         hoverCard = nil
         if kindArrange { libraryWindow?.loadAll() }
+        if showSlugs != nil { viewYearDue = true }
         // relayout() builds the new layout; put the old one back so the change animates
         let saved = layout
         layoutKey = ""
@@ -1714,18 +1723,58 @@ struct TimeGridView: View {
 
     private func refreshMonths() async {
         let container = context.container
-        let list = await Task.detached(priority: .utility) { Self.monthIndex(container: container) }.value
-        months = list
+        saves = await Task.detached(priority: .utility) { Self.allSaves(container: container) }.value
+        rebuildMonths()
     }
 
-    /// Every save's date, read on a background context so the jump menu covers the
-    /// whole library while the launch window holds only the newest weeks.
-    nonisolated private static func monthIndex(container: ModelContainer) -> [TimeGridMonth] {
+    /// The jump menu's months and the view menu's counts: the saves the library on show
+    /// holds (the Mac: only items in the added folders), and in a saved view only its saves.
+    private func rebuildMonths() {
+        var list = saves
+        if FolderSources.showsOnlyFolders {
+            let held = FolderSources.shared.held
+            list = list.filter { held.contains($0.id) }
+        }
+        shownSlugSet = Set(list.map(\.slug))
+        if let only = showSlugs { list = list.filter { only.contains($0.slug) } }
+        months = TimeGridMonth.index(list.map { ($0.slug, $0.date) })
+    }
+
+    /// How many saves view `id` shows (nil until its saves are known).
+    private func viewCount(_ id: String) -> Int? {
+        guard let list = store.slugs(of: id) else { return nil }
+        return Set(list).reduce(0) { $0 + (shownSlugSet.contains($1) ? 1 : 0) }
+    }
+
+    /// Every save's slug, id and date, read on a background context so the jump menu and
+    /// the view counts cover the whole library while the launch window holds the newest weeks.
+    nonisolated private static func allSaves(container: ModelContainer) -> [TimeGridSave] {
         let ctx = ModelContext(container)
         var d = FetchDescriptor<Item>()
-        d.propertiesToFetch = [\.slug, \.addedAt]
+        d.propertiesToFetch = [\.id, \.slug, \.addedAt]
         let all = (try? ctx.fetch(d)) ?? []
-        return TimeGridMonth.index(all.map { ($0.slug, $0.addedAt) })
+        return all.map { TimeGridSave(slug: $0.slug, id: $0.id.uuidString.lowercased(), date: $0.addedAt) }
+    }
+
+    /// A saved view opens on the year of its newest save when the year on show holds none
+    /// of them (web `pickYear`). Saves older than the launch window load first.
+    private func pickViewYear() {
+        guard viewYearDue else { return }
+        guard let only = showSlugs, !kindArrange, !constellation else { viewYearDue = false; return }
+        var newest: Date?
+        for item in items where only.contains(item.slug) {
+            if TimeGridDates.isoWeek(item.addedAt).year == year { viewYearDue = false; return }
+            if newest.map({ item.addedAt > $0 }) ?? true { newest = item.addedAt }
+        }
+        if let newest {
+            // the launch window loads newest first, so the newest loaded save is the newest
+            viewYearDue = false
+            year = TimeGridDates.isoWeek(newest).year
+        } else if let libraryWindow, libraryWindow.limit != nil {
+            libraryWindow.loadAll()   // relayout comes back here once the rest is loaded
+        } else {
+            viewYearDue = false       // the view holds nothing the library shows
+        }
     }
 
     private func rotateTaglines() async {
@@ -2124,7 +2173,8 @@ extension TimeGridView {
             // A widget was tapped on a save: open it in the detail view.
             .onChange(of: WidgetLinks.shared.openSlug, initial: true) { _, _ in takeWidgetLink() }
             .onChange(of: kindArrange) { _, _ in if !constellation { rearrange() } }
-            .onChange(of: showKey) { _, _ in if !constellation { rearrange() } }
+            .onChange(of: showKey) { _, _ in rebuildMonths(); if !constellation { rearrange() } }
+            .onChange(of: FolderSources.shared.held.count) { _, _ in rebuildMonths() }
             #if os(macOS)
             // the window buttons are part of the toolbar: they hide with it
             .onChange(of: DetailViewState.shared.chromeHidden) { _, hidden in
