@@ -1,26 +1,24 @@
 import Foundation
 import CoreGraphics
 
-/// Calendar (`grid`, the time grid) or Constellation (`canvas`). Web `stello.view`.
-/// Split was removed with the calendar (chunk 4); an old saved `split` opens
-/// Constellation, and nothing offers it any more.
-enum CanvasViewMode: String, CaseIterable, Identifiable, Sendable {
+/// Whether the canvas's saves sit where you put them (`canvas`, the Free arrangement)
+/// or are laid out by the app (`grid`: Time or Kind). Web `html.view-con`. An old saved
+/// `split` opens Free.
+enum CanvasViewMode: String, Sendable {
     case grid, split, canvas
+}
+
+/// How the one canvas lays out what it shows (Dec 1 2026, web `stello.canvas.arrange`):
+/// Time (the calendar, one row per year), Kind (a box per kind, newest first) or Free
+/// (each save where you put it, positions kept per view; needs a saved view).
+enum CanvasArrange: String, CaseIterable, Identifiable, Sendable {
+    case time, kind, free
     var id: String { rawValue }
-    /// The modes the switch offers.
-    static let offered: [CanvasViewMode] = [.grid, .canvas]
     var label: String {
         switch self {
-        case .grid: "Calendar"
-        case .split: "Split"
-        case .canvas: "Constellation"
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .grid: "calendar"
-        case .split: "rectangle.split.2x1"
-        case .canvas: "point.3.connected.trianglepath.dotted"
+        case .time: "Time"
+        case .kind: "Kind"
+        case .free: "Free"
         }
     }
 }
