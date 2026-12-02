@@ -3,6 +3,7 @@ import FoundationModels
 import SwiftData
 import Combine
 import ImageIO
+import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
 #endif
@@ -151,6 +152,9 @@ struct TimeGridView: View {
     @State private var pendingSlug: String?
     /// The full view: the card (index into layout.cards) that fills the frame.
     @State private var full: Int?
+    @State private var exportDoc: CanvasPackageDocument?
+    @State private var exporting = false
+    @State private var exportName = "stello"
     /// Full view (Arjun, Dec 2 2026): zoom in from the detail view and what's open fits the
     /// whole window, every bar hidden; zoom and pan freely. Zooming out past the fit pulls
     /// back with friction; let go past the line (75% of the fit) for the detail view again.
@@ -555,6 +559,60 @@ struct TimeGridView: View {
         }
     }
 
+    // MARK: - Export (top right)
+
+    /// Export, top right of the toolbar: a Package (Markdown, JSON, images) of what the
+    /// canvas shows now, in its arrangement, after search and filters (web `#tg-exp`).
+    private var exportButton: some View {
+        roundGlass("square.and.arrow.up", "Export") { exportPackage() }
+            .offset(x: size.width - inset - barHeight, y: toolbarTop)
+    }
+
+    private func exportPackage() {
+        var bySlug: [String: Item] = [:], rects: [String: CGRect] = [:], doc = CanvasDoc()
+        for (i, c) in layout.cards.enumerated() where !layout.ghosts.contains(i) && c.index < items.count {
+            let item = items[c.index]
+            if let matches, !matches.contains(item.slug) { continue }
+            guard bySlug[item.slug] == nil else { continue }
+            bySlug[item.slug] = item
+            rects[item.slug] = c.rect
+            doc.cards.append(.init(slug: item.slug, x: Double(c.rect.minX), y: Double(c.rect.minY)))
+        }
+        guard !doc.cards.isEmpty else { CanvasStore.shared.notice = "Nothing on the canvas to export yet"; return }
+        // Free: your groups. Kind: one box per kind. Time: one per month.
+        var families: [CanvasFamily] = []
+        let inside = { (x0: CGFloat, x1: CGFloat, y0: CGFloat, y1: CGFloat) in
+            rects.filter { $0.value.minX >= x0 && $0.value.minX < x1 && $0.value.minY >= y0 - 1 && $0.value.minY <= y1 }.map(\.key).sorted()
+        }
+        if layout.isConstellation {
+            for g in CanvasStore.shared.con?.groups ?? [] {
+                let s = g.slugs.filter { rects[$0] != nil }
+                if s.count >= 2 { families.append(CanvasFamily(id: g.id, name: g.name, groupID: g.id, slugs: s, pills: [g.name])) }
+            }
+        } else if layout.isKind {
+            for b in layout.bands {
+                let s = inside(b.x0, b.x1 + 1, -.infinity, .infinity)
+                if !s.isEmpty { families.append(CanvasFamily(id: b.name, name: b.name, slugs: s, pills: [b.name])) }
+            }
+        } else {
+            for g in layout.groups where g.kind == .month {
+                let s = inside(g.x, g.x + g.width, g.top, g.bottom)
+                if !s.isEmpty { families.append(CanvasFamily(id: g.text, name: g.text, slugs: s, pills: [g.text])) }
+            }
+        }
+        doc.groups = families.filter { $0.groupID != nil }.map { .init(id: $0.id, name: $0.name ?? "Group", slugs: $0.slugs) }
+        let arrange = layout.isConstellation ? "Free" : layout.isKind ? "Kind" : "Time"
+        doc.name = "\(showSlugs == nil ? "Stello" : CanvasStore.shared.showName) · \(arrange)"
+        do {
+            let data = try CanvasPackageExporter.makeZip(doc: doc, items: bySlug, rects: rects, families: families)
+            exportDoc = CanvasPackageDocument(data: data)
+            exportName = CanvasPackageExporter.slugName(doc.name) + ".zip"
+            exporting = true
+        } catch {
+            CanvasStore.shared.notice = "Export failed: \(error.localizedDescription)"
+        }
+    }
+
     // MARK: - Body
 
     // Constellation's and the full view's hooks wrap the body (conChrome): a function on
@@ -585,6 +643,11 @@ struct TimeGridView: View {
         .onAppear { installScaleCheck() }
         #endif
         .task { await rotateTaglines() }
+        .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .zip,
+                      defaultFilename: exportName) { result in
+            if case .failure(let e) = result { CanvasStore.shared.notice = "Export failed: \(e.localizedDescription)" }
+            exportDoc = nil
+        }
         #if DEBUG
         .task { await conScreenshotState() }
         .onChange(of: conShotToken) { _, _ in conShot() }
@@ -615,13 +678,14 @@ struct TimeGridView: View {
                     .allowsHitTesting(!open)
                     .animation(.easeOut(duration: 0.25), value: open)
             } else { a11yList(inView) }
-            if layout.isConstellation && full == nil {
+            // Free's group tints and drag lines; in every arrangement, the hovered save's lines
+            if full == nil && (layout.isConstellation || hoverCard != nil) {
                 Canvas { ctx, _ in drawCon(ctx, c, s) }.allowsHitTesting(false)
-                conGroupPills(c, f)
             }
+            if layout.isConstellation && full == nil { conGroupPills(c, f) }
             if full != nil { fullLayer(c) }
 
-            if !filled && full == nil { topPill(f) }
+            if !filled && full == nil { topPill(f); exportButton }
         }
         .frame(width: s.width, height: s.height, alignment: .topLeading)
         .clipped()
@@ -651,11 +715,20 @@ struct TimeGridView: View {
         .contentShape(Rectangle())
         .onContinuousHover { phase in
             if full != nil, case .active = phase { DetailViewState.shared.poke() }
-            guard layout.isConstellation, conDrag == nil else { if hoverCard != nil { hoverCard = nil }; return }
+            guard full == nil, conDrag == nil else { if hoverCard != nil { hoverCard = nil }; return }
             if case .active(let p) = phase { let i = layout.card(at: cam.toWorld(p)); if i != hoverCard { hoverCard = i } } else if hoverCard != nil { hoverCard = nil }
         }
         .gesture(panGesture)
         .simultaneousGesture(pinchGesture)
+        #if os(iOS)
+        // touch: a finger resting on a save shows its lines; moving or lifting it hides them
+        .simultaneousGesture(DragGesture(minimumDistance: 0).onChanged { v in
+            guard full == nil, conDrag == nil else { return }
+            let still = hypot(v.translation.width, v.translation.height) < 6
+            let i = still ? layout.card(at: cam.toWorld(v.startLocation)) : nil
+            if i != hoverCard { hoverCard = i }
+        }.onEnded { _ in if hoverCard != nil { hoverCard = nil } })
+        #endif
         .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { doubleTap(at: $0.location) })
         // touch: a tap brings the hidden detail-view chrome back
         .simultaneousGesture(SpatialTapGesture(count: 1).onEnded { _ in if full != nil { DetailViewState.shared.poke() } })
@@ -2272,23 +2345,25 @@ extension TimeGridView {
     // MARK: Drawing: group tints, the drop box, lines (screen space, thin at any zoom)
 
     func drawCon(_ ctx: GraphicsContext, _ c: TimeGridCamera, _ s: CGSize) {
-        guard let con = store.con else { return }
+        let con = layout.isConstellation ? store.con : nil
         let accent = theme.accentColor
-        for g in con.groups {
+        for g in con?.groups ?? [] {
             guard let b = groupBox(g.slugs) else { continue }
             let r = c.toScreen(b.insetBy(dx: -16, dy: -16))
             ctx.fill(Path(roundedRect: r, cornerRadius: 14), with: .color(accent.opacity(0.07)))
         }
-        if let sg = conSuggest, let b = groupBox(sg.slugs) {
+        if con != nil, let sg = conSuggest, let b = groupBox(sg.slugs) {
             let r = c.toScreen(b.insetBy(dx: -16, dy: -16)), p = Path(roundedRect: r, cornerRadius: 14)
             ctx.fill(p, with: .color(accent.opacity(0.06)))
             ctx.stroke(p, with: .color(accent), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
             tag(ctx, at: CGPoint(x: r.midX, y: r.minY - 14), (sg.join != nil ? "Drop to add to " : "Drop to group · ") + sg.name, bg: accent, fg: theme.accentContrast)
         }
-        // lines: while dragging, to nearby saves that share something; otherwise for the save under the pointer
+        // lines: while dragging (Free), to nearby saves that share something; otherwise, in every
+        // arrangement, from the save under the pointer (or finger) to its 3 closest saves on screen,
+        // each labelled with what they share (Arjun, Dec 2 2026: nothing shows at rest; web drawCon).
         conFeatures.prepare(items)
         var lines: [(a: Int, b: Int, kind: ConKind, tag: String, alpha: Double, label: Bool)] = []
-        if let d = conDrag {
+        if con != nil, let d = conDrag {
             let a = layout.cards[d.i]
             var near: [(Int, CGFloat, ConFeature)] = []
             for j in layout.cards.indices where j != d.i && !layout.ghosts.contains(j) {
@@ -2302,12 +2377,16 @@ extension TimeGridView {
             }
         } else if let h = hoverCard, h < layout.cards.count, !layout.ghosts.contains(h) {
             let a = items[layout.cards[h].index]
+            let shown = layout.cards(in: c.toWorld(CGRect(origin: .zero, size: s)))
             var all: [(Int, Double, ConFeature)] = []
-            for j in layout.cards.indices where j != h && !layout.ghosts.contains(j) {
-                let r = conFeatures.rel(a, items[layout.cards[j].index])
+            // painted (far out, many saves in view): no lines, as on the web
+            for j in shown.count <= Self.cardCap ? shown : [] where j != h && !layout.ghosts.contains(j) {
+                let b = items[layout.cards[j].index]
+                if let matches, !matches.contains(b.slug) { continue }
+                let r = conFeatures.rel(a, b)
                 if r.score >= 1.8, let best = r.best { all.append((j, r.score, best)) }
             }
-            for (j, _, f) in all.sorted(by: { $0.1 > $1.1 }).prefix(6) { lines.append((h, j, f.kind, f.tag, 0.95, true)) }
+            for (j, _, f) in all.sorted(by: { $0.1 > $1.1 }).prefix(3) { lines.append((h, j, f.kind, f.tag, 0.95, true)) }
         }
         for l in lines {
             let ra = c.toScreen(layout.cards[l.a].rect), rb = c.toScreen(layout.cards[l.b].rect)
