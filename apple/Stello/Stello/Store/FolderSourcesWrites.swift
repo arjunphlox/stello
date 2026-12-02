@@ -102,7 +102,11 @@ extension FolderSources {
     /// never stays only in the library.
     var pendingWrites: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: Self.pendingKey) ?? []) }
-        set { UserDefaults.standard.set(Array(newValue).sorted(), forKey: Self.pendingKey) }
+        set {
+            UserDefaults.standard.set(Array(newValue).sorted(), forKey: Self.pendingKey)
+            if unsavedCount != newValue.count { unsavedCount = newValue.count }
+            if newValue.isEmpty, lastWriteError != nil { lastWriteError = nil }
+        }
     }
 
     func owe(_ itemID: UUID) { owe([itemID]) }
@@ -220,6 +224,7 @@ extension FolderSources {
         } catch {
             folderLog.error("write failed \(itemID, privacy: .public): \(String(describing: error), privacy: .public)")
             owe(item.id)
+            lastWriteError = Self.plainWords(error)
             let ns = error as NSError
             if ns.domain == NSCocoaErrorDomain && ns.code == NSFileWriteNoPermissionError, !writeRefused.contains(folderID),
                !Self.canCreateFiles(in: root) {

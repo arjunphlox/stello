@@ -161,6 +161,14 @@
         <div class="bottom-bar" role="toolbar" aria-label="Library controls">
           <button class="bar-btn bar-btn-avatar" id="settings-btn" type="button" title="Settings" data-icon="user-circle" aria-label="Settings"></button>
           <button class="bar-btn bar-folders" id="folders-btn" type="button" title="Folders" aria-label="Folders"></button>
+          <div class="bar-unsaved" id="unsaved" hidden>
+            <button class="bar-btn bar-pill" id="unsaved-btn" type="button" aria-haspopup="dialog" aria-expanded="false"></button>
+            <div class="unsaved-pop" id="unsaved-pop" role="dialog" hidden>
+              <p class="unsaved-title"></p>
+              <p class="unsaved-why"></p>
+              <button class="unsaved-fix" type="button"></button>
+            </div>
+          </div>
           <label class="bar-search">
             <span class="bar-search-icon" data-icon="magnifying-glass" aria-hidden="true"></span>
             <input type="search" class="search-input" id="search-input" placeholder="Search" aria-label="Search items" autocomplete="off">
@@ -179,9 +187,9 @@
 <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.5/dist/gsap.min.js"></script>
 <script src="feel.js?v=1"></script>
 <script src="panel-layout.js?v=3"></script>
-<script src="folders.js?v=2"></script>
+<script src="folders.js?v=3"></script>
 <script src="offline.js?v=2"></script>
-<script src="app.js?v=72"></script>
+<script src="app.js?v=73"></script>
 <script src="canvas.js?v=12"></script>
 <script src="timegrid.js?v=5"></script>
 <script src="canvas-export.js?v=2" defer></script>
