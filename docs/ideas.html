@@ -1,31 +1,33 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Stello ideas</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600&family=Lora:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1f1f1e);--ink:light-dark(#1f1f1e,#ececea);--dim:light-dark(#6b6a66,#a3a29d);--line:light-dark(#e5e4df,#3a3a37);--chip:light-dark(#f4f3ef,#2a2a28)}
+:root{color-scheme:light dark;--bg:light-dark(#faf9f5,#141413);--ink:light-dark(#141413,#faf9f5);--dim:light-dark(#5e5d59,#b0aea5);--line:light-dark(#e8e6dc,#3d3d3a);--chip:light-dark(#f0eee6,#262624);--acc:#d97757}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 Lora,Georgia,serif;overflow-x:clip}
 .band{padding:28px max(5vw,16px)}.wrap{max-width:960px;margin:0 auto}
-h1,h2,h3{line-height:1.2;text-wrap:balance;margin:0;font-weight:600}
+h1,h2,h3{font-family:Poppins,Arial,sans-serif;line-height:1.2;text-wrap:balance;margin:0;font-weight:600}
 h1{font-size:30px}h2{font-size:22px}
 .lede{color:var(--dim);max-width:65ch;margin:10px 0 0}
 .bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px max(5vw,16px)}
 .bar .wrap{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.chip{font:inherit;font-size:14px;color:var(--ink);background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:0 12px;min-height:36px;cursor:pointer}
-.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip{font:500 14px Poppins,Arial,sans-serif;color:var(--ink);background:var(--chip);border:1px solid var(--line);border-radius:8px;padding:0 12px;min-height:36px;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--acc);color:#fff;border-color:var(--acc)}
 .chip:focus-visible{outline:2px solid currentColor;outline-offset:2px}.sep{width:1px;height:22px;background:var(--line);margin:0 4px}
-.count{margin-left:auto;font-size:14px;color:var(--dim)}
+.count{margin-left:auto;font:14px Poppins,Arial,sans-serif;color:var(--dim)}
 .grp p.sub{color:var(--dim);margin:6px 0 16px}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,280px),1fr));gap:12px}
 .card{border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:6px;scroll-margin-top:70px}
-.card:target{outline:2px solid var(--ink)}
+.card:target{outline:2px solid var(--acc)}
+.card{background:light-dark(#fff,#1f1e1d)}
 .card h3{font-size:17px}
 .card .p{margin:0}.card .f{margin:0;color:var(--dim)}
 .meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:auto;padding-top:6px}
-.tag{font-size:13px;border-radius:6px;padding:1px 8px;background:var(--chip);color:var(--dim);white-space:nowrap}
+.tag{font:13px Poppins,Arial,sans-serif;border-radius:6px;padding:1px 8px;background:var(--chip);color:var(--dim);white-space:nowrap}
 .api{font-size:14px;color:var(--dim);margin:0}.api b{color:var(--ink);font-weight:600}
-.repo{font-size:14px;margin:0;color:var(--dim);border-left:2px solid var(--line);padding-left:10px}
+.repo{font-size:14px;margin:0;color:var(--dim);border-left:2px solid var(--acc);padding-left:10px}
 .picks ol{margin:10px 0 0;padding-left:22px}.picks li{margin:6px 0}
 .small{font-size:14px;color:var(--dim)}
 </style></head><body>
