@@ -168,13 +168,13 @@ struct TagFilterContent: View {
         } label: {
             HStack(spacing: 4) {
                 Text(row.name)
-                    .font(.karst(.footnote, weight: .medium))
+                    .font(.karst(size: StelloLayout.pillFontSize, weight: .medium))
                 Text("\(row.count)")
                     .font(.karst(.caption2))
                     .opacity(0.6)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
+            .padding(.horizontal, StelloLayout.pillPadding)
+            .frame(height: StelloLayout.pillHeight)
             .foregroundStyle(theme.textPrimary)
             .background(isActive ? theme.accentSubtle : theme.backgroundSubtle)
             .clipShape(Capsule())

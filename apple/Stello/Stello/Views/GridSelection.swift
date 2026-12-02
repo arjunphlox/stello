@@ -523,7 +523,7 @@ struct GridSelectionBar: View {
     private var countPill: some View {
         HStack(spacing: 8) {
             Text("\(selection.count) selected")
-                .font(.karst(size: compactPhone ? 16 : 14, weight: .medium))
+                .font(.karst(size: StelloLayout.pillFontSize, weight: .medium))
                 .foregroundStyle(theme.textPrimary)
                 .monospacedDigit()
                 .lineLimit(1)
@@ -532,11 +532,11 @@ struct GridSelectionBar: View {
                 if selection.allSelected { selection.clear() } else { selection.selectAll() }
             }
             .buttonStyle(.plain)
-            .font(.karst(size: compactPhone ? 16 : 14))
+            .font(.karst(size: StelloLayout.pillFontSize))
             .foregroundStyle(theme.accentColor)
             .keyboardShortcut("a", modifiers: .command)
         }
-        .padding(.horizontal, compactPhone ? 18 : 16)
+        .padding(.horizontal, StelloLayout.pillPadding)
         .frame(height: height)
         .frame(minWidth: 120, maxWidth: .infinity)
         .background { glass(Capsule()) }
@@ -693,10 +693,10 @@ struct BulkTagEditor: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Remove \(tag.name) from these items")
         }
-        .font(.karst(size: 13))
-        .padding(.leading, 10)
-        .padding(.trailing, 4)
-        .padding(.vertical, 3)
+        .font(.karst(size: StelloLayout.pillFontSize))
+        .padding(.leading, StelloLayout.pillPadding)
+        .padding(.trailing, 8)
+        .frame(height: StelloLayout.pillHeight)
         .overlay(Capsule().stroke(theme.border, lineWidth: 1))
         .help(Self.categoryLabels[tag.category] ?? tag.category)
     }
