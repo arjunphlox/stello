@@ -450,13 +450,6 @@ nonisolated struct TimeGridLayout {
     }
 }
 
-/// One save as the jump menu and the view counts need it (id lowercased).
-nonisolated struct TimeGridSave: Sendable, Equatable {
-    let slug: String
-    let id: String
-    let date: Date
-}
-
 /// A month in the jump menu: how many saves, and the newest one to fly to.
 nonisolated struct TimeGridMonth: Identifiable, Sendable, Equatable {
     let year: Int
