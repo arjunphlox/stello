@@ -9,7 +9,7 @@ import UIKit
 #endif
 
 /// "Save to Stello": one save action for everything outside the app window (Shortcuts,
-/// Siri, Spotlight, the Action button, and later the Control Centre button). It runs inside
+/// Siri, Spotlight and the Action button). It runs inside
 /// the app, in the background, so the save writes its file into the folder that takes new
 /// saves and syncs through iCloud straight away. Given nothing, it saves what was copied.
 struct SaveToStelloIntent: AppIntent {

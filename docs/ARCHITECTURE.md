@@ -33,6 +33,9 @@ Moved out of `CLAUDE.md` on 2026-12-02 so it loads only when needed. The one-par
 | `engine/index.js` + `src/routes/read.js` | The engine with no storage: `read()` a link into a folder-v2 item header, rule tags, related, dedupe, folder formats. Worker: stateless `POST /api/read`, `GET /api/fetch-image` |
 | `src/routes/pair.js` + `pair.html` | Pair a plugin or MCP client: code → approve in Stello → device token |
 | `apple/Stello/StelloWidgets/` + `Stello/Widgets/` | Apple Home Screen / Mac desktop widget "Pictures" (one picture at a time from All or a canvas, timing in Edit widget). The app writes an open JSON cache + thumbnails to the App Group (`WidgetCacheWriter`, format `WidgetSnapshot`); `stello://item/<slug>` links open the detail view (`WidgetLinks`). Shared extension for all widgets and controls |
+| `apple/Stello/Stello/Capture/SaveToStelloIntent.swift` | Apple saves from outside the window: "Save to Stello" (Shortcuts, Siri, Spotlight); runs in the app, write the folder file at once (`QuickSave`) |
+| `apple/Stello/Stello/Store/ExtensionFolderWrites.swift` + `FolderItemWire.swift` | The iPhone/iPad share sheet writes the item file into the new-saves folder itself (coordinated, so iCloud uploads it); the app adopts those writes. `FolderItemWire` is the item-to-file wire shared by app and extension |
+| `apple/Stello/StelloWidgets/AddLockWidget.swift` | Lock Screen "Add to Stello" widget (opens `stello://capture`), in the shared StelloWidgets bundle |
 
 ## Maintenance Scripts
 

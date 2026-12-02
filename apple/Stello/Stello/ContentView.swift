@@ -85,6 +85,13 @@ struct ContentView: View {
             theme.background.ignoresSafeArea()
         }
         .environment(\.font, .karst(.body))
+        // The Lock Screen widget on iPad: open the add panel (iPhone: MasonryGridView's sheet).
+        .onChange(of: WidgetLinks.shared.openCapture, initial: true) { _, open in
+            guard open, isRegular else { return }
+            WidgetLinks.shared.openCapture = false
+            selectedItem = nil
+            panelContent = .import
+        }
         #if DEBUG
         .task { await ScaleCheck.run(context: context) }
         #endif
