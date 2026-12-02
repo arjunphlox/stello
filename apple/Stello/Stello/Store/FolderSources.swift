@@ -379,6 +379,16 @@ final class FolderSources {
         return url
     }
 
+    /// The copy people use: on the Mac the app in /Applications, not a build copy run from
+    /// a build folder. iPhone and iPad: always.
+    nonisolated static var isInstalledCopy: Bool {
+        #if os(macOS)
+        return Bundle.main.bundlePath.hasPrefix("/Applications/")
+        #else
+        return true
+        #endif
+    }
+
     /// Writes and removes a small hidden file: true when macOS lets Stello write here.
     nonisolated static func canCreateFiles(in root: URL) -> Bool {
         let probe = root.appendingPathComponent(".stello-write-check")
@@ -410,7 +420,10 @@ final class FolderSources {
                 folderLog.error("folder \(folder.name, privacy: .public) refuses writing: pick it again in Folders")
             }
         }
-        if stale, let fresh = Self.makeBookmark(url),
+        // Only the installed app renews a stale bookmark. Build copies share its sandbox
+        // data; one renewing it (Dec 1 2026) left a bookmark the installed app could read
+        // through but not write through.
+        if stale, Self.isInstalledCopy, let fresh = Self.makeBookmark(url),
            let i = folders.firstIndex(where: { $0.id == folder.id }) {
             folders[i].bookmark = fresh
             persist()
