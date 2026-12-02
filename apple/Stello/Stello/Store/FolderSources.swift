@@ -342,9 +342,13 @@ final class FolderSources {
     /// iPhone follow in part 2 and still show the whole library.
     static var showsOnlyFolders: Bool {
         #if os(macOS)
-        true
+        #if DEBUG
+        // Screenshot runs use a throwaway store with sample items and no folders.
+        if ProcessInfo.processInfo.arguments.contains("-screenshotCleanStore") { return false }
+        #endif
+        return true
         #else
-        false
+        return false
         #endif
     }
 

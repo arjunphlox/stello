@@ -6,7 +6,7 @@ enum StelloStore {
     static let cloudKitContainerID = "iCloud.com.arjunphlox.Stello"
 
     /// The app's own container, set at launch, for work that runs without a window
-    /// (App Intents: Shortcuts, Siri, Spotlight, Control Centre).
+    /// (App Intents: Shortcuts, Siri, Spotlight).
     nonisolated(unsafe) static var live: ModelContainer?
 
     /// Item IDs already counted as opened this app session (in-memory debounce).

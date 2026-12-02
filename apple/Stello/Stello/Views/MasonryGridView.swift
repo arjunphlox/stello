@@ -237,6 +237,12 @@ struct MasonryGridView: View {
             .equatable()
         }
         .modifier(BulkActionPresenters(selection: selection, libraryWindow: libraryWindow, theme: theme))
+        // The Lock Screen widget on iPhone: open the add sheet.
+        .onChange(of: WidgetLinks.shared.openCapture, initial: true) { _, open in
+            guard open, onImport == nil else { return }
+            WidgetLinks.shared.openCapture = false
+            showCapture = true
+        }
         .sheet(isPresented: $showCapture) {
             CaptureSheet()
                 .environment(\.appTheme, theme)
@@ -374,6 +380,10 @@ struct MasonryGridView: View {
         }
         .animation(.smooth(duration: 0.2), value: selection.isActive)
         .animation(.smooth(duration: 0.2), value: fullItem?.persistentModelID)
+        // the full view hides every bar (Arjun, Dec 2 2026)
+        .opacity(DetailViewState.shared.fullView ? 0 : 1)
+        .allowsHitTesting(!DetailViewState.shared.fullView)
+        .animation(.easeOut(duration: 0.2), value: DetailViewState.shared.fullView)
         // Embed: leading pad compensates the gutter now included in the grid column
         // (see gridScrollContent); trailing sits flush with the column. iPhone: the
         // grid's own 12pt gutter on both sides, so the bar lines up with the cards.
