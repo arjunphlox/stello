@@ -6,7 +6,7 @@ import WidgetKit
 import os
 
 /// Keeps the widget's cache (`WidgetSnapshot`) in step with the library: a daily mix of
-/// pictures for All, the pictures on each canvas kept on this device, and their thumbnails.
+/// pictures for All, the pictures on each saved view (this device's copies plus the server's), and their thumbnails.
 /// Runs off the main thread, a minute after changes settle, when
 /// the app goes to the background, and once at launch. Widgets reload only when the
 /// cache really changed.
@@ -59,14 +59,39 @@ final class WidgetCacheWriter {
         defer { running = false }
         repeat {
             again = false
-            let docs = CanvasStore.storedDocs()
-            let order = CanvasStore.shared.canvases.map { ($0.id, $0.name) }
             let open = CanvasStore.shared.currentID
+            var docs = CanvasStore.storedDocs()
+            var order = CanvasStore.shared.canvases.map { ($0.id, $0.name) }
+            // Views never opened on this device live only on the server: fetch those too.
+            let (server, names) = await serverDocs()
+            for (id, doc) in server where id != open || docs[id] == nil { docs[id] = doc }
+            order += names.filter { n in !order.contains { $0.0 == n.0 } }
             let changed = await Task.detached(priority: .utility) {
                 Self.write(container: container, docs: docs, order: order, open: open, now: .now)
             }.value
             if changed { WidgetCenter.shared.reloadAllTimelines() }
         } while again
+    }
+
+    /// Server copies of every saved view, by id, plus the server's names in its order.
+    /// Fetches a view again only when its rev changed; offline keeps the last copies.
+    private var fetched: [String: (rev: Int, doc: CanvasDoc)] = [:]
+    private var fetchedNames: [(String, String)] = []
+
+    private func serverDocs() async -> ([String: CanvasDoc], [(String, String)]) {
+        if let api = CanvasAPI.current, let list = try? await api.list() {
+            var next: [String: (rev: Int, doc: CanvasDoc)] = [:]
+            for s in list where !s.id.hasPrefix("local-") {
+                if let old = fetched[s.id], old.rev == s.rev {
+                    next[s.id] = old
+                } else if let project = try? await api.get(s.id), let doc = project.doc {
+                    next[s.id] = (project.rev, doc)
+                }
+            }
+            fetched = next
+            fetchedNames = list.compactMap { s in s.name.map { (s.id, $0) } }
+        }
+        return (fetched.mapValues(\.doc), fetchedNames)
     }
 
     // MARK: - Building the cache
