@@ -17,7 +17,10 @@ final class WidgetLinks {
         guard let link = WidgetCache.parse(url) else { return url.scheme == "stello" }
         switch link {
         case .item(let slug):
-            CanvasStore.shared.viewMode = .grid
+            let store = CanvasStore.shared
+            store.viewMode = .grid
+            // A save outside the view on screen: show All so the calendar can open it.
+            if store.show != CanvasStore.allID, !store.slugs.contains(slug) { store.show = CanvasStore.allID }
             openSlug = slug
         case .capture:
             openCapture = true

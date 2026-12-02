@@ -1842,10 +1842,10 @@ extension TimeGridView {
     fileprivate func conChrome<V: View>(_ v: V) -> some View {
         v
             .onChange(of: constellation) { _, on in switchView(on); takeWidgetLink() }
-            .onChange(of: kindArrange) { _, _ in if !constellation { rearrange() } }
-            .onChange(of: showKey) { _, _ in if !constellation { rearrange() } }
             // A widget was tapped on a save: open it in the detail view.
             .onChange(of: WidgetLinks.shared.openSlug, initial: true) { _, _ in takeWidgetLink() }
+            .onChange(of: kindArrange) { _, _ in if !constellation { rearrange() } }
+            .onChange(of: showKey) { _, _ in if !constellation { rearrange() } }
             #if os(macOS)
             // the window buttons are part of the toolbar: they hide with it
             .onChange(of: DetailViewState.shared.chromeHidden) { _, hidden in
