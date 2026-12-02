@@ -68,6 +68,10 @@ html:not(.view-calendar) #tg { display: none; }
 .tg-op.hov .card-review-label { max-width: 60px; }
 .tg-op:has(.card-review-badge) .card-url-pill { max-width: calc(100% - 44px); }
 .tg-card .card-glyph-tile { height: 100%; min-height: 0; }
+/* A plain card (a folder file Stello can't read yet): file name and a short note under the icon. */
+.card-plain-tile { flex-direction: column; gap: 6px; padding: 12px; text-align: center; }
+.card-plain-name { font-size: 13px; line-height: 1.3; color: var(--text); overflow-wrap: anywhere; max-width: 100%; }
+.card-plain-note { font-size: 11px; line-height: 1.3; color: var(--text-dim); }
 .tg-card .card-glyph { transform: scale(var(--tg-inv, 1)); }
 @media (hover: hover) { .tg-card:hover .card-glyph-tile { filter: brightness(.175); } }
 #tg.painting .tg-op { display: none; }
