@@ -13,7 +13,7 @@ import os
 /// - The app takes those notes into its own record (`FolderSources.adoptExtensionWrites`),
 ///   so it treats the file as its own and never makes a second copy.
 enum ExtensionFolderWrites {
-    static let groupID = "group.com.arjunphlox.Stello"
+    static let groupID = AppIdentity.appGroup
     private static let targetKey = "stello.extensionWrites.target"
 
     /// The folder that takes new saves, as the extension needs it.
