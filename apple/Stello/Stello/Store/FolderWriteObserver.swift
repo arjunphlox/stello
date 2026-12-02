@@ -63,6 +63,8 @@ final class FolderWriteObserver {
         defer { running = false }
         // Share-sheet saves already wrote their file: take those first, so they aren't written twice.
         FolderSources.shared.adoptExtensionWrites()
+        // Once a day: can every folder still be written to? (plan step 2)
+        FolderSources.shared.dailyWriteCheck()
         // Writes a folder refused earlier (or that had nowhere to go): try them again.
         FolderSources.shared.oweCatchUpOnce(context: container.mainContext)
         await FolderSources.shared.writePending(context: container.mainContext)
