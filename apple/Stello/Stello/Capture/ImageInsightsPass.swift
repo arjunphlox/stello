@@ -34,16 +34,18 @@ enum ImageInsightsPass {
 
     /// Reads every item still waiting. True when it handled any.
     ///
-    /// The waiting list is fetched once, as ids only, so each item costs one lookup on the
+    /// The waiting list is fetched once (the version loaded only), so each item costs one lookup on the
     /// main thread (fetching items again per step grew with the library: ~7,800 items made
     /// the iPhone crawl, Dec 2 2026). Decoding and Vision run off the main thread.
     static func drain(context: ModelContext) async -> Bool {
         let current = ImageInsights.version
-        let descriptor = FetchDescriptor<Item>(
+        var descriptor = FetchDescriptor<Item>(
             predicate: #Predicate<Item> { $0.imageInsightsVersion < current },
             sortBy: [SortDescriptor(\.addedAt, order: .reverse)]
         )
-        guard let ids = try? context.fetchIdentifiers(descriptor), !ids.isEmpty else { return false }
+        // Only the version is loaded here; each item's rest loads when its turn comes.
+        descriptor.propertiesToFetch = [\.imageInsightsVersion]
+        guard let ids = (try? context.fetch(descriptor))?.map(\.persistentModelID), !ids.isEmpty else { return false }
         var unsaved = 0
         var lastSave = ContinuousClock.now
         var handled = 0
