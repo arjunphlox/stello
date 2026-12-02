@@ -207,6 +207,7 @@
             { "path": "FolderSourcesWrites.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "FolderSourcesRead.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "FolderReader.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "FolderShow.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "FolderWriteObserver.swift", "target-membership": [ "Stello/compile-sources" ] },
             {
               "path": "FolderWriter.swift",
@@ -398,6 +399,8 @@
         { "path": "FolderSourcesTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "FolderReadFixtures.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "FolderReaderTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
+        { "path": "FolderShowFixtures.swift", "target-membership": [ "StelloTests/compile-sources" ] },
+        { "path": "FolderShowTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "SafariSaveTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "FolderWriteFixtures.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "FolderWriterTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
