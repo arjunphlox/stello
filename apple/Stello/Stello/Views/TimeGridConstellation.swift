@@ -177,25 +177,6 @@ extension CanvasStore {
             d.groups = c.groups.filter { $0.slugs.count >= 2 }
         }
     }
-
-    /// Save as: a new canvas named `name` with what Constellation shows, opened.
-    func conSaveAs(_ name: String) async {
-        guard var c = con else { return }
-        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !n.isEmpty else { return }
-        await newCanvas(copy: false)
-        let k = Self.conScale
-        change { d in
-            d.name = n
-            d.cards = c.pos.map { .init(slug: $0.key, x: Double((($0.value.x - c.off.x) / k).rounded()), y: Double((($0.value.y - c.off.y) / k).rounded())) }
-            d.groups = c.groups.filter { $0.slugs.count >= 2 }
-        }
-        remember(currentID, n)
-        c.id = currentID; c.name = n; c.edited = true
-        con = c
-        notice = "Saved as “\(n)”"
-        await refreshList()
-    }
 }
 
 extension CanvasStore {

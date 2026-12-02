@@ -20,7 +20,7 @@ struct TimeGridLayoutTests {
         #expect(D.weekday(D.monday(year: 2026, week: 48)) == 1)
     }
 
-    @Test("Home year: the Stello card sits on the world origin, rows grow to fit")
+    @Test("Home year: one row, the Stello card on the world origin")
     func homeLayout() {
         let now = date(2026, 11, 29)
         let entries = (0..<5).map { TimeGridLayout.Entry(index: $0, date: date(2026, 11, 20, 8 + $0), height: 100) }
@@ -34,8 +34,12 @@ struct TimeGridLayoutTests {
         #expect(day.count == 5)
         #expect(day.first?.date ?? .distantPast > day.last?.date ?? .distantFuture)
         #expect(day[1].rect.minY - day[0].rect.maxY == TimeGridLayout.gap)
-        // Every day of the year has a column: saves or an empty box.
-        #expect(l.groups.filter { $0.kind == .day }.count == 53 * 7)
+        // Only days with saves (and the Stello day) get a column.
+        #expect(l.groups.filter { $0.kind == .day }.count == 3)
+        // One row for the year: March sits left of November, on the same line.
+        let march = l.cards.first { $0.index == 5 }!
+        #expect(march.rect.maxX < day[0].rect.minX)
+        #expect(abs(march.rect.midY - day[2].rect.midY) < 400)
         #expect(l.cards(in: l.bounds).count == 6)
         if let i = l.cardOfItem[5] {
             #expect(l.card(at: CGPoint(x: l.cards[i].rect.midX, y: l.cards[i].rect.midY)) == i)

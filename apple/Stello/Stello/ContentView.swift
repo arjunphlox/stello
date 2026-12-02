@@ -61,8 +61,6 @@ struct ContentView: View {
     @State private var scrollOffset: CGFloat = 0
     @State private var isResizingPanel = false
     @State private var isDropTargeted = false
-    @State private var showCompactSettings = false
-    @State private var showCompactCapture = false
     private var canvasStore: CanvasStore { .shared }
 
     private var isRegular: Bool { hSizeClass == .regular }
@@ -427,51 +425,14 @@ struct ContentView: View {
         NavigationStack {
             // Phones keep the 12pt gutter and card gap (web, under 500px).
             let _ = StelloLayout.applyWidth(0)
-            // Phones: the calendar, and Constellation on its same stage (prototype).
-            if true {
-                MasonryGridView(
-                    catalogItems: shownItems,
-                    selectedTagNames: $selectedTagNames,
-                    needsReviewOnly: $needsReviewOnly,
-                    onCardTap: { selectedItem = $0 },
-                    isDropTargeted: isDropTargeted
-                )
-            } else {
-                // The canvas (and its dot grid) runs under the status bar, as the grid
-                // does; the chip and the canvas's own top overlays sit below it.
-                CanvasView(showsZoom: false, topInset: compactSafeTop, onOpen: openFromCanvas)
-                    .ignoresSafeArea(edges: [.top, .bottom])
-                    .overlay(alignment: .topLeading) {
-                        StelloHeaderView(itemCount: libraryCount, chip: true)
-                            .padding(.leading, StelloLayout.windowInset)
-                            .padding(.top, compactSafeTop + StelloLayout.windowInset)
-                            .ignoresSafeArea(edges: .top)
-                    }
-                    .overlay(alignment: .bottom) {
-                        CanvasBottomBar(
-                            compactPhone: true,
-                            onAdd: { showCompactCapture = true },
-                            onSettings: { showCompactSettings = true }
-                        )
-                        .padding(.horizontal, StelloLayout.windowInset)
-                        .padding(.bottom, StelloLayout.bottomEdgeGap())
-                        .ignoresSafeArea(edges: .bottom)
-                    }
-                    #if os(iOS)
-                    .navigationBarHidden(true)
-                    #endif
-                    .sheet(isPresented: $showCompactSettings) {
-                        SettingsView()
-                            .environment(\.appTheme, theme)
-                            .environment(UserProfileStore.shared)
-                            .preferredColorScheme(theme.colorScheme)
-                    }
-                    .sheet(isPresented: $showCompactCapture) {
-                        CaptureSheet()
-                            .environment(\.appTheme, theme)
-                            .preferredColorScheme(theme.colorScheme)
-                    }
-            }
+            // Phones: the one canvas (Time, Kind or Free on the same stage).
+            MasonryGridView(
+                catalogItems: shownItems,
+                selectedTagNames: $selectedTagNames,
+                needsReviewOnly: $needsReviewOnly,
+                onCardTap: { selectedItem = $0 },
+                isDropTargeted: isDropTargeted
+            )
         }
         #if os(iOS)
         .toolbarBackground(.hidden, for: .navigationBar)
