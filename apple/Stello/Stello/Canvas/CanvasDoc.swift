@@ -49,6 +49,9 @@ nonisolated struct CanvasDoc: Codable, Equatable, Sendable {
         var id: String
         var name: String
         var slugs: [String]
+        /// One or two lines on what ties the group together, written on request by the
+        /// on-device model (Apple apps); kept in the canvas file.
+        var summary: String?
     }
     struct Note: Codable, Equatable, Sendable {
         var id: String

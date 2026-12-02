@@ -135,3 +135,14 @@ test('MCP: initialize, tools/list, search and add_to_project', async () => {
   assert.ok(!link.result.isError);
   assert.equal((await getProject(db, U, LIBRARY_ID)).doc.links[0].source, 'mcp');
 });
+
+test('normalizeDoc keeps a group sum-up and drops a non-string one', () => {
+  const doc = normalizeDoc({
+    groups: [
+      { id: 'g1', name: 'Labels', slugs: ['a', 'b'], summary: 'Old-pharmacy labels.' },
+      { id: 'g2', name: 'Other', slugs: ['c', 'd'], summary: 42 },
+    ],
+  });
+  assert.equal(doc.groups[0].summary, 'Old-pharmacy labels.');
+  assert.equal('summary' in doc.groups[1], false);
+});

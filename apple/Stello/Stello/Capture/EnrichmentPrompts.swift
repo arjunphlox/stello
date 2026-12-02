@@ -347,6 +347,26 @@ struct BookFactsGuess: Equatable, Sendable {
     var year: Int?
 }
 
+// MARK: - Canvas group sum-up
+
+@available(macOS 27.0, iOS 27.0, *)
+@Generable(description: "What ties a group of saves on a canvas together.")
+struct GroupSumUp: Equatable, Sendable {
+
+    @Guide(description: """
+    A short name for the group, 1 to 3 words, sentence case, no quotes, no punctuation \
+    at the end. Name the shared idea, not the kind of save ("Warm ceramic packaging", \
+    not "Links").
+    """)
+    var name: String
+
+    @Guide(description: """
+    One or two plain sentences, 200 characters or fewer, on what these saves have in \
+    common and how they differ. Concrete words only; no hype, no "this collection".
+    """)
+    var summary: String
+}
+
 // MARK: - Search suggestions
 
 @available(macOS 27.0, iOS 27.0, *)
@@ -366,6 +386,15 @@ struct SearchWordSet: Equatable, Sendable {
 
 @available(macOS 27.0, iOS 27.0, *)
 enum EnrichmentInstructions {
+
+    static let groupSumUp = """
+    You look at a small group of saves a designer put together on a canvas: links, \
+    images, products, fonts, places. Say what ties them together. Use only what the \
+    titles and notes say; never invent facts. Example: "Aesop Hand Balm (amber bottle, \
+    apothecary label)", "Le Labo Santal 33 (typewriter label)", "Diptyque candle (oval \
+    label)" → name "Apothecary labels", summary "Fragrance and care brands with \
+    old-pharmacy labels; Le Labo leans typewritten, Diptyque and Aesop lean classic."
+    """
 
     static let searchWords = """
     You help someone search their own library of saved links (design, type, products, \
@@ -590,6 +619,14 @@ enum EnrichmentInstructions {
 
 @available(macOS 27.0, iOS 27.0, *)
 enum EnrichmentRunner {
+
+    static func sumUpGroup(_ saves: String) async throws -> GroupSumUp {
+        let session = LanguageModelSession(instructions: EnrichmentInstructions.groupSumUp)
+        let response = try await session.respond(to: "Saves:\n\(saves)", generating: GroupSumUp.self)
+        let r = response.content
+        let clean = { (s: String) in s.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"“”."))) }
+        return GroupSumUp(name: clean(r.name), summary: String(r.summary.trimmingCharacters(in: .whitespacesAndNewlines).prefix(240)))
+    }
 
     static func suggestSearchWords(for query: String) async throws -> [String] {
         let session = LanguageModelSession(instructions: EnrichmentInstructions.searchWords)

@@ -1,4 +1,5 @@
 import SwiftUI
+import FoundationModels
 import SwiftData
 import UniformTypeIdentifiers
 #if os(macOS)
@@ -46,6 +47,9 @@ struct CanvasView: View {
     @State private var nearLinks: [SimNear] = []
     /// Gaps: the "+ Maybe" save for each group, by family id.
     @State private var maybes: [String: MaybePick] = [:]
+    /// Group sum-ups (on-device model): groups being summed up, and the name it suggested.
+    @State private var summing: Set<String> = []
+    @State private var suggestedNames: [String: String] = [:]
     // Layer 2 (stage 4): note drags, the label / reason prompts, the pointer for
     // "add a note here", and the Package export.
     @State private var noteDragID: String?
@@ -556,16 +560,24 @@ struct CanvasView: View {
                         }
                     }
                     let maybe = layers.gaps && dragSlug == nil ? maybes[fam.id] : nil
+                    let group = fam.groupID.flatMap { id in store.doc.groups.first { $0.id == id } }
                     // Web `.lc-fam`: up to the box width + 160 (at least 120), wrapping
                     // upwards, so a long "+ Maybe" goes on a row above, not off screen.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 4) {
-                            traits
-                            if let maybe { maybeButtons(maybe, in: fam) }
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            if let maybe { HStack(spacing: 4) { maybeButtons(maybe, in: fam) } }
-                            traits
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let group, dragSlug == nil { sumUpRow(group) }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 4) {
+                                traits
+                                if let group, dragSlug == nil { sumUpButton(group) }
+                                if let maybe { maybeButtons(maybe, in: fam) }
+                            }
+                            VStack(alignment: .leading, spacing: 4) {
+                                if let maybe { HStack(spacing: 4) { maybeButtons(maybe, in: fam) } }
+                                HStack(spacing: 4) {
+                                    traits
+                                    if let group, dragSlug == nil { sumUpButton(group) }
+                                }
+                            }
                         }
                     }
                     .buttonStyle(.plain)
@@ -579,6 +591,77 @@ struct CanvasView: View {
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
+    }
+
+    // MARK: - Group sum-ups (on-device model)
+
+    /// "Sum up" on your own groups, until one is kept; "Summing up…" while the model writes.
+    @ViewBuilder private func sumUpButton(_ group: CanvasDoc.Group) -> some View {
+        if group.summary == nil, SystemLanguageModel.default.isAvailable {
+            let busy = summing.contains(group.id)
+            Button { sumUp(group) } label: {
+                maybePill { Text(busy ? "Summing up…" : "Sum up") }
+            }
+            .disabled(busy)
+            .help("Say what ties this group together, written on this device")
+        }
+    }
+
+    /// The kept sum-up above the pills, the suggested name to keep, and ✕ to clear it.
+    @ViewBuilder private func sumUpRow(_ group: CanvasDoc.Group) -> some View {
+        if let summary = group.summary {
+            Text(summary)
+                .font(.karst(size: 12))
+                .foregroundStyle(theme.textSecondary)
+                .lineLimit(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 320, alignment: .leading)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(theme.surfaceRaised.opacity(0.9), in: RoundedRectangle(cornerRadius: 6))
+                .allowsHitTesting(false)
+            HStack(spacing: 4) {
+                if let name = suggestedNames[group.id], name.caseInsensitiveCompare(group.name) != .orderedSame {
+                    Button {
+                        store.setGroupSummary(group.id, summary: summary, name: name)
+                        suggestedNames[group.id] = nil
+                    } label: { maybePill { Text("Name it \(name)") } }
+                    .help("Rename the group")
+                }
+                Button {
+                    store.setGroupSummary(group.id, summary: nil)
+                    suggestedNames[group.id] = nil
+                } label: { maybePill { Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)) } }
+                .help("Remove sum-up")
+                .accessibilityLabel("Remove sum-up")
+            }
+        }
+    }
+
+    /// Up to 12 members' titles, short summaries and top tags go to the on-device model.
+    private func sumUp(_ group: CanvasDoc.Group) {
+        guard !summing.contains(group.id) else { return }
+        let lines = group.slugs.prefix(12).compactMap { slug -> String? in
+            guard let item = index[slug] else { return nil }
+            var line = "- " + item.title
+            var extra: [String] = []
+            if let s = item.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
+                extra.append(String(s.prefix(140)))
+            }
+            let tags = item.tags.sorted { $0.weight > $1.weight }.prefix(4).map(\.name)
+            if !tags.isEmpty { extra.append(tags.joined(separator: ", ")) }
+            if !extra.isEmpty { line += " (" + extra.joined(separator: "; ") + ")" }
+            return line
+        }
+        guard lines.count >= 2 else { return }
+        summing.insert(group.id)
+        Task {
+            defer { summing.remove(group.id) }
+            guard let result = try? await EnrichmentRunner.sumUpGroup(lines.joined(separator: "\n")),
+                  !result.summary.isEmpty else { return }
+            store.setGroupSummary(group.id, summary: result.summary)
+            if !result.name.isEmpty { suggestedNames[group.id] = result.name }
+        }
     }
 
     @ViewBuilder private func maybeButtons(_ m: MaybePick, in fam: CanvasFamily) -> some View {

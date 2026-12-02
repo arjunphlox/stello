@@ -24,6 +24,16 @@ struct CanvasDocTests {
         #expect(back == doc)
     }
 
+    @Test func groupSumUpRoundTripsAndOldGroupsDecode() throws {
+        var doc = CanvasDoc(name: "x")
+        doc.groups = [.init(id: "g1", name: "Labels", slugs: ["a", "b"], summary: "Old-pharmacy labels.")]
+        let back = try JSONDecoder().decode(CanvasDoc.self, from: JSONEncoder().encode(doc))
+        #expect(back.groups.first?.summary == "Old-pharmacy labels.")
+        let old = #"{"groups":[{"id":"g2","name":"Type","slugs":["a","b"]}]}"#
+        let decoded = try JSONDecoder().decode(CanvasDoc.self, from: Data(old.utf8))
+        #expect(decoded.groups.first?.summary == nil)
+    }
+
     @Test func zoomKeepsThePointUnderTheAnchor() {
         var cam = CanvasCamera(x: 100, y: 50, k: 0.5)
         let anchor = CGPoint(x: 300, y: 200)
