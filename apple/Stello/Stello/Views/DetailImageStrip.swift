@@ -96,8 +96,8 @@ struct DetailImageStrip: View {
                     if let displayed = displayedImage, !displayed.isPrimary, displayed.hasRenderableCoverData {
                         Button { setAsCover(displayed) } label: {
                             Label("Set as cover", systemImage: "scope")
-                                .font(.karst(size: StelloLayout.pillFontSize)).foregroundStyle(theme.textPrimary)
-                                .padding(.horizontal, StelloLayout.pillPadding).frame(height: StelloLayout.pillHeight)
+                                .font(.karst(size: 13)).foregroundStyle(theme.textPrimary)
+                                .padding(.horizontal, 12).frame(height: 32)
                                 .background(Capsule().fill(theme.surfaceRaised))
                                 .overlay(Capsule().stroke(theme.border, lineWidth: 1))
                         }

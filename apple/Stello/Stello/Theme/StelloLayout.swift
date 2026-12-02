@@ -48,7 +48,7 @@ enum StelloLayout {
     /// Calendar (time grid) on Mac: no frame line. Saves fill a box 20 from the sides
     /// and 20 above the bottom bar; the top toolbar sits 20 from the window top (Arjun,
     /// Dec 1 2026: 20 everywhere, was 24). The window buttons start 20 in, centred on
-    /// the toolbar's pills; the time pill starts 17 after them (Safari's gap).
+    /// the toolbar's 40pt pills; the time pill starts 17 after them (Safari's gap).
     static let calendarFrameInset: CGFloat = 20
     static let calendarFrameRadius: CGFloat = 12
     /// Where the window buttons start: on the frame's left edge.
@@ -58,7 +58,7 @@ enum StelloLayout {
     /// The top toolbar's top edge: 20, as the bottom bar sits 20 from the bottom.
     static let calendarFrameTop: CGFloat = 20
     /// The toolbar's middle line, from the window top: the window buttons centre on it.
-    static let calendarToolbarMidY: CGFloat = 20 + pillHeight / 2
+    static let calendarToolbarMidY: CGFloat = 20 + 20
     /// Green button to the time pill (Safari's gap to its first toolbar control).
     static let calendarPillGap: CGFloat = 17
     /// Space the window buttons take (prototype: three 12pt dots, 8 apart). The Mac
@@ -66,19 +66,13 @@ enum StelloLayout {
     static let calendarButtonsWidth: CGFloat = 52
     /// Scroll distance (pt) over which the header transitions opaque → glass.
     static let headerScrollFadeDistance: CGFloat = 48
-    /// One pill size everywhere (Arjun, Dec 2026): every pill on Mac, iPad, iPhone and
-    /// the web (`--pill-h` / `--pill-font` / `--pill-pad`) is this tall, with this text
-    /// and side padding. No size hierarchy between pills unless he asks for one.
-    static let pillHeight: CGFloat = 44
-    static let pillFontSize: CGFloat = 14
-    static let pillPadding: CGFloat = 16
     /// Floating Liquid Glass control bar — search field height, glass fill, and insets.
-    static let floatingSearchBarHeight: CGFloat = pillHeight
-    /// Bottom control bar icon buttons — round pills on Mac and iPad.
-    static let controlBarButtonSize: CGFloat = pillHeight
-    /// iPhone: the same pill (44 is also Apple's minimum touch target).
-    static let compactControlBarHeight: CGFloat = pillHeight
-    static let compactControlBarButtonSize: CGFloat = pillHeight
+    static let floatingSearchBarHeight: CGFloat = 40
+    /// Bottom control bar icon buttons — 40×40 circles on Mac and iPad.
+    static let controlBarButtonSize: CGFloat = 40
+    /// iPhone: 44pt controls (the web phone bar and Apple's minimum touch target).
+    static let compactControlBarHeight: CGFloat = 44
+    static let compactControlBarButtonSize: CGFloat = 44
     static let compactControlBarSymbolSize: CGFloat = 18
     /// iPhone: gap between Dynamic Island / notch and the sticky header card.
     /// The top is the one edge that adds gutter + safe area (as on the web).

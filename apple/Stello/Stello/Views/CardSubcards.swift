@@ -901,11 +901,11 @@ struct CardSubcards: View {
                                 acceptWhySavedSuggestion(suggestion)
                             } label: {
                                 Text(humanizeReason(suggestion))
-                                    .font(.karst(size: StelloLayout.pillFontSize))
+                                    .font(.karst(.caption))
                                     .foregroundStyle(theme.accentContrast)
-                                    .padding(.leading, StelloLayout.pillPadding)
+                                    .padding(.leading, 12)
                                     .padding(.trailing, 8)
-                                    .frame(height: StelloLayout.pillHeight)
+                                    .padding(.vertical, 8)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -922,8 +922,8 @@ struct CardSubcards: View {
                                     .font(.caption2.weight(.bold))
                                     .foregroundStyle(theme.accentContrast.opacity(0.85))
                                     .padding(.leading, 8)
-                                    .padding(.trailing, StelloLayout.pillPadding)
-                                    .frame(height: StelloLayout.pillHeight)
+                                    .padding(.trailing, 12)
+                                    .padding(.vertical, 8)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -950,7 +950,7 @@ struct CardSubcards: View {
                                     .frame(width: 5, height: 5)
                             }
                             Text(tag.name)
-                                .font(.karst(size: StelloLayout.pillFontSize))
+                                .font(.karst(.caption))
                                 .foregroundStyle(theme.textPrimary)
                             if tag.source == "ai" {
                                 Button {
@@ -964,8 +964,8 @@ struct CardSubcards: View {
                                 .accessibilityLabel("Remove tag")
                             }
                         }
-                        .padding(.horizontal, StelloLayout.pillPadding)
-                        .frame(height: StelloLayout.pillHeight)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
                         .background(tag.source == "ai" ? theme.accentSubtle : theme.borderSubtle)
                         .clipShape(Capsule())
                         .opacity(max(0.55, tag.weight))
@@ -1812,10 +1812,10 @@ struct ChipsSubCardBody: View {
                 TagFlowLayout(spacing: 6) {
                     ForEach(chips, id: \.self) { chip in
                         Text(chip)
-                            .font(.karst(size: StelloLayout.pillFontSize))
+                            .font(.karst(.caption))
                             .foregroundStyle(theme.textPrimary)
-                            .padding(.horizontal, StelloLayout.pillPadding)
-                            .frame(height: StelloLayout.pillHeight)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
                             .background(theme.borderSubtle.opacity(0.55))
                             .clipShape(Capsule())
                             .overlay {
@@ -1868,10 +1868,10 @@ struct RefsSubCardBody: View {
 
     private func chipLabel(_ name: String) -> some View {
         Text(name)
-            .font(.karst(size: StelloLayout.pillFontSize))
+            .font(.karst(.caption))
             .foregroundStyle(theme.accentColor)
-            .padding(.horizontal, StelloLayout.pillPadding)
-            .frame(height: StelloLayout.pillHeight)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
             .background(theme.accentSubtle.opacity(0.35))
             .clipShape(Capsule())
             .overlay {
