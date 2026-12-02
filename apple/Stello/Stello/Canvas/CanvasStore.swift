@@ -178,6 +178,20 @@ final class CanvasStore {
     private func saveLocal() {
         guard let data = try? JSONEncoder().encode(Local(rev: rev, doc: doc)) else { return }
         try? data.write(to: localURL, options: .atomic)
+        if !isShot { WidgetCacheWriter.shared.poke() }
+    }
+
+    /// Canvas docs kept on this device, by file id (the widgets' pinned canvas reads these).
+    static func storedDocs() -> [String: CanvasDoc] {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        var out: [String: CanvasDoc] = [:]
+        for f in files where f.pathExtension == "json" {
+            let id = f.deletingPathExtension().lastPathComponent
+            guard !id.hasPrefix("local-screenshot"), let data = try? Data(contentsOf: f),
+                  let local = try? JSONDecoder().decode(Local.self, from: data) else { continue }
+            out[id] = local.doc
+        }
+        return out
     }
 
     // MARK: - Server copy

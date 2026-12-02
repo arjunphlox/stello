@@ -62,7 +62,7 @@
   let CON = null;               // the canvas Constellation shows: { id, name, pos: Map slug → [x, y], groups, edited, off }
   let GHOSTS = new Map();       // Constellation while searching: matches not on the canvas, slug → [x, y]
   const cam = { x: 0, y: 0, s: 1 };
-  let zoomed = null;            // what fills the frame: { i: -1 } = Stello, { i, slug, cx, yTop, yMax } = a save (full view)
+  let zoomed = null;            // what is open: { i: -1 } = the Stello card, { i, slug } = a save; .full = full view
   let matchSet = null;          // slugs that pass search + filters, null = everything
   let hovered = null, tagI = 0;
 
@@ -330,7 +330,11 @@
       const img = document.createElement('img');
       img.alt = ''; img.decoding = 'async'; img.draggable = false;
       img.src = zoomed && zoomed.i === i && shownImg.get(c.it.slug) ? shownImg.get(c.it.slug).path : c.it.image_path;
-      img.onload = () => { const k = c.it.slug; if (bitmaps.has(k) || loading.has(k) || !window.createImageBitmap) return; loading.add(k); createImageBitmap(img, { resizeWidth: BM_W, resizeQuality: 'low' }).then(bm => keepBitmap(k, bm)).catch(() => {}).finally(() => loading.delete(k)); };
+      img.onload = () => {
+        const k = c.it.slug;
+        // no stored size: the open picture takes its real shape once it loads
+        if (!c.it.image_width && !natDim.has(k) && img.naturalWidth) { natDim.set(k, { w: img.naturalWidth, h: img.naturalHeight }); if (zoomed && zoomed.i === i && L.cards[i] === c) { setZoomEl(i, true); go(zoomed.full ? fullCam() : detailCam(), false, 300); } }
+        if (bitmaps.has(k) || loading.has(k) || !window.createImageBitmap) return; loading.add(k); createImageBitmap(img, { resizeWidth: BM_W, resizeQuality: 'low' }).then(bm => keepBitmap(k, bm)).catch(() => {}).finally(() => loading.delete(k)); };
       img.onerror = () => { img.remove(); el.insertAdjacentHTML('beforeend', glyph(c.it)); };
       el.appendChild(img);
     } else el.innerHTML = glyph(c.it);
@@ -417,9 +421,9 @@
       // keeps the wide card's proportions): title 11, count 3, padding 4; the tagline
       // shows once the title is 30 px, never under 11 px.
       const u = hs * Math.max(1, L.HH / L.HW);
-      if (onH) {
+      if (onH) {   // no count until every save is in (it would jump from 250 to the whole library)
         oh.style.fontSize = (11 * u) + 'px';
-        const sup = oh.firstElementChild; sup.textContent = L.count; sup.style.fontSize = (11 * u >= 30 ? Math.max(10, 3 * u) : 3 * u) + 'px'; sup.style.top = (-1 * u) + 'px'; sup.style.paddingLeft = (0.75 * u) + 'px';
+        const sup = oh.firstElementChild; sup.textContent = A().loading && A().loading() ? '' : L.count; sup.style.fontSize = (11 * u >= 30 ? Math.max(10, 3 * u) : 3 * u) + 'px'; sup.style.top = (-1 * u) + 'px'; sup.style.paddingLeft = (0.75 * u) + 'px';
         oh.style.transform = `translate(${hx + 4 * u}px,${hy + L.HH * hs - 4 * u}px) translateY(-100%)`;
       }
       const tgOn = onH && 11 * u >= 30;
@@ -427,15 +431,13 @@
       if (tgOn) { otg.style.fontSize = Math.max(11, 3 * u) + 'px'; otg.style.transform = `translate(${hx + L.HW * hs - 4 * u}px,${hy + L.HH * hs - 4 * u}px) translate(-100%,-100%)`; }
     } else { oh.style.display = 'none'; otg.style.display = 'none'; }
     // domain pills on cards wide enough to hold one
-    const zi = zoomed && zoomed.i >= 0 ? zoomed.i : null, FB = zi != null && frameBox();
+    const zi = zoomed && zoomed.i >= 0 ? zoomed.i : null;
     rendered.forEach((r, i) => {
       const c = L.cards[i], isZ = i === zi;
-      let [x0, y0] = toScreen(c.x, c.y), w = c.w * cam.s, h = (isZ ? trueH(c) : c.h) * cam.s;
-      const vis = !painting && (zi == null || isZ) && w >= 120 && x0 < VW && x0 + w > 0 && y0 < VH && y0 + h > 0 && r.pill.firstChild;
+      const [x0, y0] = toScreen(c.x, c.y), w = c.w * cam.s, h = (isZ ? trueH(c) : c.h) * cam.s;
+      // while something is open only its own pill shows, and none in the full view
+      const vis = !painting && (zoomed ? isZ && !zoomed.full : true) && w >= 120 && x0 < VW && x0 + w > 0 && y0 < VH && y0 + h > 0 && r.pill.firstChild;
       if (!vis) { if (r.pill.style.display !== 'none') r.pill.style.display = 'none'; return; }
-      if (isZ) {   // a filled save: its pill and badges sit in the visible part, inside the frame
-        const x1 = Math.min(x0 + w, FB.r), y1 = Math.min(y0 + h, FB.b); x0 = Math.max(x0, FB.l); y0 = Math.max(y0, FB.t); w = x1 - x0; h = y1 - y0;
-      }
       r.pill.style.display = '';
       r.pill.classList.toggle('filled', isZ);
       r.pill.style.transform = `translate(${x0}px,${y0}px)`; r.pill.style.width = w + 'px'; r.pill.style.height = h + 'px';
@@ -451,8 +453,7 @@
     drawCon();
   }
   // The box saves fill (no line drawn since Nov 30): one gutter from the sides and above
-  // the bar. A save's detail view and the Stello card's fill start below the top
-  // toolbar, the same gutter under it.
+  // the bar. The detail view's box starts below the top toolbar, the same gutter under it.
   function frameBox() { return { l: INSET, t: zoomed ? TOP + BAR_H + INSET : TOP, r: VW - INSET, b: VH - botGap() }; }
   function drawGroups() {
     const weeks = VW / ((7 * COL + 7 * GAP) * cam.s);
@@ -586,60 +587,111 @@
     };
     anim = requestAnimationFrame(step);
   }
-  let clipBox = null;   // the visible part of the full view (a short image sits mid-frame)
-  function clipTo(B) { clipBox = B; stage.style.clipPath = B ? `inset(${B.t}px ${VW - B.r}px ${VH - B.b}px ${B.l}px round ${R}px)` : ''; }
-  // The Stello card fills the inside of the frame
+  // ---------- detail view and full view (Arjun, Dec 2 2026) ----------
+  // The Stello card and every save open the same way. Detail view: the whole picture
+  // (or the Stello card) fits the box between the top toolbar and the bottom bar, its
+  // own shape, no box around it; the other saves fade out. Full view: zoom in from
+  // there and it fits the whole window with every bar hidden; zoom and pan freely.
+  // Zooming out past the fit pulls back with friction; let go past the line and the
+  // detail view comes back (a haptic tap where the device has one).
+  const FULL_MAX = 8, FULL_EXIT = .75;   // full view zooms to 8x its fit; let go under 75% of it to leave
+  const detailBox = () => ({ l: INSET, t: TOP + BAR_H + INSET, r: VW - INSET, b: VH - botGap() });
+  function zRect() {   // what is open, in world units: the Stello card, or a save at its picture's shape
+    if (!zoomed) return null;
+    if (zoomed.i < 0) return hdrRect();
+    const c = L.cards[zoomed.i]; return { x: c.x, y: c.y, w: c.w, h: trueH(c) };
+  }
+  function fitCam(r, B) {
+    const s = Math.min((B.r - B.l) / r.w, (B.b - B.t) / r.h);
+    return { s, x: r.x + r.w / 2 - ((B.l + B.r) / 2 - VW / 2) / s, y: r.y + r.h / 2 - ((B.t + B.b) / 2 - VH / 2) / s };
+  }
+  const detailCam = () => fitCam(zRect(), detailBox());
+  const fullCam = () => fitCam(zRect(), { l: 0, t: 0, r: VW, b: VH });
+  function go(t, instant, ms = 640, done) {
+    if (instant || RM) { stopGlide(); cancelAnimationFrame(anim); anim = null; cam.x = t.x; cam.y = t.y; cam.s = t.s; apply(); done && done(); }
+    else flyTo(t.x, t.y, t.s, ms, done);
+  }
+  const buzz = () => { try { if (navigator.vibrate) navigator.vibrate(10); } catch { /* no haptics here */ } };
+  function setFull(on) {
+    if (!zoomed) on = false;
+    if (zoomed) { zoomed.full = on; zoomed.entering = false; }
+    fz = null;
+    root.classList.toggle('full', on); html.classList.toggle('tg-full', on);
+    if (on) { closeMenu(); stopIdle(); } else poke();
+  }
+  function enterFull() { if (!zoomed || zoomed.full) return; setFull(true); go(fullCam(), false, 420); }
+  function exitFull() { if (!zoomed || !zoomed.full) return; setFull(false); go(detailCam(), false, 420); }
+  // A zoom in the full view (pinch, trackpad, ctrl-wheel). raw is the scale the fingers
+  // ask for; under the fit it moves less and less (friction).
+  let fz = null;   // the zoom under way: { armed } once it has passed the line out
+  function fullZoom(sx, sy, raw) {
+    const f = fullCam().s; let s;
+    if (zoomed.entering) {   // still on the way in from the detail view: no friction yet
+      if (raw >= f) zoomed.entering = false;
+      s = Math.max(detailCam().s, Math.min(f * FULL_MAX, raw));
+    } else {
+      s = raw >= f ? Math.min(f * FULL_MAX, raw) : f * Math.max(.6, Math.pow(raw / f, .35));
+      const armed = raw / f < FULL_EXIT;
+      if (!fz) fz = { armed: false };
+      if (armed !== fz.armed) { fz.armed = armed; if (armed) buzz(); }
+    }
+    const wx = cam.x + (sx - VW / 2) / cam.s, wy = cam.y + (sy - VH / 2) / cam.s;
+    cam.s = s; cam.x = wx - (sx - VW / 2) / s; cam.y = wy - (sy - VH / 2) / s; clampFull(); apply();
+  }
+  function endFullZoom() {   // fingers off: out to the detail view, or back to the fit
+    if (!zoomed || !zoomed.full) return;
+    const armed = fz && fz.armed, f = fullCam().s;
+    fz = null;
+    if (zoomed.entering) { zoomed.entering = false; if (cam.s <= detailCam().s * 1.02) { exitFull(); return; } go(fullCam(), false, 360); return; }
+    if (armed) { exitFull(); return; }
+    if (cam.s < f) go(fullCam(), false, 320);
+  }
+  function clampFull() {   // the picture stays in the window: centred while smaller, edges no further in than the window's
+    const r = zRect(), w = VW / 2 / cam.s, h = VH / 2 / cam.s;
+    cam.x = r.w * cam.s <= VW ? r.x + r.w / 2 : Math.max(r.x + w, Math.min(r.x + r.w - w, cam.x));
+    cam.y = r.h * cam.s <= VH ? r.y + r.h / 2 : Math.max(r.y + h, Math.min(r.y + r.h - h, cam.y));
+  }
+  function refit() {   // the window or the details panel changed size
+    if (!zoomed) return;
+    go(zoomed.full ? fullCam() : detailCam(), true);
+  }
+  // The Stello card opens like a save: it fits the detail view's box
   function fillStello(instant) {
     if (!L.stello) return;
-    const F = frameBox(), cw = F.r - F.l, r = hdrRect(), s = cw / r.w;
+    if (zoomed && zoomed.i >= 0) leaveItem();
     zoomed = { i: -1 };
-    root.classList.add('filled'); clipTo(F);
-    const x = r.x + (VW / 2 - F.l) / s, y = r.y + (VH / 2 - F.t) / s;
-    if (instant) { stopGlide(); cam.x = x; cam.y = y; cam.s = s; apply(); } else flyTo(x, y, s, 640);
+    root.classList.add('filled'); setFull(false); stopIdle();
+    go(detailCam(), instant);
   }
-  function unfill() { if (!zoomed) return; if (zoomed.i >= 0) { leaveItem(); return; } zoomed = null; root.classList.remove('filled'); clipTo(null); shown = ''; }
+  function unfill() { if (!zoomed) return; if (zoomed.i >= 0) { leaveItem(); return; } setFull(false); zoomed = null; root.classList.remove('filled'); shown = ''; }
   function zoomOutStello() { const r = hdrRect(); unfill(); flyTo(r.x + r.w / 2, r.y + r.h / 2, outS(r), 640); }
 
-  // ---------- full view: a save fills the inside of the frame ----------
-  // Its width fills the frame (an open details panel narrows the frame); a long image
-  // scrolls, a short one sits in the middle of the frame.
-  const shownImg = new Map();   // slug → the picture the full view shows { path, width, height }
-  const trueH = c => { const p = shownImg.get(c.it.slug); const w = p && p.width || c.it.image_width, h = p && p.height || c.it.image_height; return c.it.has_image && w && h ? Math.round(c.w * h / w) : c.h; };
-  function fillTarget(i) {
-    const c = L.cards[i], B = frameBox(), cw = B.r - B.l, h = trueH(c), s = cw / c.w;
-    const pad = Math.max(0, Math.round((B.b - B.t - h * s) / 2));
-    const vb = { ...B, t: B.t + pad, b: Math.min(B.b, Math.round(B.t + pad + h * s)) };
-    return { x: c.x + (VW / 2 - B.l) / s, y: c.y + (VH / 2 - vb.t) / s, s, yMax: c.y + h - (vb.b - VH / 2) / s, B: vb };
-  }
+  // ---------- a save's detail view ----------
+  const shownImg = new Map();   // slug → the picture the detail view shows { path, width, height }
+  const natDim = new Map();     // slug → the cover's own size, read once it loads (saves with no stored size)
+  const trueH = c => {
+    const p = shownImg.get(c.it.slug), n = natDim.get(c.it.slug);
+    const w = p ? p.width : c.it.image_width || (n && n.w), h = p ? p.height : c.it.image_height || (n && n.h);
+    return c.it.has_image && w && h ? Math.round(c.w * h / w) : c.h;
+  };
   function setZoomEl(i, on) {
     const r = rendered.get(i); if (!r) return; const c = L.cards[i];
     r.el.classList.toggle('zoomed', on); r.el.style.height = (on ? trueH(c) : c.h) + 'px';
     const img = r.el.querySelector('img'), p = shownImg.get(c.it.slug);
     if (img) img.src = on && p ? p.path : c.it.image_path;
   }
-  function fillItem(i, instant) {
+  function fillItem(i, instant, full) {
     const c = L && L.cards[i]; if (!c) return;
-    const wasFullFlag = zoomed && zoomed.i >= 0;
+    const wasFull = zoomed && zoomed.i >= 0;
     if (zoomed && zoomed.i >= 0 && zoomed.i !== i) setZoomEl(zoomed.i, false);
     closeMenu(); hovered = null;
     if (!zoomed || zoomed.i !== i) shownImg.delete(c.it.slug);
-    zoomed = { i, slug: c.it.slug };   // so the box starts below the toolbar
-    const t = fillTarget(i), wasFull = !!wasFullFlag;
-    zoomed = { i, slug: c.it.slug, cx: t.x, yTop: t.y, yMax: Math.max(t.y, t.yMax) };
-    root.classList.add('filled', 'fc'); html.classList.add('tg-fc'); clipTo(t.B); poke();
+    zoomed = { i, slug: c.it.slug };
+    root.classList.add('filled', 'fc'); html.classList.add('tg-fc'); setFull(!!full);
     setZoomEl(i, true); itemTop(); writeURL(c.it.slug, !wasFull);
     if (App.openSlug && App.openSlug() && App.openSlug() !== c.it.slug) App.openItem(c.it.slug);   // the details panel follows
     syncActs();
-    // the zoom in shows whole; the picture's box clips only once it has landed
-    if (instant) { stopGlide(); cam.x = t.x; cam.y = t.y; cam.s = t.s; apply(); }
-    else { clipTo(null); flyTo(t.x, t.y, t.s, 640, () => { if (zoomed && zoomed.i === i) clipTo(t.B); }); }
-  }
-  function refit(ms = 0) {   // the frame changed size (window, details panel): keep the same part of the image at the top
-    if (!zoomed || zoomed.i < 0) return;
-    const t = fillTarget(zoomed.i), B = clipBox || frameBox(), topWorld = cam.y - (VH / 2 - B.t) / cam.s;
-    zoomed.cx = t.x; zoomed.yTop = t.y; zoomed.yMax = Math.max(t.y, t.yMax); clipTo(t.B);
-    const y = Math.min(zoomed.yMax, Math.max(t.y, topWorld + (VH / 2 - t.B.t) / t.s));
-    if (ms) flyTo(t.x, y, t.s, ms); else { cam.x = t.x; cam.y = y; cam.s = t.s; apply(); }
+    go(full ? fullCam() : detailCam(), instant);
   }
   // Detail view: the toolbar and the bottom bar hide after 4 s with no pointer movement,
   // touch or key (Arjun, Nov 30 2026); any of those brings them back.
@@ -653,8 +705,8 @@
   function leaveItem() {   // back to the calendar, the camera where it is
     if (!zoomed || zoomed.i < 0) return;
     stopIdle();
-    setZoomEl(zoomed.i, false);
-    zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); clipTo(null); shown = '';
+    setZoomEl(zoomed.i, false); setFull(false);
+    zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); shown = '';
     if (App.openSlug && App.openSlug()) App.closeItem();
     writeURL(null);
   }
@@ -704,7 +756,7 @@
     if (!zoomed || zoomed.i < 0) return;
     const ord = itemOrder(), k = ord.indexOf(zoomed.i), j = ord[k - d];
     if (j == null) { App.toast && App.toast(d > 0 ? 'This is the newest save' : 'This is the oldest save this year'); return; }
-    fillItem(j);
+    const f = !!zoomed.full; fillItem(j, f, f);   // the full view stays full
   }
   function openItemMenu() {   // same-day saves (Constellation: the saves nearest it on the canvas)
     const c = L.cards[zoomed.i], k = dayKey(c.d), tm = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
@@ -731,12 +783,15 @@
     on('tg-amore', e => { const it = cur(); if (!it) return; const r = e.currentTarget.getBoundingClientRect(); App.openCardMenu(it.slug, r.left + r.width / 2, r.top, true); });
   }
   function zoomAt(sx, sy, ns) {
+    // zooming in on an open save or the Stello card goes to its full view; zooming out leaves it
+    if (zoomed && !zoomed.full && ns > cam.s * 1.001) { setFull(true); zoomed.entering = true; }
+    if (zoomed && zoomed.full) { fullZoom(sx, sy, ns); return; }
     unfill();
     ns = Math.max(minS(), Math.min(maxS(), ns));
     const wx = cam.x + (sx - VW / 2) / cam.s, wy = cam.y + (sy - VH / 2) / cam.s;
     cam.s = ns; cam.x = wx - (sx - VW / 2) / ns; cam.y = wy - (sy - VH / 2) / ns; clampCam(); apply();
   }
-  function clampCam() { if (zoomed && zoomed.i >= 0) { cam.x = zoomed.cx; cam.y = Math.max(zoomed.yTop, Math.min(zoomed.yMax, cam.y)); return; } const b = L.bounds; cam.x = Math.max(b.minX, Math.min(b.maxX, cam.x)); cam.y = Math.max(b.minY, Math.min(b.maxY, cam.y)); }
+  function clampCam() { if (zoomed) { if (zoomed.full) clampFull(); return; } const b = L.bounds; cam.x = Math.max(b.minX, Math.min(b.maxX, cam.x)); cam.y = Math.max(b.minY, Math.min(b.maxY, cam.y)); }
   // Past an edge or a zoom limit, the canvas stretches (feel.js) while a finger still pulls,
   // then springs back. Not in the detail view: that has its own rules.
   const Feel = window.StelloFeel;
@@ -803,6 +858,7 @@
     const dbl = el && lastTap.el === el && now - lastTap.t < 340 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 24;
     lastTap = dbl ? { t: 0, el: null } : { t: now, x: e.clientX, y: e.clientY, el };
     if (!dbl) return;
+    if (zoomed && zoomed.full) { exitFull(); return; }   // full view: a double tap goes back to the detail view
     if (el.dataset.hdr) { if (zoomed) zoomOutStello(); else fillStello(); return; }
     const i = +el.dataset.i;
     if (zoomed && zoomed.i === i) zoomOutItem(); else if (L.cards[i]) fillItem(i);
@@ -831,13 +887,15 @@
       if (drag.pinch) {
         const [p, q] = [...ptrs.values()]; if (!q) return;
         const mx = (p.x + q.x) / 2 - VX, my = (p.y + q.y) / 2 - VY;
-        unfill(); cam.x -= (mx - drag.mx) / cam.s; cam.y -= (my - drag.my) / cam.s; drag.mx = mx; drag.my = my;
-        const ns = drag.s * Math.hypot(p.x - q.x, p.y - q.y) / drag.pinch;
-        if (zoomed) zoomAt(mx, my, ns); else zoomStretch(mx, my, ns);
+        const k = Math.hypot(p.x - q.x, p.y - q.y) / drag.pinch;
+        if (zoomed && !zoomed.full && Math.abs(k - 1) < .03) return;   // a still open save ignores a pinch's first wobble
+        if (!(zoomed && zoomed.full) && !(zoomed && k > 1)) unfill();
+        cam.x -= (mx - drag.mx) / cam.s; cam.y -= (my - drag.my) / cam.s; drag.mx = mx; drag.my = my;
+        if (zoomed) zoomAt(mx, my, drag.s * k); else zoomStretch(mx, my, drag.s * k);
         live(); return;
       }
       if (!drag.moved && Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy) < 5) return;
-      if (!drag.moved) { clearTimeout(pressT); if (!(zoomed && zoomed.i >= 0 && Math.abs(e.clientY - drag.sy) > Math.abs(e.clientX - drag.sx) && zoomed.yMax > zoomed.yTop)) unfill(); }
+      if (!drag.moved) { clearTimeout(pressT); if (!(zoomed && zoomed.full)) unfill(); }
       drag.moved = true; stage.classList.add('dragging');
       if (drag.card) { cardDragMove(drag, e); return; }
       if (zoomed) { cam.x -= (e.clientX - drag.lx) / cam.s; cam.y -= (e.clientY - drag.ly) / cam.s; clampCam(); }
@@ -851,7 +909,11 @@
       if (!ptrs.has(e.pointerId)) return;
       ptrs.delete(e.pointerId); stage.classList.remove('dragging');
       if (!drag) return;
-      if (drag.pinch) { const d = drag; drag = null; if (ptrs.size === 0) { const back = springBack(d.mx, d.my); settle(); snapFill(back ? Feel.springMs + 60 : 60); } return; }
+      if (drag.pinch) {   // the first finger up ends the pinch
+        const d = drag; drag = null;
+        if (zoomed && zoomed.full) endFullZoom(); else { const back = springBack(d.mx, d.my); settle(); snapFill(back ? Feel.springMs + 60 : 60); }
+        return;
+      }
       if (!drag.moved) { const t = drag.t; drag = null; tap(e, t); return; }
       if (drag.card) { const d = drag; drag = null; cardDrop(d); return; }
       const now = performance.now(), s = samples.filter(p => now - p.t < 90);
@@ -878,14 +940,15 @@
       coast.t = now;
       if (coast.blocked && !(e.ctrlKey || e.metaKey)) { coast.last = mag; return; }
       stopGlide();
-      if (anim && !zoomed) { cancelAnimationFrame(anim); anim = null; }
+      if (anim && (!zoomed || zoomed.full)) { cancelAnimationFrame(anim); anim = null; }
       if (e.ctrlKey || e.metaKey) {
         // lines (Firefox) and pages as pixels; a mouse wheel notch zooms one even step
         const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? VH : 1);
-        const ns = (wheelRaw && wheelRaw.s || cam.s) * Math.exp(-Math.max(-50, Math.min(50, dy)) * .01);
-        if (zoomed) zoomAt(lx, ly, ns); else { wheelRaw = { s: ns, lx, ly }; zoomStretch(lx, ly, ns); }
+        const ns = (zoomed && zoomed.full && fz && fz.raw || wheelRaw && wheelRaw.s || cam.s) * Math.exp(-Math.max(-50, Math.min(50, dy)) * .01);
+        if (zoomed) { zoomAt(lx, ly, ns); if (zoomed && zoomed.full) (fz = fz || { armed: false }).raw = ns; }   // friction needs what the fingers asked for
+        else { wheelRaw = { s: ns, lx, ly }; zoomStretch(lx, ly, ns); }
       }
-      else if (zoomed && zoomed.i >= 0 && Math.abs(e.deltaY) >= Math.abs(e.deltaX) && zoomed.yMax > zoomed.yTop) { cam.y += e.deltaY / cam.s; clampCam(); apply(); return; }
+      else if (zoomed && zoomed.full) { cam.x += e.deltaX / cam.s; cam.y += e.deltaY / cam.s; clampFull(); apply(); return; }
       else {
         unfill(); let dx = e.deltaX, dy = e.deltaY; if (e.shiftKey && !dx) { dx = dy; dy = 0; }
         if (!wheelRaw || wheelRaw.s) wheelRaw = { x: cam.x, y: cam.y };
@@ -896,7 +959,7 @@
       }
       coast.last = mag;
       live(); clearTimeout(wheelT);
-      wheelT = setTimeout(() => { const r = wheelRaw; wheelRaw = null; const back = !anim && springBack(r && r.lx, r && r.ly); settle(); snapFill(back ? Feel.springMs + 20 : 0); }, 180);
+      wheelT = setTimeout(() => { if (zoomed && zoomed.full) { endFullZoom(); return; } const r = wheelRaw; wheelRaw = null; const back = !anim && springBack(r && r.lx, r && r.ly); settle(); snapFill(back ? Feel.springMs + 20 : 0); }, 180);
     }, { passive: false });
     // Safari: a trackpad pinch comes as gesture events, not ctrl-wheel, so zoom from their scale
     // (and keep the page itself from zooming). On iPad and iPhone the two pointers already pinch.
@@ -917,7 +980,7 @@
     }, { passive: false });
     stage.addEventListener('gestureend', e => {
       e.preventDefault(); e.stopPropagation();
-      if (!gest) return; const g = gest; gest = null; const back = springBack(g.lx, g.ly); settle(); snapFill(back ? Feel.springMs + 60 : 60);
+      if (!gest) return; const g = gest; gest = null; if (zoomed && zoomed.full) { endFullZoom(); return; } const back = springBack(g.lx, g.ly); settle(); snapFill(back ? Feel.springMs + 60 : 60);
     }, { passive: false });
     // the old grid's touch pinch on .main-content stays out of the calendar
     ['touchstart', 'touchmove'].forEach(n => stage.addEventListener(n, e => e.stopPropagation(), { passive: true }));
@@ -951,13 +1014,16 @@
     // the details panel keeps its keys, except the full view's arrows and Esc
     if (a && a.closest && a.closest('.card-menu')) return;
     if (a && a.closest && a.closest('.panels-container') && !(zoomed && zoomed.i >= 0 && (k === 'ArrowLeft' || k === 'ArrowRight'))) return;
-    if (k === 'Escape') { if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.i >= 0) zoomOutItem(); else if (zoomed) zoomOutStello(); else return; }
+    if (k === 'Escape') { if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.full) exitFull(); else if (zoomed && zoomed.i >= 0) zoomOutItem(); else if (zoomed) zoomOutStello(); else return; }
     else if (menu.classList.contains('open')) return;
     else if (zoomed && zoomed.i >= 0 && (k === 'ArrowLeft' || k === 'ArrowRight')) stepItem(k === 'ArrowLeft' ? -1 : 1);
     else if (zoomed && zoomed.i >= 0 && (k === 'Enter' || k === ' ')) { const it = L.cards[zoomed.i].it; if (App.openSlug() === it.slug) App.closeItem(); else App.openItem(it.slug); setTimeout(syncActs, 0); }
     else if (k === 'ArrowUp' || k === 'ArrowDown') { const y0 = cam.y; cam.y += k === 'ArrowUp' ? -step : step; clampCam(); const y = cam.y; cam.y = y0; unfill(); flyTo(cam.x, y, cam.s, 240); }
     else if ((k === 'ArrowLeft' || k === 'ArrowRight') && !zoomed) flyTo(cam.x + (k === 'ArrowLeft' ? -step : step), cam.y, cam.s, 240);
     else if (k === 'h' || k === 'H' || k === 'Home') goRecent(true);
+    else if ((k === '=' || k === '+') && zoomed && !zoomed.full) enterFull();
+    else if ((k === '=' || k === '+') && zoomed) { fullZoom(VW / 2, VH / 2, cam.s * 1.25); fz = null; }
+    else if (k === '-' && zoomed && zoomed.full) { const f = fullCam().s; if (cam.s <= f * 1.01) exitFull(); else { fullZoom(VW / 2, VH / 2, Math.max(f, cam.s / 1.25)); fz = null; } }
     else if (k === '=' || k === '+') { zoomAt(VW / 2, VH / 2, cam.s * 1.25); snapFill(200); }
     else if (k === '-') zoomAt(VW / 2, VH / 2, cam.s / 1.25);
     else return;
@@ -1143,7 +1209,9 @@
   function placeSugg() {
     const bar = document.querySelector('.bottom-bar'); if (!bar || !sugg) return;
     const r = bar.getBoundingClientRect();
-    sugg.style.left = r.left + 'px'; sugg.style.width = r.width + 'px'; sugg.style.bottom = (innerHeight - r.top + 10) + 'px';
+    // edge to edge of the window; the first and last pills line up with the bar
+  sugg.style.left = '0px'; sugg.style.width = '100%'; sugg.style.paddingLeft = r.left + 'px'; sugg.style.paddingRight = (document.documentElement.clientWidth - r.right) + 'px';
+  sugg.style.bottom = (innerHeight - r.top + 10) + 'px';
   }
   function showSugg(on) {
     if (!sugg) return;
@@ -1205,13 +1273,13 @@
     if (sig === lastSig && keepCam) { rendered.forEach((r, i) => r.el.classList.toggle('miss', !!matchSet && !matchSet.has(L.cards[i].it.slug))); render(); shown = ''; scheduleLabel(); return; }
     lastSig = sig;
     // a filled save stays filled when more saves stream in (or a new one lands)
-    const keep = zoomed && zoomed.i >= 0 ? zoomed.slug : null;
-    if (keep) { zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); clipTo(null); }
+    const keep = zoomed && zoomed.i >= 0 ? zoomed.slug : null, keepFull = !!(zoomed && zoomed.full);
+    if (keep) { setFull(false); zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); }
     clearCards();
     layout(); renderGroups();
     if (pendingURL && !keep) { lastSig = sig; if (openFromURL(true)) return; }
     const ki = keep != null ? L.bySlug.get(keep) : null;
-    if (ki != null) fillItem(ki, true); else { if (keep) leaveItem(); apply(); }
+    if (ki != null) fillItem(ki, true, keepFull); else { if (keep) leaveItem(); apply(); }
   }
   // ---------- Detail view: its pictures ----------
   // The thumbnails live in the Details panel (its first section, app.js); a tap there
@@ -1224,8 +1292,7 @@
     shownImg.set(c.it.slug, pic);
     const i = zoomed.i;
     setZoomEl(i, true);
-    const t = fillTarget(i); zoomed.cx = t.x; zoomed.yTop = t.y; zoomed.yMax = Math.max(t.y, t.yMax); clipTo(t.B);
-    stopGlide(); cam.x = t.x; cam.y = t.y; cam.s = t.s; apply();
+    refit();
     drawOverlay();
   }
   function showPictureBySlug(slug, path) {
@@ -1617,8 +1684,9 @@
     active = on;
     html.classList.toggle('view-calendar', on);
     const af = document.getElementById('active-filters');
-    if (!on) { closeMenu(); leaveItem(); showSugg(false); if (af && afHome) afHome.after(af); return; }
+    if (!on) { closeMenu(); leaveItem(); showSugg(false); html.classList.remove('tg-on'); if (af && afHome) afHome.after(af); return; }
     if (!root) build();
+    html.classList.add('tg-on');
     // applied filters sit beside the pill, top-left: they explain what is in view
     if (af) { if (!afHome) afHome = document.querySelector('.content-inner > .header'); topEl.appendChild(af); }
     measure(); placeFrame();
@@ -1660,8 +1728,9 @@
     document.addEventListener('stello:canvas-focus', e => { const slug = e.detail && e.detail.slug; if (!slug) return; const go = () => { const i = L.bySlug.get(slug); if (i != null) { const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); } }; if (VIEW !== 'con') { html.classList.add('view-con'); setTimeout(go, 760); } else go(); });
     document.addEventListener('stello:results', () => { clearTimeout(relayT); relayT = setTimeout(() => relayout(true), 120); });
     document.addEventListener('stello:themechange', () => { if (active && painting) render(); });
+    document.addEventListener('stello:loaded', () => { if (active && L) drawOverlay(); });
     let rz;
-    const onResize = () => { clearTimeout(rz); rz = setTimeout(() => { if (!active) return; const z = zoomed; measure(); placeFrame(); if (z && z.i >= 0) { refit(); syncActs(); return; } clearCards(); layout(); renderGroups(); if (z) fillStello(true); else { clampCam(); apply(); } }, 120); };
+    const onResize = () => { clearTimeout(rz); rz = setTimeout(() => { if (!active) return; const z = zoomed; measure(); placeFrame(); if (z && z.i >= 0) { refit(); syncActs(); return; } clearCards(); layout(); renderGroups(); if (z) refit(); else { clampCam(); apply(); } }, 120); };
     addEventListener('resize', onResize);
     const pc = document.getElementById('panels-container');
     if (pc && window.ResizeObserver) new ResizeObserver(onResize).observe(pc);
