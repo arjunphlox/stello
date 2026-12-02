@@ -90,16 +90,20 @@ nonisolated enum WidgetCache {
         return c.url ?? URL(string: "stello://open")!
     }
 
-    /// The Lock Screen widget's link: opens the add screen.
-    static let captureLink = URL(string: "stello://capture")!
+    /// The Lock Screen widget's link: opens that view of the Canvas ("all" or a saved view).
+    static func viewLink(_ id: String) -> URL {
+        var c = URLComponents()
+        c.scheme = "stello"; c.host = "view"; c.path = "/" + id
+        return c.url ?? URL(string: "stello://open")!
+    }
 
-    enum Link: Equatable { case item(String), capture }
+    enum Link: Equatable { case item(String), view(String) }
 
     static func parse(_ url: URL) -> Link? {
-        if url.scheme == "stello", url.host == "capture" { return .capture }
-        guard url.scheme == "stello", url.host == "item" else { return nil }
+        guard url.scheme == "stello", url.host == "item" || url.host == "view" else { return nil }
         let rest = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        return rest.isEmpty ? nil : .item(rest)
+        guard !rest.isEmpty else { return nil }
+        return url.host == "view" ? .view(rest) : .item(rest)
     }
 }
 
