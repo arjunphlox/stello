@@ -130,7 +130,7 @@ struct FloatingSearchField: View {
                 .focused($focused)
                 .onChange(of: focused) { _, f in onFocus(f) }
             }
-            .padding(.horizontal, compactPhone ? 18 : 16)
+            .padding(.horizontal, StelloLayout.pillPadding)
         }
         .frame(height: barHeight)
         // Room for the prompt; ViewThatFits in the bar folds the view switch first.
@@ -381,13 +381,13 @@ struct TimeGridTagPills: View {
                     }
                 } label: {
                     HStack(spacing: 6) {
-                        Text(title).font(.karst(size: 13)).lineLimit(1)
+                        Text(title).font(.karst(size: StelloLayout.pillFontSize)).lineLimit(1)
                         Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
                             .rotationEffect(.degrees(open ? 180 : 0))
                     }
                     .foregroundStyle(open ? theme.textPrimary : theme.textSecondary)
-                    .padding(.leading, 12).padding(.trailing, 10)
-                    .frame(height: 30)
+                    .padding(.leading, StelloLayout.pillPadding).padding(.trailing, 14)
+                    .frame(height: StelloLayout.pillHeight)
                     .background(Capsule().fill(theme.surfaceRaised.opacity(0.72)))
                     .overlay(Capsule().stroke(theme.border, lineWidth: 1))
                     .glassEffect(.regular, in: .capsule)
@@ -404,12 +404,12 @@ struct TimeGridTagPills: View {
     private func pill(_ text: String, count: Int? = nil, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 6) {
-                Text(text).font(.karst(size: 13)).lineLimit(1)
+                Text(text).font(.karst(size: StelloLayout.pillFontSize)).lineLimit(1)
                 if let count { Text("\(count)").font(.karst(size: 11)).foregroundStyle(theme.textSecondary) }
             }
             .foregroundStyle(on ? theme.accentContrast : theme.textPrimary)
-            .padding(.horizontal, 12)
-            .frame(height: 30)
+            .padding(.horizontal, StelloLayout.pillPadding)
+            .frame(height: StelloLayout.pillHeight)
             .background(Capsule().fill(on ? theme.accentColor : theme.surfaceRaised.opacity(0.72)))
             .overlay(Capsule().stroke(on ? .clear : theme.border, lineWidth: 1))
             .glassEffect(.regular, in: .capsule)
