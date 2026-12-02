@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreImage
 import Foundation
 import ImageIO
 import Vision
@@ -217,6 +218,27 @@ nonisolated enum ImageInsights {
             kCGImageSourceShouldCacheImmediately: true,
         ]
         return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+    }
+
+    // MARK: - Cutout
+
+    /// The picture's main subjects on a clear background, cropped to them, as PNG bytes
+    /// (Vision's foreground mask, the same lift-out as Photos). nil when Vision finds no
+    /// subject or the device can't run the request (some simulators).
+    static func cutout(_ data: Data, maxPixels: Int = 2048) -> Data? {
+        guard let image = downscaled(data, maxPixels: maxPixels) else { return nil }
+        let request = VNGenerateForegroundInstanceMaskRequest()
+        let handler = VNImageRequestHandler(cgImage: image, options: [:])
+        guard (try? handler.perform([request])) != nil,
+              let mask = request.results?.first,
+              let buffer = try? mask.generateMaskedImage(ofInstances: mask.allInstances, from: handler, croppedToInstancesExtent: true)
+        else { return nil }
+        let ci = CIImage(cvPixelBuffer: buffer)
+        guard let cg = CIContext().createCGImage(ci, from: ci.extent) else { return nil }
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, "public.png" as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, cg, nil)
+        return CGImageDestinationFinalize(dest) ? out as Data : nil
     }
 }
 
