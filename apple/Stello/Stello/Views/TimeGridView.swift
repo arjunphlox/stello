@@ -185,6 +185,11 @@ struct TimeGridView: View {
     /// (`detailExit`, a tap marks it) letting go goes out to the canvas.
     @State private var detailOut: CGFloat?
     @State private var detailArmed = false
+    /// A swipe in the detail view (Arjun, Dec 3 2026): how far the finger has moved. The
+    /// save follows with friction; past the line (a tap) letting go opens the save beside
+    /// it that way, otherwise it springs back.
+    @State private var swipe: CGSize?
+    @State private var swipeArmed = false
     /// The picture the detail view shows when it isn't the cover (picked in the Details panel's pictures).
     private var fullImageID: PersistentIdentifier? { DetailViewState.shared.id }
     // Constellation (TimeGridConstellation.swift): the calendar's layout kept while the
@@ -404,7 +409,7 @@ struct TimeGridView: View {
     private static let fullMax: CGFloat = 8, fullExit: CGFloat = 0.75
 
     private func setFullScreen(_ on: Bool) {
-        fullScreen = on; fullEntering = false; fullArmed = false; fullRaw = nil; fullAnchor = nil; pastLimit = false; detailOut = nil; detailArmed = false
+        fullScreen = on; fullEntering = false; fullArmed = false; fullRaw = nil; fullAnchor = nil; pastLimit = false; detailOut = nil; detailArmed = false; swipe = nil; swipeArmed = false
         DetailViewState.shared.fullView = on
         if !on, full != nil { DetailViewState.shared.poke() }
     }
@@ -1359,9 +1364,11 @@ struct TimeGridView: View {
                 if conDrag != nil || (panStart == nil && conBeginDrag(at: v.startLocation)) { conDragMove(v.translation); return }
                 if panStart == nil {
                     interrupt(); panStart = cam; focused = true; Feel.warm()
-                    // the full view pans the picture; a drag in the detail view goes back to the calendar
-                    if !fullScreen { filled = false; leaveFull() }
+                    // the full view pans the picture; a drag in the detail view swipes to the save beside it
+                    if !fullScreen && (full != nil || filled) { swipe = .zero }
+                    else if !fullScreen { filled = false; leaveFull() }
                 }
+                if swipe != nil { swipeMove(v.translation); return }
                 guard let s = panStart else { return }
                 var c = s
                 c.y += v.translation.height
@@ -1374,6 +1381,7 @@ struct TimeGridView: View {
                 if conDrag != nil { conDrop(); return }
                 guard panStart != nil else { return }
                 panStart = nil
+                if swipe != nil { swipeEnd(velocity: CGVector(dx: v.velocity.width, dy: v.velocity.height)); return }
                 if fullScreen ? fullSpringBack() : springBack() { return }
                 var vel = CGVector(dx: v.velocity.width, dy: v.velocity.height)
                 let sp = hypot(vel.dx, vel.dy)
@@ -1410,6 +1418,58 @@ struct TimeGridView: View {
     }
 
     private static let detailExit: CGFloat = 0.7
+
+    /// How far a swipe must go before letting go moves to the next save.
+    private var swipeLine: CGFloat { min(90, size.width * 0.18) }
+
+    private func swipeMove(_ t: CGSize) {
+        swipe = t
+        let d = detailCamera()
+        cam = TimeGridCamera(x: d.x + Feel.rubber(t.width, span: size.width * 0.5),
+                             y: d.y + Feel.rubber(t.height, span: size.height * 0.5), k: d.k)
+        let armed = hypot(t.width, t.height) >= swipeLine
+        if armed != swipeArmed { swipeArmed = armed; if armed { Feel.tap(.tick) } }
+    }
+
+    private func swipeEnd(velocity v: CGVector) {
+        guard let t = swipe else { return }
+        swipe = nil; swipeArmed = false
+        let dist = hypot(t.width, t.height)
+        if dist >= swipeLine || (dist > 24 && hypot(v.dx, v.dy) > 700) {
+            // dragging left brings in the save on the right, and so on
+            if let i = neighbour(dx: -t.width / dist, dy: -t.height / dist) {
+                let from = cam
+                openFull(i, animated: false)
+                let to = cam
+                cam = from
+                fly(to: to, duration: 0.36)
+                Feel.tap(.tick)
+                return
+            }
+            Feel.tap(.edge)   // nothing that way
+        }
+        fly(to: detailCamera(), duration: Feel.springBack)
+    }
+
+    /// The nearest save (that passes search and filters) within 45° of the direction.
+    private func neighbour(dx: CGFloat, dy: CGFloat) -> Int? {
+        let from: CGPoint
+        if let i = full, i < layout.cards.count { from = CGPoint(x: layout.cards[i].rect.midX, y: layout.cards[i].rect.midY) }
+        else if filled, layout.hasStello { from = CGPoint(x: layout.headerRect.midX, y: layout.headerRect.midY) }
+        else { return nil }
+        var best: (i: Int, score: CGFloat)?
+        for i in fullOrder where i != full && !layout.ghosts.contains(i) {
+            let r = layout.cards[i].rect
+            let vx = r.midX - from.x, vy = r.midY - from.y
+            let along = vx * dx + vy * dy
+            guard along > 1 else { continue }
+            let across = abs(vx * dy - vy * dx)
+            guard across <= along else { continue }
+            let score = along + 2 * across
+            if best == nil || score < best!.score { best = (i, score) }
+        }
+        return best?.i
+    }
 
     /// A pinch out of the detail view: `mag` is the fingers' scale (1 = where it started).
     /// The save shrinks less and less (pow .35, like the full view under its fit); a pinch
@@ -1517,6 +1577,16 @@ struct TimeGridView: View {
             cam = stretchedFullScreen(r)
             if e.phase == .ended || e.phase == .cancelled { scrollRaw = nil; coastBlocked = fullSpringBack() }
             endSoon { if scrollRaw != nil { scrollRaw = nil; fullSpringBack() } }
+            return
+        }
+        if !zooms && (full != nil || filled) {
+            // the detail view: two fingers swipe to the save beside it, as a finger does on touch
+            if !e.momentumPhase.isEmpty { return }
+            var t = swipe ?? .zero
+            t.width += e.scrollingDeltaX * m; t.height += e.scrollingDeltaY * m
+            swipeMove(t)
+            if e.phase == .ended || e.phase == .cancelled { swipeEnd(velocity: .zero) }
+            else { endSoon { if swipe != nil { swipeEnd(velocity: .zero) } } }
             return
         }
         if zooms {
