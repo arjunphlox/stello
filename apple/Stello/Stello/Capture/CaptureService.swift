@@ -26,10 +26,64 @@ struct PageFetchResult {
     var finalURL: URL? = nil
 
     /// 404 / 410: the page is gone. The item is kept (with any saved image) and still
-    /// classified from its URL, but carries `status = "gone"`. Never-clearing bot walls
-    /// are not detected yet.
+    /// classified from its URL, but carries `status = "gone"`.
     var isGone: Bool {
         statusCode == 404 || statusCode == 410
+    }
+
+    /// A "verify you're human" page (Open Library, Cloudflare, Amazon, …) stood in for the
+    /// real one. Its title, text and picture are about the check, never the item, so the
+    /// fetchers drop it and the save falls back to its URL, like a page that didn't load.
+    var isBotCheck: Bool {
+        BotCheck.matches(html: html, title: og.title, statusCode: statusCode, finalURL: finalURL)
+    }
+}
+
+/// Spots bot-check / challenge pages. Three signals, any one is enough:
+/// the page title is a known check title (site suffix like " | Open Library" ignored),
+/// the page was redirected to a check path, or an error status carries a challenge script.
+nonisolated enum BotCheck {
+    static let titles: Set<String> = [
+        "human verification", "verify you are human", "verifying you are human",
+        "please verify you are a human", "verify you are a human", "are you a robot",
+        "are you a human", "robot check", "bot verification", "security check",
+        "just a moment", "attention required", "checking your browser",
+        "checking your browser before accessing", "one more step", "pardon our interruption",
+        "access denied", "access to this page has been denied", "ddos-guard",
+        "too many requests",
+    ]
+
+    static let paths = [
+        "verify_human", "verify-human", "/cdn-cgi/challenge-platform", "validatecaptcha",
+        "/captcha", "/sorry/index",
+    ]
+
+    static let challengeMarkers = [
+        "_cf_chl_opt", "cf-challenge", "cf-turnstile", "px-captcha", "captcha-delivery.com",
+        "_incapsula_resource", "ddos-guard", "g-recaptcha", "h-captcha",
+    ]
+
+    static func matches(html: String, title: String?, statusCode: Int?, finalURL: URL?) -> Bool {
+        if let title, titles.contains(normalizedTitle(CaptureService.decodeBasicEntities(title))) {
+            return true
+        }
+        if let path = finalURL.map({ ($0.path + "?" + ($0.query ?? "")).lowercased() }),
+           paths.contains(where: { path.contains($0) }) { return true }
+        if let statusCode, [403, 429, 503].contains(statusCode) {
+            let head = html.prefix(200_000).lowercased()
+            if challengeMarkers.contains(where: { head.contains($0) }) { return true }
+        }
+        return false
+    }
+
+    /// "Human Verification | Open Library" → "human verification"; "Just a moment..." →
+    /// "just a moment".
+    static func normalizedTitle(_ raw: String) -> String {
+        var t = raw.lowercased()
+        for separator in [" | ", " - ", " – ", " — ", " · "] {
+            if let range = t.range(of: separator) { t = String(t[..<range.lowerBound]) }
+        }
+        return t.trimmingCharacters(in: CharacterSet(charactersIn: " .…!?").union(.whitespacesAndNewlines))
     }
 }
 
@@ -238,12 +292,18 @@ enum CaptureService {
         let slice = data.prefix(2_000_000)
         guard let html = String(data: slice, encoding: .utf8)
                       ?? String(data: slice, encoding: .isoLatin1) else { return nil }
-        return PageFetchResult(
+        let page = PageFetchResult(
             html: html,
             og: parseOG(html: html, baseURL: url),
             statusCode: (response as? HTTPURLResponse)?.statusCode,
             finalURL: response.url
         )
+        // A bot check is not the page: treat it as unread so the URL decides.
+        guard !page.isBotCheck else {
+            print("[fetch] \(url.absoluteString): bot-check page, not used")
+            return nil
+        }
+        return page
     }
 
     static func fetchOG(url: URL) async -> OGResult {

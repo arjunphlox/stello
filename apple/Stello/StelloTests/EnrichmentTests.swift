@@ -175,6 +175,18 @@ struct EnrichmentNormalizeTests {
         #expect(EnrichmentNormalize.tag("  Teal  ") == "teal")
     }
 
+    @Test("tag drops a score the model wrote into the name")
+    func tagDropsScore() {
+        #expect(EnrichmentNormalize.tag("typography-0.9") == "typography")
+        #expect(EnrichmentNormalize.tag("Playful 0.8") == "playful")
+        #expect(EnrichmentNormalize.tag("calm: .7") == "calm")
+        #expect(EnrichmentNormalize.tag("bold (0.65)") == "bold")
+        #expect(EnrichmentNormalize.tag("hand-drawn-1.0") == "hand-drawn")
+        #expect(EnrichmentNormalize.tag("3d") == "3d")
+        #expect(EnrichmentNormalize.tag("web3") == "web3")
+        #expect(EnrichmentNormalize.tag("hand-drawn") == "hand-drawn")
+    }
+
     @Test("snippet strips quotes and ellipses")
     func snippetNormalize() {
         let s = EnrichmentNormalize.snippet("\"A complete thought...\"")
@@ -220,6 +232,38 @@ struct VisionTagMappingTests {
         #expect(!specs.contains { $0.category == "color" })
         #expect(specs.contains { $0.name == "minimalist" && $0.category == "style" })
         #expect(specs.contains { $0.name == "calm" && $0.category == "mood" })
+    }
+
+    @Test("Scores inside tag names come out clean; a bare score is dropped")
+    func scoreSuffixedTags() {
+        let tags = VisionTags(
+            style: [WeightedTag(tag: "typography-0.9", weight: 0.9), WeightedTag(tag: "0.5", weight: 0.5)],
+            mood: [WeightedTag(tag: "playful-0.8", weight: 0.8)]
+        )
+        let specs = FoundationModelsEnricher.mapVisionTags(tags.normalized())
+        #expect(specs.map(\.name) == ["typography", "playful"])
+    }
+}
+
+@Suite("Enrich: page text for the text jobs")
+struct EnrichPageTextTests {
+
+    @Test("A title alone is not page text (no made-up quotes)")
+    func titleOnly() {
+        #expect(FoundationModelsEnricher.pageText(title: "Instagram", summary: nil, extractedText: nil) == nil)
+        #expect(FoundationModelsEnricher.pageText(title: "Instagram", summary: "", extractedText: "  ") == nil)
+    }
+
+    @Test("A few words are not page text")
+    func tooShort() {
+        #expect(FoundationModelsEnricher.pageText(title: "Post", summary: "Nice view", extractedText: "so good") == nil)
+    }
+
+    @Test("Real page text is used, extracted text first")
+    func realText() {
+        let body = "Grids remove a hundred tiny decisions so the team can argue about the things that matter most."
+        #expect(FoundationModelsEnricher.pageText(title: "Grids", summary: nil, extractedText: body) == body)
+        #expect(FoundationModelsEnricher.pageText(title: "Grids", summary: body, extractedText: nil) == "Grids\n\n\(body)")
     }
 }
 

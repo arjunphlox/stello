@@ -42,9 +42,15 @@ enum EnrichmentNormalize {
         return (clamped * 100).rounded() / 100
     }
 
-    /// Lowercase + trim a tag. Tags are single words or internally-hyphenated.
+    /// Lowercase + trim a tag. Tags are single words or internally-hyphenated. The small
+    /// model sometimes writes the weight into the name too ("typography-0.9",
+    /// "playful 0.8", "calm: .7", "bold (0.6)"); that trailing score is cut off, since
+    /// the weight has its own field. Names that merely end in a digit ("3d", "web3") stay.
     nonisolated static func tag(_ raw: String) -> String {
-        raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowered = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        return lowered
+            .replacingOccurrences(of: #"(?:^|[\s_:=(-]+)[01]?\.\d+\)?$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Trim a snippet, strip wrapping quotes, drop ellipses, cap at 200 chars, then reject
@@ -416,10 +422,11 @@ enum EnrichmentInstructions {
 
     Worked example — a dark editorial magazine spread, cream serif headlines on near-black \
     pages, you would return roughly:
-      style: editorial 0.85, typographic 0.6
-      mood: dramatic 0.7, elegant 0.5
-    Note: the dominant element gets the highest weight, and nothing outside style/mood \
-    appears. Tag the provided image the same way.
+      style: tag "editorial" weight 0.85, tag "typographic" weight 0.6
+      mood: tag "dramatic" weight 0.7, tag "elegant" weight 0.5
+    Note: the dominant element gets the highest weight, the weight goes only in the weight \
+    field (never inside the tag name), and nothing outside style/mood appears. Tag the \
+    provided image the same way.
     """
 
     static let snippets = """
