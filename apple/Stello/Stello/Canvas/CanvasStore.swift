@@ -2,11 +2,12 @@ import Foundation
 import CoreGraphics
 import Observation
 
-/// The open canvas: a local copy on disk plus the shared copy on the Worker
-/// (`/api/projects/:id`), the same doc the web canvas edits. Saves are whole-doc
-/// with a rev check, 1.2 s after the last change (as on the web); a stale rev
-/// adopts the server copy. Offline or signed out, the local copy keeps working
-/// and is pushed on the next change once signed in.
+/// The open canvas: a local copy on this device plus its file in the Stello folder,
+/// `projects/<name>.canvas` (`CanvasFile`), the same file the web canvas edits. Saves are
+/// whole-doc, 1.2 s after the last change (as on the web); each adds one to the file's
+/// rev, and a file saved meanwhile by another device (a higher rev) is adopted instead of
+/// overwritten. With no folder to write to, the local copy keeps working and is written
+/// on the next change once a folder is there.
 @Observable
 @MainActor
 final class CanvasStore {
@@ -178,30 +179,77 @@ final class CanvasStore {
         return out
     }
 
-    // MARK: - Server copy
+    // MARK: - Folder copy (projects/<name>.canvas)
 
-    /// Fetch the server copy. Newer and no local edits pending: adopt it.
-    /// Ours is newer or the server is empty: push ours.
+    /// Where each canvas's file is, by canvas id (kept between launches).
+    @ObservationIgnored private var fileRefs: [String: FolderSources.CanvasFileRef] = {
+        guard let d = UserDefaults.standard.data(forKey: "stello.canvas.files") else { return [:] }
+        return (try? JSONDecoder().decode([String: FolderSources.CanvasFileRef].self, from: d)) ?? [:]
+    }() {
+        didSet { if !isShot, let d = try? JSONEncoder().encode(fileRefs) { UserDefaults.standard.set(d, forKey: "stello.canvas.files") } }
+    }
+    /// Canvas files as last read, by canvas id.
+    @ObservationIgnored private var onDisk: [String: (ref: FolderSources.CanvasFileRef, project: CanvasFile.Project)] = [:]
+    @ObservationIgnored private var diskRead = false
+
+    private var canWrite: Bool { !isShot && FolderSources.shared.canWriteCanvases }
+
+    /// Reads every canvas file in the folders (the newest copy wins when two hold one id).
+    @discardableResult
+    func readDisk() -> [String: (ref: FolderSources.CanvasFileRef, project: CanvasFile.Project)] {
+        guard !isShot else { return [:] }
+        var next: [String: (ref: FolderSources.CanvasFileRef, project: CanvasFile.Project)] = [:]
+        for f in FolderSources.shared.canvasFiles() {
+            guard let p = CanvasFile.read(f.data, file: f.ref.file, slugForPath: Self.slugForPath) else { continue }
+            if let had = next[p.id], CanvasFile.newer(had.project, p) == had.project { continue }
+            next[p.id] = (f.ref, p)
+        }
+        onDisk = next
+        diskRead = true
+        var refs = fileRefs
+        for (id, e) in next { refs[id] = e.ref }
+        if refs != fileRefs { fileRefs = refs }
+        return next
+    }
+
+    /// Item files are named after their slug.
+    nonisolated static func slugForPath(_ path: String) -> String? {
+        let last = (path as NSString).lastPathComponent
+        guard last.lowercased().hasSuffix(".md") else { return nil }
+        let stem = String(last.dropLast(3))
+        return stem.isEmpty ? nil : stem
+    }
+
+    /// Launch and coming back to Stello: read the canvas files again (another device may
+    /// have changed them through iCloud) and write ours if it's newer.
+    func syncWithFolder() async {
+        guard !isShot, !dirty, !pushing else { return }
+        await refreshList()
+        await pull()
+    }
+
+    /// Read this canvas's file. Newer and no edits of ours pending: adopt it.
+    /// Ours is newer, or there's no file yet: write ours.
     func pull() async {
-        guard !currentID.hasPrefix("local-"), let api = CanvasAPI.current else { return }
-        do {
-            let project = try await api.get(currentID)
-            if project.rev > rev && !dirty {
-                adopt(project)
-            } else if project.rev == rev, project.doc?.v != CanvasDoc.version {
-                adopt(project)
-            } else if project.rev < rev || (project.rev == 0 && !doc.cards.isEmpty) {
-                rev = project.rev
-                queuePush()
-            }
-        } catch {
-            // Offline or not found: keep the local copy.
+        guard canWrite else { return }
+        readDisk()
+        guard let e = onDisk[currentID] else {
+            if !doc.cards.isEmpty || !doc.links.isEmpty || !doc.notes.isEmpty || currentID != Self.libraryID { queuePush() }
+            return
+        }
+        let p = e.project
+        if p.rev > rev && !dirty {
+            adopt(p)
+        } else if p.rev == rev, p.doc.v != CanvasDoc.version {
+            adopt(p)
+        } else if p.rev < rev {
+            queuePush()
         }
     }
 
-    private func adopt(_ project: CanvasProject) {
+    private func adopt(_ project: CanvasFile.Project) {
         rev = project.rev
-        var next = project.doc ?? CanvasDoc()
+        var next = project.doc
         // Library docs older than v2 were auto-filled with the whole library; the
         // web clears them once (cards, groups, free notes) and writes back.
         if next.v != CanvasDoc.version {
@@ -216,7 +264,7 @@ final class CanvasStore {
     }
 
     private func queuePush() {
-        guard CanvasAPI.current != nil, !currentID.hasPrefix("local-") else { return }
+        guard canWrite, !currentID.hasPrefix("local-screenshot") else { return }
         dirty = true
         pushTask?.cancel()
         pushTask = Task { [weak self] in
@@ -226,25 +274,48 @@ final class CanvasStore {
         }
     }
 
+    private enum WriteResult { case saved(Int), conflict(CanvasFile.Project), failed }
+
+    /// Writes canvas `id` (`d`, last read at rev `base`) to its file. A file saved meanwhile
+    /// by another device (a higher rev) comes back as a conflict instead of being overwritten.
+    private func writeFile(_ id: String, _ d: CanvasDoc, base: Int) -> WriteResult {
+        guard canWrite else { return .failed }
+        if !diskRead { readDisk() }
+        let sources = FolderSources.shared
+        let ref = fileRefs[id]
+        if let ref, let data = sources.readCanvas(ref),
+           let there = CanvasFile.read(data, file: ref.file, slugForPath: Self.slugForPath),
+           there.id == id, there.rev > base {
+            return .conflict(there)
+        }
+        let taken = Set(onDisk.filter { $0.key != id }.map { ($0.value.ref.file as NSString).lastPathComponent.lowercased() })
+        let file = "\(CanvasFile.dir)/\(CanvasFile.fileName(d.name, id: id, taken: taken))"
+        var out = d
+        out.v = CanvasDoc.version
+        for i in out.links.indices where out.links[i].source == nil { out.links[i].source = "mac" }
+        let project = CanvasFile.Project(id: id, name: out.name, rev: base + 1, updatedAt: CanvasFile.now(), doc: out)
+        let paths = sources.itemPaths(slugs: out.cards.map(\.slug))
+        guard let data = CanvasFile.data(project, pathFor: { paths[$0] }),
+              let written = sources.writeCanvas(data, file: file, in: ref?.folderID, replacing: ref?.file) else { return .failed }
+        fileRefs[id] = written
+        onDisk[id] = (written, project)
+        return .saved(project.rev)
+    }
+
     private func push() async {
-        guard !currentID.hasPrefix("local-"), let api = CanvasAPI.current else { return }
+        guard canWrite else { return }
         if pushing { queuePush(); return }
         pushing = true
         dirty = false
         defer { pushing = false }
-        var out = doc
-        out.v = CanvasDoc.version
-        for i in out.links.indices where out.links[i].source == nil { out.links[i].source = "mac" }
-        do {
-            switch try await api.save(currentID, doc: out, rev: rev) {
-            case .saved(let project):
-                rev = project.rev
-                saveLocal()
-            case .conflict(let project):
-                adopt(project)
-                notice = "Canvas changed on another device; showing the latest copy"
-            }
-        } catch {
+        switch writeFile(currentID, doc, base: rev) {
+        case .saved(let r):
+            rev = r
+            saveLocal()
+        case .conflict(let project):
+            adopt(project)
+            notice = "Canvas changed on another device; showing the latest copy"
+        case .failed:
             dirty = true
         }
     }
@@ -364,17 +435,18 @@ final class CanvasStore {
 
     // MARK: - Named canvases
 
-    /// Known canvases: the server list when signed in, plus device-only ones,
-    /// so the menu works offline too (web `listCanvases`).
+    /// Known canvases: the files in the folders, plus canvases only this device has
+    /// (made before a folder was added; written out once opened), so the menu works offline too.
     func refreshList() async {
         if !isShot { localSlugs = Self.storedDocs().mapValues { $0.cards.map(\.slug) } }
         var list = known
-        if !isShot, let api = CanvasAPI.current, let remote = try? await api.list() {
-            let local = list.filter { $0.id.hasPrefix("local-") }
-            list = remote.map {
-                CanvasListEntry(id: $0.id, name: $0.name ?? ($0.id == Self.libraryID ? "Library canvas" : "Untitled canvas"),
-                                cards: $0.cards, slugs: $0.slugs)
-            } + local
+        if canWrite {
+            let disk = readDisk()
+            let mine = list.filter { disk[$0.id] == nil && ($0.id.hasPrefix("local-") || $0.id == currentID) }
+            list = disk.values
+                .sorted { ($0.project.updatedAt ?? "") > ($1.project.updatedAt ?? "") }
+                .map { CanvasListEntry(id: $0.project.id, name: $0.project.name.isEmpty ? ($0.project.id == Self.libraryID ? "Library canvas" : "Untitled canvas") : $0.project.name,
+                                       cards: $0.project.doc.cards.count, slugs: $0.project.doc.cards.map(\.slug)) } + mine
             saveKnown(list)
         }
         if !list.contains(where: { $0.id == Self.libraryID }) {
@@ -410,12 +482,7 @@ final class CanvasStore {
         if id == "new" {
             var fresh = CanvasDoc(name: Self.cleanName(newName) ?? "Untitled canvas")
             fresh.v = CanvasDoc.version
-            var newID = "local-" + CanvasDoc.newID()
-            var newRev = 0
-            if !isShot, let api = CanvasAPI.current, let project = try? await api.create(fresh) {
-                newID = project.id
-                newRev = project.rev
-            }
+            let (newID, newRev) = makeCanvas(fresh)
             if let data = try? JSONEncoder().encode(Local(rev: newRev, doc: fresh)) {
                 try? data.write(to: Self.localURL(for: newID), options: .atomic)
             }
@@ -427,28 +494,28 @@ final class CanvasStore {
             await refreshList()
             return (target, doc.name)
         }
-        // Another canvas: edit its local copy and the server copy, leave the open one alone.
+        // Another canvas: edit its file and local copy, leave the open one alone.
         let url = Self.localURL(for: target)
         var local = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(Local.self, from: $0) }
-        if !target.hasPrefix("local-"), let api = CanvasAPI.current {
+        if canWrite {
+            readDisk()
             for _ in 0..<2 {
                 var base = local ?? Local(rev: 0, doc: CanvasDoc(name: Self.cleanName(newName) ?? "Untitled canvas"))
-                if let server = try? await api.get(target), server.rev >= base.rev, let d = server.doc {
-                    base = Local(rev: server.rev, doc: d)
-                }
+                if let there = onDisk[target]?.project, there.rev >= base.rev { base = Local(rev: there.rev, doc: there.doc) }
                 Self.lay(slugs, in: &base.doc, groupName: groupName, height: height)
                 base.doc.v = CanvasDoc.version
-                guard let result = try? await api.save(target, doc: base.doc, rev: base.rev) else {
-                    local = base  // offline: keep it here; the next open pushes it
-                    break
-                }
-                if case .saved(let project) = result {
-                    base.rev = project.rev
+                switch writeFile(target, base.doc, base: base.rev) {
+                case .saved(let r):
+                    base.rev = r
                     local = base
-                    break
+                case .conflict(let there):
+                    // Changed elsewhere meanwhile: start again from that copy.
+                    local = Local(rev: there.rev, doc: there.doc)
+                    continue
+                case .failed:
+                    local = base  // not writable now: keep it here; the next open writes it
                 }
-                // Changed elsewhere meanwhile: start again from that copy.
-                if case .conflict(let project) = result { local = Local(rev: project.rev, doc: project.doc ?? CanvasDoc()) }
+                break
             }
         } else {
             var base = local ?? Local(rev: 0, doc: CanvasDoc(name: "Untitled canvas"))
@@ -460,6 +527,14 @@ final class CanvasStore {
         remember(target, local.doc.name)
         await refreshList()
         return (target, local.doc.name)
+    }
+
+    /// A new canvas: its file in the folder, or, with no folder to write to, this device only.
+    private func makeCanvas(_ fresh: CanvasDoc) -> (id: String, rev: Int) {
+        guard canWrite else { return ("local-" + CanvasDoc.newID(), 0) }
+        let id = CanvasDoc.newID()
+        if case .saved(let r) = writeFile(id, fresh, base: 0) { return (id, r) }
+        return (id, 0)
     }
 
     private static func cleanName(_ name: String?) -> String? {
@@ -514,12 +589,7 @@ final class CanvasStore {
         var fresh = copy ? doc : CanvasDoc(name: "Untitled canvas")
         fresh.name = copy ? "\(doc.name.isEmpty ? "Canvas" : doc.name) copy" : "Untitled canvas"
         fresh.v = CanvasDoc.version
-        var id = "local-" + CanvasDoc.newID()
-        var newRev = 0
-        if !isShot, let api = CanvasAPI.current, let project = try? await api.create(fresh) {
-            id = project.id
-            newRev = project.rev
-        }
+        let (id, newRev) = makeCanvas(fresh)
         if let data = try? JSONEncoder().encode(Local(rev: newRev, doc: fresh)) {
             try? data.write(to: Self.localURL(for: id), options: .atomic)
         }
@@ -544,7 +614,9 @@ final class CanvasStore {
         let id = currentID
         pushTask?.cancel()
         dirty = false
-        if !id.hasPrefix("local-"), let api = CanvasAPI.current { try? await api.delete(id) }
+        if canWrite, let ref = fileRefs[id] { FolderSources.shared.trashCanvas(ref) }
+        fileRefs[id] = nil
+        onDisk[id] = nil
         try? FileManager.default.removeItem(at: Self.localURL(for: id))
         remember(id, nil, drop: true)
         await switchTo(Self.libraryID)

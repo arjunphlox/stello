@@ -1421,7 +1421,7 @@
   // ---------- Constellation ----------
   // The calendar's own stage shows a canvas: the same frame, pill, Stello card and
   // edge dot. Switching views moves each save from its calendar spot to its canvas
-  // spot. Canvases are stored by canvas.js (D1 /api/projects + local copies) in
+  // spot. Canvases are stored by canvas.js (projects/*.canvas in the folder + local copies) in
   // its units (cards 274 wide); here they are scaled to the calendar's (200).
   const store = () => window.StelloCanvas && window.StelloCanvas.store;
   const K = () => COL / ((store() && store().W) || 274);
