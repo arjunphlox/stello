@@ -1327,15 +1327,19 @@ struct TimeGridView: View {
         fly(to: .centred(on: .zero, k: outK(layout.headerRect, size), size: size), duration: 0.64)
     }
 
+    /// A zoom that ends with a column (or the Stello card) this wide, as a share of the
+    /// window, opens the save nearest the centre (Arjun, Dec 3 2026: 75%, was 85%).
+    private static let snapOpen: CGFloat = 0.75
+
     private func snapFill(after delay: Double = 0) {
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(delay))
             guard !filled, full == nil, motion == nil, panStart == nil, pinchStart == nil, size.width > 0 else { return }
             let ctr = cam.centre(size)
-            if layout.hasStello, layout.header.width * cam.k / size.width >= 0.85, hypot(ctr.x, ctr.y) < layout.header.width {
+            if layout.hasStello, layout.header.width * cam.k / size.width >= Self.snapOpen, hypot(ctr.x, ctr.y) < layout.header.width {
                 fill(animated: true); return
             }
-            guard Self.col * cam.k / size.width >= 0.85 else { return }
+            guard Self.col * cam.k / size.width >= Self.snapOpen else { return }
             let view = cam.toWorld(CGRect(origin: .zero, size: size))
             if let i = layout.cards(in: view).min(by: { hypot(layout.cards[$0].rect.midX - ctr.x, layout.cards[$0].rect.midY - ctr.y)
                                                       < hypot(layout.cards[$1].rect.midX - ctr.x, layout.cards[$1].rect.midY - ctr.y) }) {
