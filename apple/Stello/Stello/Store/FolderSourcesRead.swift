@@ -40,24 +40,40 @@ extension FolderSources {
         }
         folderLog.notice("files to open: \(paths.count), skipped: \(skip.count)")
         guard !paths.isEmpty else { return }
+        // A big outside change (thousands of files re-dated or moved at once) is taken a
+        // batch at a time, saved after each, with the main thread let go in between, so the
+        // app never freezes and a quit keeps what was read (Dec 3 2026: 8,179 files froze it).
+        let batch = Array(paths.prefix(Self.readBatchSize))
+        let more = paths.count > batch.count
         reading.insert(id)
         Task.detached(priority: .utility) {
             let scoped = root.startAccessingSecurityScopedResource()
             defer { if scoped { root.stopAccessingSecurityScopedResource() } }
             var reads: [ChangedRead] = []
-            for path in paths {
+            for path in batch {
                 guard let r = FolderFiles.read(root.appendingPathComponent(path)) else { continue }
                 reads.append(ChangedRead(path: path, text: r.text, modified: r.modified, size: r.size))
             }
             let done = reads
-            await MainActor.run { self.finishChanged(id, root: root, done, asked: paths) }
+            await MainActor.run { self.finishChanged(id, root: root, done, asked: batch, more: more) }
         }
     }
 
-    private func finishChanged(_ id: UUID, root: URL, _ reads: [ChangedRead], asked: [String]) {
+    /// Changed files read and taken per pass (`readChanged`).
+    nonisolated static let readBatchSize = 100
+
+    private func finishChanged(_ id: UUID, root: URL, _ reads: [ChangedRead], asked: [String], more: Bool = false) {
+        var more = more
         defer {
             reading.remove(id)
-            if readAgain.remove(id) != nil { readChanged(id) }
+            let again = readAgain.remove(id) != nil
+            if again || more {
+                // Let the main thread draw and take input before the next batch.
+                Task { @MainActor in
+                    await Task.yield()
+                    self.readChanged(id)
+                }
+            }
         }
         guard let container = modelContainer else { return }
         let db = ModelContext(container)
@@ -66,6 +82,12 @@ extension FolderSources {
         var list = unread[id] ?? [:]
         var log = written
         var edited = 0, added = 0
+        // One fetch for the batch instead of one per file.
+        let batchIDs = reads.compactMap { files[$0.path].flatMap { UUID(uuidString: $0.id) } }
+        var have: [UUID: Item] = [:]
+        if !batchIDs.isEmpty, let found = try? db.fetch(FetchDescriptor<Item>(predicate: #Predicate { batchIDs.contains($0.id) })) {
+            for item in found { have[item.id] = item }
+        }
         for read in reads {
             let takeEdits = list[read.path] == true
             guard let entry = files[read.path], FolderWriter.isLibraryID(entry.id),
@@ -79,10 +101,7 @@ extension FolderSources {
                 continue
             }
             let key = itemID.uuidString.lowercased()
-            var one = FetchDescriptor<Item>(predicate: #Predicate { $0.id == itemID })
-            one.fetchLimit = 1
-            let item = try? db.fetch(one).first
-            if let item {
+            if let item = have[itemID] {
                 let last = log[key]
                 if let last, last.folderID == id, last.path == read.path, last.modified == read.modified, last.size == read.size {
                     folderLog.notice("Stello's own write: \(read.path, privacy: .public)"); continue
@@ -108,7 +127,7 @@ extension FolderSources {
                 guard let row = SyncWire.Row(values) else { continue }
                 let (newItem, images) = SyncWire.makeItem(from: row, in: db, queueClassify: true)
                 addPictures(images, of: read, root: root)
-                _ = newItem
+                have[itemID] = newItem
                 log[key] = Written(folderID: id, path: read.path, modified: read.modified, size: read.size, extra: nil)
                 added += 1
                 folderLog.notice("read new item \(read.path, privacy: .public)")
@@ -119,6 +138,7 @@ extension FolderSources {
         if edited + added > 0 {
             do { try db.save() } catch {
                 folderLog.error("could not save folder changes: \(error.localizedDescription, privacy: .public)")
+                more = false // no retry loop: the files stay to read on the next folder read
                 return // the files stay to read next time
             }
             if added > 0 { NotificationCenter.default.post(name: SyncBridge.webSavesQueued, object: nil) }
