@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 import CoreGraphics
+import SwiftData
 @testable import Stello
 
 /// Grid selection + bulk actions (web `GridSelect`): selection rules, the tag list across a
@@ -9,8 +10,17 @@ import CoreGraphics
 @Suite("GridSelection")
 struct GridSelectionTests {
 
+    /// Items live in an in-memory store: GridSelection skips items with no model context,
+    /// which are plain cards (folder files Stello can't read), never selectable.
+    private let container: ModelContainer = {
+        let schema = Schema([Item.self, ItemImage.self, Snippet.self, LocalAttachment.self])
+        return try! ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
+    }()
+
     private func items(_ n: Int) -> [Item] {
-        (0..<n).map { Item(slug: "item-\($0)", title: "Item \($0)", sourceURL: "https://example.com/\($0)") }
+        let list = (0..<n).map { Item(slug: "item-\($0)", title: "Item \($0)", sourceURL: "https://example.com/\($0)") }
+        list.forEach(container.mainContext.insert)
+        return list
     }
 
     @Test("toggle adds and removes; clear empties")
