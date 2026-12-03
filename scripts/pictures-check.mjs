@@ -86,7 +86,12 @@ async function sniff(file) {
 }
 async function fixType(target) {
   const real = await sniff(target);
-  if (!real) { await rename(target, `${target}.not-a-picture`); return { ok: false }; }
+  if (!real) { // keep it out of the library, but don't delete it
+    const away = join(OUT, 'rejected', relative(LIB, target));
+    await mkdir(dirname(away), { recursive: true });
+    await rename(target, away);
+    return { ok: false };
+  }
   if (real === extname(target).toLowerCase()) return { ok: true, target };
   const fixed = target.slice(0, -extname(target).length) + real;
   if (existsSync(fixed)) return { ok: true, target };
