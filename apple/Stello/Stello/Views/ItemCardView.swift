@@ -80,9 +80,14 @@ struct ItemCardView: View {
 
     /// Long side, in pixels, that fills the card at this screen's scale. Rounded up to
     /// steps of 200 so a small window resize reuses the bitmap already decoded.
+    static let fullViewPixels = 4096
+
     private var coverDecodePixels: Int {
+        // The detail and full views decode the picture once, at its largest (4096), so a
+        // zoom doesn't decode it again every 20 px and stutter (Dec 3 2026).
+        if fullView { return Self.fullViewPixels }
         if let coverDrawWidth {
-            return CoverImageCache.exactPixels(width: coverDrawWidth, scale: displayScale, aspect: aspect, cap: fullView ? 4096 : 1200)
+            return CoverImageCache.exactPixels(width: coverDrawWidth, scale: displayScale, aspect: aspect)
         }
         return CoverImageCache.decodePixels(columnWidth: columnWidth, scale: displayScale, aspect: aspect)
     }
