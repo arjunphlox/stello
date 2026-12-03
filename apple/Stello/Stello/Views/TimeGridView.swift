@@ -905,7 +905,7 @@ struct TimeGridView: View {
                 if let img = thumbs.image(id) {
                     g.draw(Image(decorative: img, scale: 1), in: r)
                 } else {
-                    g.fill(Path(roundedRect: r, cornerRadius: 4 * c.k), with: .color(colors[card.index] ?? theme.surfaceRaised))
+                    g.fill(Path(roundedRect: r, cornerRadius: 4 * c.k), with: .color(colors[card.index] ?? theme.border))
                 }
             }
             return
@@ -921,7 +921,9 @@ struct TimeGridView: View {
             if r.width >= 10, let id = itemID(card.index), let img = thumbs.image(id) {
                 g.draw(Image(decorative: img, scale: 1), in: r)
             } else {
-                g.fill(Path(r), with: .color(colors[card.index] ?? theme.surfaceRaised))
+                // Not surfaceRaised: in light mode it is the background's own colour, so far
+                // out every save without a colour tag vanished (Dec 3 2026).
+                g.fill(Path(r), with: .color(colors[card.index] ?? theme.border))
             }
         }
     }
