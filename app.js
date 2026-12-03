@@ -302,6 +302,8 @@
     // Cloudflare. Browsers that can't read a folder (Safari, phones, Firefox) show no items
     // until Safari reads the folder through the Stello Safari extension.
     const Offline = window.StelloOffline || null;
+    // Safari on iPhone/iPad can add the extension's page script late: give it a moment.
+    if (window.StelloFolders && window.StelloFolders.detect) await window.StelloFolders.detect(2000);
     const F0 = window.StelloFolders && window.StelloFolders.supported ? window.StelloFolders : null;
     if (F0) {
       try { await F0.load(); } catch (err) { console.warn('[folders] load failed', err); }
@@ -959,7 +961,7 @@
     const F = window.StelloFolders;
     const st = F ? F.state() : 'unsupported';
     if (st === 'unsupported') return 'No items show here because this browser can’t read your Stello folder. In Safari, turn on the Stello extension (Safari Settings, Extensions) and allow it on this site. Or open Stello in Chrome, Edge or Arc on a computer, or use the Stello app.';
-    if (st === 'none' && F.fromApp) return 'Safari shows the folders added in the Stello app on this device. Open the app, add your folder there, then come back.';
+    if (st === 'none' && F.fromApp) return `Safari shows the folders added in the Stello app on this device. Open the app, add your folder there, then come back.${F.appProblem() ? ` (${F.appProblem()})` : ''}`;
     if (st === 'none') return 'Stello shows the items in your folders. Add one with the Folders button at the bottom.';
     if (st === 'reading') return 'Reading your folders…';
     if (isSearchActive() || needsReviewOnly || offlineOnly) return 'No items match your filters.';
