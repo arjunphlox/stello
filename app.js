@@ -205,12 +205,6 @@
     }
   };
 
-  // --- Auth-aware fetch wrapper ---
-  function apiFetch(url, opts = {}) {
-    if (window.Stello) return Stello.apiFetch(url, opts);
-    return fetch(url, opts); // local dev fallback
-  }
-
   // --- Login arrival fallback (GSAP) ---
   // When the inline <head> gate in index.html detects a browser without
   // cross-document view-transition support, it adds .arriving-from-login
@@ -302,7 +296,6 @@
     if (F0) {
       try { await F0.load(); } catch (err) { console.warn('[folders] load failed', err); }
       slugById = loadSlugs();
-      if (!slugById.size) await refreshSlugs();   // first visit: links need the right slugs
       allItems = folderItems();
     }
     sortItemsByAddedAt(allItems);
@@ -319,13 +312,13 @@
     if (window.StelloFolders && window.StelloFolders.supported) {
       let shownVersion = window.StelloFolders.heldVersion();
       let shownState = window.StelloFolders.state();
-      let itemsShown = `${window.StelloFolders.itemsVersion()}:${slugsVersion}`;
+      let itemsShown = window.StelloFolders.itemsVersion();
       document.addEventListener('stello:folderschange', () => {
         const slug = PanelManager.getOpenSlug();
         if (slug) PanelManager.refreshItem(slug);
         // A file added, changed, moved away or renamed in a folder: the grid follows.
         const v = window.StelloFolders.heldVersion(), st = window.StelloFolders.state();
-        const iv = `${window.StelloFolders.itemsVersion()}:${slugsVersion}`;
+        const iv = window.StelloFolders.itemsVersion();
         if (v === shownVersion && st === shownState && iv === itemsShown) return;
         shownVersion = v; shownState = st; itemsShown = iv;
         allItems = folderItems();
@@ -409,9 +402,8 @@
       F0.setLibrary({
         items: () => allItems, push: acceptNewItems, added: addFolderItems,
         update: applyFolderEdits, addFiles: addItemsFromFiles,
-        known: (id) => slugById.has(id),   // items Cloudflare's copy already has
+        known: (id) => slugById.has(id),   // items this browser has shown before
       });
-      refreshSlugs();
     }
     document.dispatchEvent(new CustomEvent('stello:loaded'));
     // No offline picture copies: they came from Cloudflare, and the folder is on this computer.
@@ -420,28 +412,24 @@
   // --- Items read from folder files (folders.js) ---
   /** Where a picture shows from: the folder's own media file (folders.js `pic`), never Cloudflare. */
   const pic = (path) => (window.StelloFolders && window.StelloFolders.supported ? window.StelloFolders.pic(path) : path);
-  // Files don't hold an item's slug; links, canvases and saved views use it, so the web keeps
-  // the slug each id has always had (ids and slugs only, kept on this browser). An item new to
-  // the folders keeps the slug from its file name.
+  // An item's link name (slug): the file's own `slug` when it has one, else the one this
+  // browser has always shown for the id, else the file's name. Links, canvases and saved
+  // views use it, so the ids and slugs seen are kept on this browser (nothing from a server).
   let slugById = new Map();
-  let slugsVersion = 0;
   const SLUGS_KEY = 'stello.slugs';
   function loadSlugs() {
     try { return new Map(JSON.parse(localStorage.getItem(SLUGS_KEY)) || []); } catch { return new Map(); }
   }
-  async function refreshSlugs() {
-    try {
-      const res = await apiFetch('/api/item-slugs');
-      const body = res.ok ? await res.json() : null;
-      if (!body || !Array.isArray(body.slugs)) return;
-      const next = new Map(body.slugs);
-      const changed = next.size !== slugById.size || [...next].some(([id, s]) => slugById.get(id) !== s);
-      slugById = next;
-      if (changed) slugsVersion++;
-      try { localStorage.setItem(SLUGS_KEY, JSON.stringify(body.slugs)); } catch { /* full: keep going */ }
-      if (changed) document.dispatchEvent(new CustomEvent('stello:folderschange'));
-    } catch { /* offline: the saved slugs stay */ }
+  let slugSaveTimer = 0;
+  function keepSlug(id, slug) {
+    if (!id || !slug || slugById.get(id) === slug) return;
+    slugById.set(id, slug);
+    clearTimeout(slugSaveTimer);
+    slugSaveTimer = setTimeout(() => {
+      try { localStorage.setItem(SLUGS_KEY, JSON.stringify([...slugById])); } catch { /* full: keep going */ }
+    }, 1000);
   }
+  const slugFor = (id, fields) => (fields.slug_in_file && fields.slug) || slugById.get(id) || fields.slug;
   // One normalized item per file read, so a rebuild only does the items that changed.
   const normalizedRows = new WeakMap();
   /** The library: every item the folders hold, from its file. */
@@ -456,7 +444,8 @@
       seen.add(row.id);
       // A file Stello just wrote: keep the app's copy until the file is read again.
       if (had && !fresh) { out.push(had); continue; }
-      const slug = slugById.get(row.id) || row.slug;
+      const slug = slugFor(row.id, row);
+      keepSlug(row.id, slug);
       let item = normalizedRows.get(row);
       if (!item || item.slug !== slug) { item = normalizeItem({ ...row, slug }); normalizedRows.set(row, item); }
       out.push(item);
@@ -630,11 +619,12 @@
     const out = new Map();
     for (const c of changes) {
       // An item Stello has had before keeps its slug (links and canvases use it).
-      let slug = slugById.get(c.id) || c.fields.slug;
+      let slug = slugFor(c.id, c.fields);
       const taken = itemsBySlug[slug];
       if (taken && String(taken.id).toLowerCase() !== c.id) slug = `${slug}-${c.id.slice(0, 6)}`;
       if (itemsBySlug[slug]) continue;
       c.fields.slug = slug;
+      keepSlug(c.id, slug);
       const item = normalizeItem({ id: c.id, ...c.fields, updated_at: new Date(c.clock).toISOString() });
       allItems.push(item);
       itemsBySlug[slug] = item;
@@ -3279,7 +3269,7 @@
   }
 
   // --- Profile (the Mac's UserProfileStore: name, designation, photo) ---
-  // Lives in the account (/api/me/profile), so every browser shows the same one.
+  // Lives in the library folder's stello.json, shared with the Apple apps.
   // The photo replaces the bottom bar's person icon, as on the Mac.
   const ProfileManager = (() => {
     let profile = { name: '', designation: '', avatar_path: null };
@@ -3311,39 +3301,41 @@
       if ($des && document.activeElement !== $des) $des.value = profile.designation || '';
     }
 
+    // The profile lives in the library folder's stello.json (folder web app, step 3), shared
+    // with the Apple apps; nothing is sent to a server.
+    const F = () => (window.StelloFolders && window.StelloFolders.supported && window.StelloFolders.readProfile ? window.StelloFolders : null);
+    function take(p) {
+      if (!p) return false;
+      profile = { name: p.name || '', designation: p.designation || '', avatar_path: p.photo || null };
+      return true;
+    }
+    async function read() {
+      try { if (F() && take(await F().readProfile())) paintBar(); } catch { /* no folder yet */ }
+    }
     async function load() {
       if (!loaded) {
-        loaded = (async () => {
-          try {
-            const res = await apiFetch('/api/me/profile');
-            if (res.ok) profile = await res.json();
-          } catch { /* signed out or offline: keep the empty profile */ }
-          paintBar();
-        })();
+        loaded = read();
+        // The folder may open after the page: read the profile once it can be read.
+        let had = false;
+        document.addEventListener('stello:folderschange', () => {
+          const ready = !!(F() && F().list().some(f => f.status === 'granted'));
+          if (ready && !had) { had = true; read(); }
+        });
       }
       return loaded;
     }
 
     async function saveText(patch) {
-      const res = await apiFetch('/api/me/profile', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(patch),
-      });
-      if (res.ok) profile = await res.json();
+      if (!F()) throw new Error('no folder');
+      take(await F().writeProfile(patch));
     }
 
     async function savePhoto(file, $panel) {
       if (!file || !file.type.startsWith('image/')) return;
       $panel.querySelector('.profile-avatar')?.classList.add('is-busy');
       try {
-        const res = await apiFetch('/api/me/profile', {
-          method: 'POST',
-          headers: { 'Content-Type': file.type },
-          body: file,
-        });
-        if (!res.ok) throw new Error('upload failed');
-        profile = await res.json();
+        if (!F()) throw new Error('no folder');
+        take(await F().writeProfile({}, file));
         paintBar();
         paintPanel($panel);
       } catch {

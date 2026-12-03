@@ -6,7 +6,7 @@
  *   places/<name>.md                places (countries, cities)
  *   media/<name>/<n>.<ext>          images Stello downloaded (unchanged from v1)
  *   projects/<id>.canvas            canvases (JSON Canvas)
- *   stello.json                     { format, version: 2, counts }
+ *   stello.json                     { format, version: 2, counts, profile: { name, designation, photo } }
  *
  * Nothing is stored twice. Items point at people and places by id (`people:`,
  * `places:`); only the item records the link, and the
@@ -33,7 +33,7 @@ export const LAYOUT_V2 = {
 export const PEOPLE_KINDS = new Set(['individual', 'studio', 'foundry']);
 
 export const ITEM_FIELDS = [
-  'id', 'title', 'url', 'kind', 'site', 'summary', 'status',
+  'id', 'slug', 'title', 'url', 'kind', 'site', 'summary', 'status',
   'added', 'analyzed', 'opened', 'open_count', 'cover', 'cover_aspect',
   'review', 'enrichment', 'people', 'places', 'sources',
   'tags', 'meta', 'snippets', 'images',

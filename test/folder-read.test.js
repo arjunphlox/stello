@@ -39,3 +39,17 @@ test('an edit changes only what the file changed, and applying it settles', asyn
   assert.strictEqual(R.fileEdits(next, c.text, { path: c.path, entities: c.entities }), null);
   assert.notStrictEqual(W.fingerprint(next), W.fingerprint(c.item));
 });
+
+test('a link name written into a file reads back as the item slug', async () => {
+  const R = await load();
+  const wf = require('./fixtures/folder-write.json');
+  const c = wf.items.find((x) => x.expect.text.includes('slug: "kometa-fonts"') && x.expect.path.endsWith('/kometa.md'));
+  assert.ok(c, 'fixture with a slug that differs from the file name');
+  const got = R.itemFromFile(c.expect.text, c.expect.path, {});
+  assert.strictEqual(got.fields.slug, 'kometa-fonts');
+  assert.strictEqual(got.fields.slug_in_file, true);
+  const plain = wf.items.find((x) => !x.expect.text.includes('\nslug: '));
+  const p = R.itemFromFile(plain.expect.text, plain.expect.path, {});
+  assert.strictEqual(p.fields.slug_in_file, false);
+  assert.strictEqual(p.fields.slug, plain.expect.path.split('/').pop().replace(/\.md$/, ''));
+});

@@ -1511,6 +1511,53 @@
     return supported && writable(savesFolder(folders));
   }
 
+  // ---------------------------------------------------------- profile (folder web app, step 3)
+
+  // The person's name, designation and photo live in the library folder, shared with the
+  // Apple apps: stello.json `profile: { name, designation, photo }`, photo = a folder-root
+  // path (profile.<ext>). Other keys in stello.json are kept as they are.
+  const INFO = 'stello.json';
+  /** The folder that holds the profile: the new-saves folder, else the first one added. */
+  function profileFolder() {
+    const f = savesFolder(folders.filter((x) => x.handle));
+    return f && f.handle ? f : null;
+  }
+  function parseInfo(text) {
+    try { const o = JSON.parse(text); return o && typeof o === 'object' && !Array.isArray(o) ? o : {}; } catch { return {}; }
+  }
+  /** { name, designation, photo (a blob: URL or null) }, or null when no folder is open. */
+  async function readProfile() {
+    const f = profileFolder();
+    if (!f) return null;
+    const r = await readText(f.handle, INFO);
+    const p = (r && parseInfo(r.text).profile) || {};
+    // No profile written yet: a photo already copied to the folder root (profile.<ext>).
+    const tries = typeof p.photo === 'string' && p.photo && !p.photo.includes('..') ? [p.photo]
+      : p.photo === undefined ? ['webp', 'jpg', 'jpeg', 'png', 'heic', 'gif', 'avif'].map((x) => `profile.${x}`) : [];
+    let photo = null;
+    for (const path of tries) {
+      try { photo = URL.createObjectURL(await (await fileAt(f.handle, path)).getFile()); break; } catch { /* not there (yet) */ }
+    }
+    return { name: typeof p.name === 'string' ? p.name : '', designation: typeof p.designation === 'string' ? p.designation : '', photo };
+  }
+  /** Saves profile text fields and/or a new photo (a Blob) into the folder. */
+  async function writeProfile(patch = {}, photoBlob = null) {
+    const f = profileFolder();
+    if (!f || !writable(f)) throw new Error('no folder to write to');
+    const r = await readText(f.handle, INFO);
+    const info = r ? parseInfo(r.text) : {};
+    const p = { ...(info.profile && typeof info.profile === 'object' ? info.profile : {}) };
+    for (const k of ['name', 'designation']) if (typeof patch[k] === 'string') p[k] = patch[k];
+    if (photoBlob) {
+      const ext = ({ 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic', 'image/avif': 'avif' })[photoBlob.type] || 'jpg';
+      p.photo = `profile.${ext}`;
+      await writeFile(f.handle, p.photo, photoBlob);
+    }
+    info.profile = p;
+    await writeFile(f.handle, INFO, JSON.stringify(info, null, 2) + '\n');
+    return readProfile();
+  }
+
   /** Folder-root path of an item's main Stello file, or null (for JSON Canvas file nodes). */
   function itemPath(itemId) {
     const l = copiesOf(itemId)[0];
@@ -1521,6 +1568,6 @@
     readCanvasFiles, readCanvasFile, writeCanvasFile, trashCanvasFile, canWriteCanvases, itemPath,
     get supported() { return supported; }, get fromApp() { return fromApp; }, detect, appProblem: () => appProblem, load, list, add, replace, remove, reconnect, rescan: scan, foldersFor, agoLabel,
     setSavesFolder, itemChanged, itemDeleted, syncLibrary, setLibrary, setIngest,
-    holds, state, putBack, plainFiles, heldVersion: () => heldVersion, items, itemsVersion: () => itemsVersion, pic, picFile, putPicture, unsaved: unsavedState, retryUnsaved,
+    holds, state, putBack, plainFiles, heldVersion: () => heldVersion, items, itemsVersion: () => itemsVersion, pic, picFile, putPicture, readProfile, writeProfile, unsaved: unsavedState, retryUnsaved,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

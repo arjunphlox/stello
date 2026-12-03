@@ -221,7 +221,7 @@ nonisolated enum FolderWriter {
 
     // MARK: - Names and paths (folder-v2.js)
 
-    static let itemFields = ["id", "title", "url", "kind", "site", "summary", "status",
+    static let itemFields = ["id", "slug", "title", "url", "kind", "site", "summary", "status",
         "added", "analyzed", "opened", "open_count", "cover", "cover_aspect",
         "review", "enrichment", "people", "places", "sources",
         "tags", "meta", "snippets", "images", "palette", "image_text"]
@@ -631,6 +631,8 @@ nonisolated enum FolderWriter {
         let cover = coverAt.flatMap { images[$0]["file"] } ?? .null
 
         var header = h
+        // The item's link name, only when it differs from the file's own name (folder-write.js).
+        if !isPerson, let slug = item["slug"]?.string, !slug.isEmpty, slug != mediaName { header["slug"] = .string(slug) }
         header["cover"] = cover
         header["images"] = .array(images)
         header["tags"] = .object(tags)
