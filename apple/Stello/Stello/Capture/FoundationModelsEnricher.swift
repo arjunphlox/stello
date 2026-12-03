@@ -76,9 +76,10 @@ struct FoundationModelsEnricher: Enricher {
             } catch {
                 jobErrors.append("why-saved: \(error.localizedDescription)")
             }
-        } else {
-            jobErrors.append("no page text: item has an empty title and summary")
         }
+        // No real page text (an Instagram post with no caption, a page that is only a
+        // title): the text jobs are skipped, not failed. A ~3B model handed only a title
+        // invents quotes, and nothing on the page backs them.
 
         if visionTags.isEmpty && snippets.isEmpty && whySavedSuggestions.isEmpty,
            let first = jobErrors.first {
@@ -180,27 +181,35 @@ struct FoundationModelsEnricher: Enricher {
 
     static func mapVisionTags(_ tags: VisionTags) -> [VisionTagSpec] {
         var specs: [VisionTagSpec] = []
-        for t in tags.style {
+        for t in tags.style where !t.tag.isEmpty {
             specs.append(VisionTagSpec(name: t.tag, category: "style", weight: t.weight))
         }
-        for t in tags.mood {
+        for t in tags.mood where !t.tag.isEmpty {
             specs.append(VisionTagSpec(name: t.tag, category: "mood", weight: t.weight))
         }
         return specs
     }
 
+    /// Fewest words of page text the text jobs need. Below this there is nothing real to
+    /// quote or reason from, and the model fills the gap with made-up text.
+    static let minPageTextWords = 12
+
     /// Prefers the richer `extractedText` (readability-lite page text, capped for the
-    /// prompt) when present; falls back to the thin title+summary the model previously saw.
-    private static func pageText(title: String, summary: String?, extractedText: String?) -> String? {
+    /// prompt) when present; falls back to title + summary only when the summary itself is
+    /// real text. A title alone, or text under `minPageTextWords` words, gives nil: the
+    /// text jobs then don't run.
+    static func pageText(title: String, summary: String?, extractedText: String?) -> String? {
+        func wordCount(_ s: String) -> Int {
+            s.split(whereSeparator: { $0.isWhitespace }).count
+        }
         if let extractedText {
             let trimmed = extractedText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty { return String(trimmed.prefix(3_000)) }
+            if wordCount(trimmed) >= minPageTextWords { return String(trimmed.prefix(3_000)) }
         }
 
         let titleTrimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let summaryTrimmed = summary?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if titleTrimmed.isEmpty && summaryTrimmed.isEmpty { return nil }
-        if summaryTrimmed.isEmpty { return titleTrimmed }
+        guard wordCount(summaryTrimmed) >= minPageTextWords else { return nil }
         if titleTrimmed.isEmpty { return summaryTrimmed }
         return "\(titleTrimmed)\n\n\(summaryTrimmed)"
     }

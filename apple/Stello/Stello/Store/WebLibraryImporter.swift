@@ -717,12 +717,14 @@ struct ImportNetwork: Sendable {
             // Same 2MB bound as `CaptureService.fetchPage`.
             let slice = data.prefix(2_000_000)
             guard let html = String(data: slice, encoding: .utf8) ?? String(data: slice, encoding: .isoLatin1) else { return nil }
-            return PageFetchResult(
+            let page = PageFetchResult(
                 html: html,
                 og: CaptureService.parseOG(html: html, baseURL: url),
                 statusCode: (response as? HTTPURLResponse)?.statusCode,
                 finalURL: response.url
             )
+            // A bot check is not the page: the URL and labels decide instead.
+            return page.isBotCheck ? nil : page
         },
         thumbnail: { url in
             guard let (data, response) = await fetch(url),

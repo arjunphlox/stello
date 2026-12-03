@@ -215,3 +215,39 @@ struct EnrichmentCanApplyTests {
         #expect(typeface.metadataJSON == nil)
     }
 }
+
+@Suite("Bot-check pages")
+struct BotCheckTests {
+
+    private func page(_ html: String, status: Int = 200, finalURL: String? = nil) -> PageFetchResult {
+        PageFetchResult(
+            html: html,
+            og: CaptureService.parseOG(html: html, baseURL: URL(string: "https://example.com/")!),
+            statusCode: status,
+            finalURL: finalURL.flatMap(URL.init(string:))
+        )
+    }
+
+    @Test("Open Library's human check is spotted by its title and by its address")
+    func openLibrary() {
+        let html = "<html><head><title>Human Verification | Open Library</title></head><body><h1>Verify you are human</h1></body></html>"
+        #expect(page(html).isBotCheck)
+        #expect(page("<html><head><title>Open Library</title></head></html>",
+                     finalURL: "https://openlibrary.org/verify_human?next=/works/OL45804W").isBotCheck)
+    }
+
+    @Test("Cloudflare's wait page is spotted")
+    func cloudflare() {
+        #expect(page("<html><head><title>Just a moment...</title></head></html>", status: 403).isBotCheck)
+        #expect(page("<html><head><title>example.com</title></head><body><script>window._cf_chl_opt={}</script></body></html>",
+                     status: 503).isBotCheck)
+    }
+
+    @Test("Real pages are not bot checks")
+    func realPages() {
+        #expect(!page("<html><head><title>Fantastic Mr Fox | Open Library</title></head></html>").isBotCheck)
+        #expect(!page("<html><head><title>Human verification in AI products — UX Collective</title></head></html>").isBotCheck)
+        // A normal page that loads a captcha widget on a form is still the page.
+        #expect(!page("<html><head><title>Contact</title></head><body><div class=\"g-recaptcha\"></div></body></html>").isBotCheck)
+    }
+}
