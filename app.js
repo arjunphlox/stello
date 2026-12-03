@@ -323,7 +323,12 @@
 
     const userId = Stello.getUserId();
     const Offline = window.StelloOffline || null;
-    let firstPage = Stello.isSessionFromCache && Stello.isSessionFromCache() ? null : await fetchItemsPage(0, FIRST_PAGE);
+    // Browsers that can't read a folder (Safari, phones, Firefox) show no items at all
+    // (Arjun, Dec 3 2026): nothing comes from Cloudflare until Safari reads the folder
+    // through the Stello Safari extension. Nothing is deleted there; it just isn't loaded.
+    const cloudHidden = !(window.StelloFolders && window.StelloFolders.supported);
+    let firstPage = cloudHidden ? []
+      : Stello.isSessionFromCache && Stello.isSessionFromCache() ? null : await fetchItemsPage(0, FIRST_PAGE);
     libraryLoading = !!(firstPage && firstPage.length === FIRST_PAGE);
     if (firstPage === null && Offline) {
       const saved = await Offline.loadLibrary(userId);
@@ -807,9 +812,9 @@
    */
   function inFolders(item) {
     const F = window.StelloFolders;
-    // Safari and phones can't open folders yet: they show the whole library for now
-    // (Arjun, Dec 1 2026), until the Safari route lands.
-    if (!F || !F.supported) return !!item;
+    // Safari and phones can't open folders yet: they show nothing (Arjun, Dec 3 2026),
+    // not the Cloudflare copy, until the Safari route lands.
+    if (!F || !F.supported) return false;
     return !!(item && F.holds(item.id));
   }
 
@@ -1203,7 +1208,7 @@
   function emptyGridText() {
     const F = window.StelloFolders;
     const st = F ? F.state() : 'unsupported';
-    if (st === 'unsupported') return 'Stello shows the items in your folders. Open it in Chrome, Edge or Arc on a computer, or in the Mac app.';
+    if (st === 'unsupported') return 'No items show here because this browser can’t read your Stello folder yet. Safari will, once the Stello Safari extension is ready. Until then, open Stello in Chrome, Edge or Arc on a computer, or use the Stello app on your Mac, iPad or iPhone.';
     if (st === 'none') return 'Stello shows the items in your folders. Add one with the Folders button at the bottom.';
     if (st === 'reading') return 'Reading your folders…';
     if (isSearchActive() || needsReviewOnly || offlineOnly) return 'No items match your filters.';
