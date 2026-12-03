@@ -26,6 +26,13 @@ final class WindowChromeController {
 
     private weak var window: NSWindow?
     private var observers: [NSObjectProtocol] = []
+    /// The buttons' size and gap, read once from AppKit's own first layout. Re-reading them
+    /// each time let a later AppKit re-layout (Dec 3 2026: in the detail view) change the
+    /// width the pills start after, so the buttons and the top bar shifted.
+    private var metrics: (size: NSSize, spacing: CGFloat)?
+    /// Guards against re-entering while the buttons are being moved.
+    private var placing = false
+    private weak var watchedButton: NSView?
 
     /// The calendar is on screen: the buttons sit on its frame line, in the gap
     /// before the time pill (prototype option 2), instead of inside the header card.
@@ -37,11 +44,12 @@ final class WindowChromeController {
 
     func attach(to window: NSWindow) {
         configureWindow(window)
+        if self.window !== window {
+            detachObservers()
+            self.window = window
+            installObservers(for: window)
+        }
         repositionTrafficLights(in: window)
-        guard self.window !== window else { return }
-        detachObservers()
-        self.window = window
-        installObservers(for: window)
     }
 
     func repositionTrafficLights(in window: NSWindow) {
@@ -50,14 +58,23 @@ final class WindowChromeController {
               let zoom = window.standardWindowButton(.zoomButton),
               let titlebarContainer = close.superview else { return }
 
+        guard !placing else { return }
+        placing = true
+        defer { placing = false }
+
         for button in [close, mini, zoom] {
             button.isHidden = false
-            button.alphaValue = 1
+            // the detail view fades the buttons with its controls (TimeGridView); keep its fade
+            if !DetailViewState.shared.chromeHidden { button.alphaValue = 1 }
         }
 
-        let buttonSize = close.frame.size
-        let spacing = max(0, mini.frame.origin.x - close.frame.origin.x - buttonSize.width)
+        if metrics == nil {
+            metrics = (close.frame.size, max(0, mini.frame.origin.x - close.frame.origin.x - close.frame.width))
+        }
+        let buttonSize = metrics!.size
+        let spacing = metrics!.spacing
         buttonsWidth = 3 * buttonSize.width + 2 * spacing
+        watch(close)
         let y: CGFloat
         var x: CGFloat
         if calendarChrome {
@@ -75,6 +92,19 @@ final class WindowChromeController {
             button.setFrameOrigin(NSPoint(x: x, y: y))
             x += buttonSize.width + spacing
         }
+    }
+
+    /// AppKit sometimes lays the buttons out again on its own (title bar changes); put them
+    /// back as soon as the close button moves.
+    private func watch(_ button: NSView) {
+        guard watchedButton !== button else { return }
+        watchedButton = button
+        button.postsFrameChangedNotifications = true
+        let observer = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: button, queue: .main) { [weak self] _ in
+            guard let self, let window = self.window else { return }
+            self.repositionTrafficLights(in: window)
+        }
+        observers.append(observer)
     }
 
     private func configureWindow(_ window: NSWindow) {
@@ -115,6 +145,7 @@ final class WindowChromeController {
             NotificationCenter.default.removeObserver(observer)
         }
         observers.removeAll()
+        watchedButton = nil
     }
 }
 

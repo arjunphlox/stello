@@ -77,6 +77,10 @@ struct TimeGridView: View {
     var showSlugs: Set<String>? = nil
     /// iPhone full view: the details sit under the picture in their own rounded box.
     var inlineDetails = false
+    /// Filters picked in the tag strip above search (tags, and Needs review): shown as
+    /// chips after the pills, each removable (web `.active-filter-pill` in `#tg-top`).
+    var filterChips: [String] = []
+    var onRemoveFilter: (String) -> Void = { _ in }
 
     static let col = TimeGridLayout.column
     #if DEBUG
@@ -251,10 +255,15 @@ struct TimeGridView: View {
     private func minK(_ s: CGSize) -> CGFloat {
         let b = layout.bounds.width
         guard b > 0 else { return 0.05 }
-        // one row per year (Dec 1 2026): zooming all the way out fits the whole row, down to 1.5pt columns
+        // one row per year (Dec 1 2026): zooming all the way out fits the whole row, but
+        // columns never get thinner than 6pt, so saves stay visible (Dec 3 2026: at 1.5pt
+        // a far zoom-out left the canvas looking empty)
         let fit = s.width * 0.94 / b
-        return max(min(5, max(1.5, fit * Self.col)) / Self.col, min((s.width < 600 ? 56 : 80) / Self.col, fit))
+        return max(Self.minColumn / Self.col, min((s.width < 600 ? 56 : 80) / Self.col, fit))
     }
+
+    /// The thinnest a column gets when zoomed all the way out.
+    private static let minColumn: CGFloat = 6
 
     private func maxK(_ s: CGSize) -> CGFloat { s.width / Self.col * 1.05 }
 
@@ -1021,6 +1030,17 @@ struct TimeGridView: View {
             viewPill
                 .accessibilityIdentifier("top.view")   // StelloUITests/TopBarLaunchTests
             if !cover { arrangePill.accessibilityIdentifier("top.arrange") }
+            ForEach(filterChips, id: \.self) { name in
+                Button { onRemoveFilter(name) } label: {
+                    glassPill(HStack(spacing: 6) {
+                        Text(name)
+                        Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).opacity(0.7)
+                    })
+                }
+                .buttonStyle(.plain)
+                .help("Remove filter \(name)")
+                .accessibilityLabel("Remove filter \(name)")
+            }
         }
         .fixedSize()
         .offset(x: pillX, y: toolbarTop)
@@ -1359,9 +1379,12 @@ struct TimeGridView: View {
             return
         }
         if zooms {
+            // Only the fingers zoom: the trackpad's coasting after a flick kept zooming and
+            // raced to the far limit (Dec 3 2026), and one event zooms at most ~1.5×.
+            if !e.momentumPhase.isEmpty { return }
             filled = false; leaveFull()
             scrollRaw = nil
-            let dy = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 8
+            let dy = max(-40, min(40, e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 8))
             let want = c.k * exp(dy * 0.01), lo = minK(size), hi = maxK(size)
             feelLimit(want < lo || want > hi)
             c.zoom(to: min(hi, max(lo, want)), anchor: p)
@@ -2200,6 +2223,7 @@ extension TimeGridView {
                     ctx.duration = hidden ? 0.3 : 0.2
                     for w in NSApp.windows where w.isVisible && w.standardWindowButton(.closeButton) != nil {
                         for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { w.standardWindowButton(b)?.animator().alphaValue = hidden ? 0 : 1 }
+                        if !hidden { WindowChromeController.shared.repositionTrafficLights(in: w) }
                     }
                 }
             }
