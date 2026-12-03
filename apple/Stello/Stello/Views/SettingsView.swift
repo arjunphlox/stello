@@ -6,12 +6,12 @@ struct SettingsView: View {
 
     var body: some View {
         #if os(macOS)
-        UserPreferencesContent(showsGridSection: true)
+        UserPreferencesContent()
             .frame(minWidth: 360, minHeight: 280)
             .padding()
         #else
         NavigationStack {
-            UserPreferencesContent(showsGridSection: true)
+            UserPreferencesContent()
                 .navigationTitle("Settings")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

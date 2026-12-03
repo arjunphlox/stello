@@ -271,7 +271,11 @@ struct MasonryGridView: View {
                 constellation: CanvasStore.shared.viewMode == .canvas,
                 kindArrange: CanvasStore.shared.arrange == .kind,
                 showSlugs: CanvasStore.shared.arrange == .free ? nil : CanvasStore.shared.shownSlugs,
-                inlineDetails: isCompactPhone && inlineDetails
+                inlineDetails: isCompactPhone && inlineDetails,
+                filterChips: (needsReviewOnly ? [Self.needsReviewChip] : []) + selectedTagNames.sorted(),
+                onRemoveFilter: { name in
+                    if name == Self.needsReviewChip { needsReviewOnly = false } else { selectedTagNames.remove(name) }
+                }
             )
             .frame(width: viewport.size.width, height: viewport.size.height)
             .overlay(alignment: .bottom) {
@@ -296,6 +300,9 @@ struct MasonryGridView: View {
         }
         .onAppear { LaunchClock.gridAppeared(loaded: allItems.count) }
     }
+
+    /// The chip Needs review shows as in the top bar.
+    private static let needsReviewChip = "Needs review"
 
     /// Mac: the bar keeps the frame's 32 margin on the left and right.
     private static var calendarBarEdge: CGFloat? {

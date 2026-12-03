@@ -1,7 +1,8 @@
 import XCTest
 
-/// Folders and the View pill must be on screen however Stello opens (Arjun, Dec 3 2026:
-/// a launch into a saved view filled the Stello card and hid both on iPhone, PR #192).
+/// The View pill and the Settings picture (which holds Folders since Dec 3 2026) must be on
+/// screen however Stello opens (Arjun, Dec 3 2026: a launch into a saved view filled the
+/// Stello card and hid the top pills on iPhone, PR #192).
 /// Run on the iPhone simulator before merging Apple changes to the top bar:
 /// `xcodebuild test -scheme StelloUITests -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.3'`
 /// (~2 min with the build). Use a simulator on the SDK's iOS: on iOS 27.0 the widget extension
@@ -22,12 +23,12 @@ final class TopBarLaunchTests: XCTestCase {
         ("Saved view, Stello card open", ["-stello.canvas.show", "local-test", "-uiTestFillStello"]),
     ]
 
-    func testFoldersAndViewPillShowOnEveryStart() {
+    func testViewPillAndSettingsShowOnEveryStart() {
         for start in starts {
             let app = XCUIApplication()
             app.launchArguments = ["-screenshotCleanStore"] + start.args
             app.launch()
-            for id in ["top.folders", "top.view"] {
+            for id in ["top.view", "bottom.settings"] {
                 let pill = app.descendants(matching: .any)[id].firstMatch
                 XCTAssertTrue(pill.waitForExistence(timeout: 15), "\(start.name): \(id) missing")
                 XCTAssertTrue(pill.isHittable, "\(start.name): \(id) not on screen")
