@@ -23,6 +23,7 @@ const FILES = [
   'reset-password.html',
   'save.html',
   'pair.html',
+  'privacy.html',
   'app.js',
   'feel.js',
   'panel-layout.js',
