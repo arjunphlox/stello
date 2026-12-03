@@ -189,7 +189,12 @@
 
   // ---------------------------------------------------------- state
 
-  const supported = typeof window.showDirectoryPicker === 'function';
+  // Safari has no folder picker: the Stello Safari extension opens the folders added in the
+  // Stello app instead (folder-bridge.js), and they read and write the same way.
+  const bridge = window.StelloFolderBridge && window.StelloFolderBridge.present ? window.StelloFolderBridge : null;
+  const fromApp = typeof window.showDirectoryPicker !== 'function' && !!bridge;
+  const supported = typeof window.showDirectoryPicker === 'function' || fromApp;
+  let appProblem = null;
   let folders = [];          // [{ id, name, handle, addedAt, takesSaves, count, scannedAt, status, error }]
   let indexes = {};          // folderId → { id, files: { path: { id, mtime, size, ent? } } }
   let lookup = new Map();
@@ -222,6 +227,7 @@
         try {
           const [f, ix] = await Promise.all([getAll('folders'), getAll('indexes')]);
           folders = f || [];
+          if (fromApp) folders = await appFolders(folders);
           indexes = Object.fromEntries((ix || []).map((x) => [x.id, x]));
           for (const folder of folders) {
             folder.status = await permission(folder, false);
@@ -239,6 +245,31 @@
     return ready;
   }
 
+  /**
+   * Safari: the folders are the ones added in the Stello app on this device, in the app's
+   * order (the first takes new saves). One the app no longer has is forgotten here.
+   */
+  async function appFolders(stored) {
+    const list = await bridge.folders();
+    if (list.error) { appProblem = list.error; return []; }
+    appProblem = null;
+    const out = list.map((a, i) => {
+      const old = stored.find((f) => f.id === a.id) || {};
+      return {
+        count: 0, scannedAt: 0, ingest: false, ...old,
+        id: a.id, name: a.name, addedAt: i + 1, takesSaves: i === 0,
+        handle: bridge.handle(a.id, a.name, a.appId),
+      };
+    });
+    for (const f of stored) {
+      if (out.some((o) => o.id === f.id)) continue;
+      delete indexes[f.id];
+      try { await Promise.all([del('folders', f.id), del('indexes', f.id)]); } catch { /* ignore */ }
+    }
+    for (const f of out) saveFolder(f).catch(() => {});
+    return out;
+  }
+
   // Read and write: Stello writes saves, edits and .trash moves (part 2). A folder
   // allowed read-only in part 1 asks once more.
   async function permission(folder, ask) {
@@ -251,6 +282,8 @@
 
   function saveFolder(folder) {
     const { status, error, ...rest } = folder;
+    // An extension folder's handle is made fresh on each load (it can't be stored).
+    if (rest.handle && rest.handle.stelloExtension) delete rest.handle;
     return put('folders', rest);
   }
 
@@ -395,7 +428,10 @@
           changed.add(id);
           if (isLibraryId(id)) unread[path] = unread[path] || (firstRead ? 0 : 1);
           if (self && self === id) maybeFound(path, file);
-        } catch {
+        } catch (e) {
+          // Safari: a file iCloud hasn't brought to this device yet keeps its last known
+          // entry (the extension asked iCloud for it), as in the Apple apps.
+          if (e && e.stelloNotDownloaded && prev[path]) { files[path] = prev[path]; return; }
           // A Stello file that can't be opened still shows, as a plain card.
           const kind = R && R.fileKind(path, null);
           if (kind && kind.broken) broken[path] = { reason: kind.broken, modified: 0 };
@@ -408,7 +444,7 @@
           if (!skipDir(name)) await walk(handle, `${prefix}${name}/`);
         } else if ((/\.md$/i.test(name) && !name.startsWith('.')) || (ingest && ingestFile(name))) {
           pending.push({ path: `${prefix}${name}`, handle });
-          if (pending.length >= 48) await flush();
+          if (pending.length >= (folder.handle.batchSize || 48)) await flush();
         }
       }
     };
@@ -984,6 +1020,7 @@
    * Returns the folder, a clash, or null when cancelled.
    */
   async function add(choose) {
+    if (fromApp) return null;   // Safari: folders are added in the Stello app
     await load();
     const handle = await pick();
     if (!handle) return null;
@@ -1005,6 +1042,7 @@
 
   /** Replace: point an entry at another folder (a moved or renamed copy). Keeps its place in the list. */
   async function replace(folderId) {
+    if (fromApp) return null;
     await load();
     const folder = folders.find((f) => f.id === folderId);
     if (!folder) return null;
@@ -1022,6 +1060,7 @@
 
   /** Remove: Stello forgets the folder and hides its items' folder rows. The folder and files stay as they are. */
   async function remove(folderId) {
+    if (fromApp) return;
     await load();
     const wasSaves = savesFolder(folders) && savesFolder(folders).id === folderId;
     folders = folders.filter((f) => f.id !== folderId);
@@ -1131,7 +1170,7 @@
   }
 
   root.StelloFolders = {
-    supported, load, list, add, replace, remove, reconnect, rescan: scan, foldersFor, agoLabel,
+    supported, fromApp, appProblem: () => appProblem, load, list, add, replace, remove, reconnect, rescan: scan, foldersFor, agoLabel,
     setSavesFolder, itemChanged, itemDeleted, syncLibrary, setLibrary, setIngest,
     holds, state, putBack, plainFiles, heldVersion: () => heldVersion, unsaved: unsavedState, retryUnsaved,
   };

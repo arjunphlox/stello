@@ -26,6 +26,7 @@ const FILES = [
   'app.js',
   'feel.js',
   'panel-layout.js',
+  'folder-bridge.js',
   'folders.js',
   'auth-client.js',
   'style.css',

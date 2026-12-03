@@ -1208,7 +1208,8 @@
   function emptyGridText() {
     const F = window.StelloFolders;
     const st = F ? F.state() : 'unsupported';
-    if (st === 'unsupported') return 'No items show here because this browser can’t read your Stello folder yet. Safari will, once the Stello Safari extension is ready. Until then, open Stello in Chrome, Edge or Arc on a computer, or use the Stello app on your Mac, iPad or iPhone.';
+    if (st === 'unsupported') return 'No items show here because this browser can’t read your Stello folder. In Safari, turn on the Stello extension (Safari Settings, Extensions) and allow it on this site. Or open Stello in Chrome, Edge or Arc on a computer, or use the Stello app.';
+    if (st === 'none' && F.fromApp) return 'Safari shows the folders added in the Stello app on this device. Open the app, add your folder there, then come back.';
     if (st === 'none') return 'Stello shows the items in your folders. Add one with the Folders button at the bottom.';
     if (st === 'reading') return 'Reading your folders…';
     if (isSearchActive() || needsReviewOnly || offlineOnly) return 'No items match your filters.';
@@ -3812,19 +3813,22 @@
         if (!F || !F.supported) {
           $list.innerHTML = '';
           $add.hidden = true;
-          $hint.textContent = 'Folders open in Chrome, Edge or Arc on a computer. Google Drive and Dropbox come next.';
+          $hint.textContent = 'Folders open in Chrome, Edge or Arc on a computer, or in Safari with the Stello extension turned on.';
           return;
         }
         const rows = F.list();
+        // Safari: the folders come from the Stello app on this device and are changed there.
+        const app = !!F.fromApp;
+        $add.hidden = app;
         $list.innerHTML = rows.map(f => {
           const state = f.reading ? 'Reading…'
             : f.status === 'needs-access' ? 'Not reachable: allow access again'
             : f.status === 'error' ? (f.error || 'Couldn’t read this folder')
             : `${(f.count || 0).toLocaleString()} item${f.count === 1 ? '' : 's'} · read ${F.agoLabel(f.scannedAt)}`;
           const saves = f.takesSaves ? '<span class="settings-folder-saves">New saves go here</span>'
-            : rows.length > 1 ? '<button type="button" class="settings-folder-action settings-folder-saves-btn" data-act="saves">Use for new saves</button>' : '';
+            : rows.length > 1 && !app ? '<button type="button" class="settings-folder-action settings-folder-saves-btn" data-act="saves">Use for new saves</button>' : '';
           // Part 3: per folder, Stello items only or also the person's own files.
-          const reads = `<span class="settings-folder-meta">${f.ingest ? 'Stello items and other files' : 'Stello items only'}</span>
+          const reads = app ? '' : `<span class="settings-folder-meta">${f.ingest ? 'Stello items and other files' : 'Stello items only'}</span>
               <button type="button" class="settings-folder-action settings-folder-saves-btn" data-act="ingest">${f.ingest ? 'Only read Stello items' : 'Also read other files'}</button>`;
           return `<div class="settings-theme-row settings-folder" data-folder="${escAttr(f.id)}">
             <div class="settings-folder-text">
@@ -3835,12 +3839,15 @@
             </div>
             <div class="settings-folder-actions">
               ${f.status === 'needs-access' ? '<button type="button" class="settings-folder-action" data-act="reconnect">Allow</button>' : ''}
-              <button type="button" class="settings-folder-action" data-act="replace">Replace</button>
-              <button type="button" class="settings-folder-action" data-act="remove">Remove</button>
+              ${app ? '' : `<button type="button" class="settings-folder-action" data-act="replace">Replace</button>
+              <button type="button" class="settings-folder-action" data-act="remove">Remove</button>`}
             </div>
           </div>`;
         }).join('');
-        $hint.textContent = rows.length
+        $hint.textContent = app
+          ? (rows.length ? 'These are the folders added in the Stello app on this device. Add or remove folders there.'
+            : `No folders came from the Stello app on this device. Open the app, add your folder there, then come back.${F.appProblem() ? ` (${F.appProblem()})` : ''}`)
+          : rows.length
           ? `${TIDY} Removing a folder only hides it here; its files stay as they are.`
           : 'Stello shows only the items in the folders you add here, such as iCloud Drive/Stello.';
         paintMissing(rows);
