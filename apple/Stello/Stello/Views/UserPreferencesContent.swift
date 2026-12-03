@@ -2,29 +2,23 @@ import SwiftUI
 import SwiftData
 import UniformTypeIdentifiers
 import PhotosUI
-import AuthenticationServices
-import CryptoKit
 
-/// Shared User Preferences body — profile row, appearance, and optional sections.
+/// Settings, one page (Arjun, Dec 3 2026): you, Folders, Appearance, then the version.
+/// Opens from your picture in the bottom bar. The Folders pill left the top bar for here;
+/// the web account, Sync, About and grid-columns sections are gone (Stello web retires).
 struct UserPreferencesContent: View {
     @AppStorage(ThemeAppearancePreference.storageKey) private var rawMode: String = ThemeAppearancePreference.defaultMode
     @AppStorage("theme.accent") private var rawAccent: String = AccentColor.amber.rawValue
-    @AppStorage("stello.gridColumns") private var gridColumns: Int = 0
 
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var systemScheme
-    @Environment(UserProfileStore.self) private var profile
-
-    var showsGridSection: Bool = false
-    var showsSyncSection: Bool = false
-    var showsAboutSection: Bool = false
 
     private var resolvedMode: ColorMode {
         ThemeAppearancePreference.resolvedColorMode(rawMode: rawMode, systemScheme: systemScheme)
     }
 
-    private var gridColumnsLabel: String {
-        gridColumns == 0 ? "Auto" : "\(gridColumns) columns"
+    private var version: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0"
     }
 
     var body: some View {
@@ -33,7 +27,9 @@ struct UserPreferencesContent: View {
                 ProfileHeaderRow()
             }
 
-            Section("Appearance") {
+            FolderSourcesSection()
+
+            Section {
                 Picker("Mode", selection: $rawMode) {
                     Text("System").tag(ThemeAppearancePreference.system)
                     Text("Light").tag(ColorMode.light.rawValue)
@@ -45,100 +41,14 @@ struct UserPreferencesContent: View {
                     rawAccent: $rawAccent,
                     mode: resolvedMode
                 )
-            }
-
-            if showsGridSection {
-                Section("Grid") {
-                    Stepper(gridColumnsLabel, value: $gridColumns, in: 0...12)
-                    Text("Pinch the grid to zoom, or set columns here.")
-                        .font(.karst(.caption))
-                        .foregroundStyle(theme.textSecondary)
-                }
-            }
-
-            if showsSyncSection {
-                Section("Sync") {
-                    LabeledContent("iCloud") {
-                        Text("Private database")
-                            .foregroundStyle(theme.textSecondary)
-                    }
-                }
-            }
-
-            // Folders moved to the Folders button in the bottom bar (Dec 1 2026).
-
-            // The old web library import is gone (parity pass, Nov 22 2026): the
-            // library is already in, and running it again could add duplicates.
-            WebSyncSection()
-
-            if showsAboutSection {
-                Section("About") {
-                    LabeledContent("Version", value: "1.0")
-                    Text("Personal knowledge base")
-                        .font(.karst(.caption))
-                        .foregroundStyle(theme.textSecondary)
-                }
-            }
-        }
-    }
-}
-
-// MARK: - Web library import
-
-/// One-time import of the old web library (Supabase export JSON) into iCloud.
-private struct WebLibraryImportSection: View {
-    @Environment(\.appTheme) private var theme
-    @Environment(\.modelContext) private var context
-    @Environment(\.enrichmentCoordinator) private var coordinator
-
-    @State private var importer = WebLibraryImporter.shared
-    @State private var pickingFile = false
-    @State private var pilotOnly = true
-
-    var body: some View {
-        Section("Old web library") {
-            Toggle("Test with 50 items first", isOn: $pilotOnly)
-                .disabled(importer.isRunning)
-            if importer.isRunning {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text(importer.statusText)
-                        .font(.karst(.caption))
-                        .foregroundStyle(theme.textSecondary)
-                    Spacer()
-                    Button("Stop") { importer.cancel() }
-                }
-            } else {
-                Button("Import export file…") { pickingFile = true }
-                if !importer.statusText.isEmpty {
-                    Text(importer.statusText)
-                        .font(.karst(.caption))
-                        .foregroundStyle(theme.textSecondary)
-                }
-            }
-            if let stage = importer.stageText {
-                HStack {
-                    ProgressView().controlSize(.small)
-                    Text(stage)
-                        .font(.karst(.caption))
-                        .foregroundStyle(theme.textSecondary)
-                }
-            }
-            Text("Brings items from the old Stello web app into this library. Items appear right away; covers and kinds fill in while Stello is open, and AI summaries follow slowly or when you open an item.")
-                .font(.karst(.caption))
-                .foregroundStyle(theme.textSecondary)
-        }
-        .fileImporter(isPresented: $pickingFile, allowedContentTypes: [.json]) { result in
-            guard case .success(let url) = result else { return }
-            Task {
-                await importer.run(
-                    fileURL: url,
-                    context: context,
-                    limit: pilotOnly ? 50 : nil
-                )
-                if !WebInboxProcessor.isDisabled {
-                    await WebLibraryImporter.classifyPending(context: context, coordinator: coordinator)
-                }
+            } header: {
+                Text("Appearance")
+            } footer: {
+                Text("Stello \(version)")
+                    .font(.karst(.caption))
+                    .foregroundStyle(theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, 8)
             }
         }
     }
@@ -146,83 +56,62 @@ private struct WebLibraryImportSection: View {
 
 // MARK: - Folders
 
-/// The folders Stello reads and writes (folder engine plan 4b; web twin: the Folders popover
-/// in app.js). Add, Replace, Remove, and the one that takes new saves. The library still
-/// comes from SwiftData; saves and edits are written to the folders beside it.
+/// The folders Stello reads and writes (folder engine plan 4b). One row per folder: name,
+/// items and place, a "New saves" tag, and one ⋯ menu for the rest (Arjun, Dec 3 2026).
 struct FolderSourcesSection: View {
     @Environment(\.appTheme) private var theme
     @State private var sources = FolderSources.shared
     @State private var picking = false
-    /// nil = adding a folder, else the folder being replaced.
+    /// nil = adding a folder, else the folder being picked again.
     @State private var replacing: UUID?
     @State private var message: String?
     /// A folder just picked to add: asked once what to read from it (part 3).
     @State private var pendingAdd: URL?
-    /// Web twin: OTHER_FILES in app.js.
     private static let otherFiles = "Markdown, text, CSV, bookmark and link files"
-    /// Web twin: TIDY in app.js.
     private static let tidy = "Stello may tidy this folder and add Markdown files and folders to it. Nothing already in it is lost or removed."
+
+    #if os(macOS)
+    private static let revealLabel = "Show in Finder"
+    #else
+    private static let revealLabel = "Show in Files"
+    #endif
 
     var body: some View {
         Section("Folders") {
             ForEach(sources.folders) { folder in
-                HStack(alignment: .center, spacing: 12) {
+                HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(folder.name)
                             .font(.karst(.body))
                             .foregroundStyle(theme.textPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                         Text(detail(folder))
                             .font(.karst(.caption))
                             .foregroundStyle(theme.textSecondary)
-                        if sources.writeRefused.contains(folder.id) {
-                            Text("Stello can’t write here. Use Replace and pick this folder again.")
+                            .lineLimit(2)
+                        if let warning = warning(folder) {
+                            Text(warning)
                                 .font(.karst(.caption))
-                                .foregroundStyle(theme.accentColor)
+                                .foregroundStyle(Color.orange)
                         }
-                        if sources.savesFolderID == folder.id {
-                            Text("New saves go here")
-                                .font(.karst(.caption))
-                                .foregroundStyle(theme.accentColor)
-                        } else if sources.folders.count > 1 {
-                            Button("Use for new saves") { sources.setSavesFolder(folder.id) }
-                                .buttonStyle(.borderless)
-                                .font(.karst(.caption))
-                                .foregroundStyle(theme.accentColor)
-                        }
-                        // Part 3: Stello items only, or also the folder's own files.
-                        Text(folder.ingest == true ? "Stello items and other files" : "Stello items only")
-                            .font(.karst(.caption))
-                            .foregroundStyle(theme.textSecondary)
-                        Button(folder.ingest == true ? "Only read Stello items" : "Also read other files") {
-                            let on = folder.ingest != true
-                            sources.setIngest(folder.id, on)
-                            message = on ? "Reading its other files: their links become items." : "Stello items only. Items already made stay."
-                        }
-                        .buttonStyle(.borderless)
-                        .font(.karst(.caption))
-                        .foregroundStyle(theme.accentColor)
                     }
                     Spacer(minLength: 8)
-                    if folder.writable != true {
-                        // Added before writes: the bookmark is read-only, so pick the folder once more.
-                        Button("Allow writing") { replacing = folder.id; picking = true }
-                            .buttonStyle(.borderless)
+                    if sources.savesFolderID == folder.id {
+                        Text("New saves")
+                            .font(.karst(size: 11))
                             .foregroundStyle(theme.accentColor)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 1)
+                            .overlay(Capsule().stroke(theme.accentColor.opacity(0.45), lineWidth: 1))
+                            .fixedSize()
                     }
-                    Button("Replace") { replacing = folder.id; picking = true }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(theme.accentColor)
-                    Button("Remove") {
-                        sources.remove(folder.id)
-                        message = "Folder removed. Its files are untouched."
-                    }
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(theme.textSecondary)
+                    folderMenu(folder)
                 }
             }
             // Added on another Mac, iPad or iPhone: this device needs access once.
             ForEach(sources.sharedAwaitingAccess) { shared in
-                HStack(alignment: .center, spacing: 12) {
+                HStack(alignment: .center, spacing: 10) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(shared.name)
                             .font(.karst(.body))
@@ -237,17 +126,19 @@ struct FolderSourcesSection: View {
                         .foregroundStyle(theme.accentColor)
                 }
             }
-            Button("Add folder") { replacing = nil; picking = true }
+            Button("Add folder…") { replacing = nil; picking = true }
+                .buttonStyle(.borderless)
+                .foregroundStyle(theme.accentColor)
             if let message {
                 Text(message).font(.karst(.caption)).foregroundStyle(theme.textSecondary)
             }
-            Text(sources.folders.isEmpty
-                 ? (FolderSources.showsOnlyFolders
-                    ? "Stello shows only the items in the folders you add here, such as iCloud Drive/Stello."
-                    : "Add the folders your Stello items live in, such as iCloud Drive/Stello.")
-                 : "\(Self.tidy) Removing a folder only hides it here; its files stay as they are.")
-                .font(.karst(.caption))
-                .foregroundStyle(theme.textSecondary)
+            if sources.folders.isEmpty {
+                Text(FolderSources.showsOnlyFolders
+                     ? "Stello shows only the items in the folders you add here, such as iCloud Drive/Stello."
+                     : "Add the folders your Stello items live in, such as iCloud Drive/Stello.")
+                    .font(.karst(.caption))
+                    .foregroundStyle(theme.textSecondary)
+            }
             if FolderSources.showsOnlyFolders, !sources.folders.isEmpty { FolderMissingRows() }
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
@@ -267,6 +158,46 @@ struct FolderSourcesSection: View {
         } message: {
             Text("Other files are its \(Self.otherFiles): each web address in them becomes an item, saved as a Markdown file in this folder. \(Self.tidy)")
         }
+    }
+
+    /// Everything else a folder can do. "Pick again" covers the old Replace and Allow writing.
+    private func folderMenu(_ folder: FolderSources.Folder) -> some View {
+        Menu {
+            Button(Self.revealLabel) { sources.revealFolder(folder.id) }
+                .disabled(sources.roots[folder.id] == nil)
+            if sources.folders.count > 1, sources.savesFolderID != folder.id {
+                Button("Use for new saves") { sources.setSavesFolder(folder.id) }
+            }
+            Button(folder.ingest == true ? "Only read Stello items" : "Also read other files") {
+                let on = folder.ingest != true
+                sources.setIngest(folder.id, on)
+                message = on ? "Reading its other files: their links become items." : "Stello items only. Items already made stay."
+            }
+            Button("Pick again…") { replacing = folder.id; picking = true }
+            Divider()
+            Button("Remove from Stello", role: .destructive) {
+                sources.remove(folder.id)
+                message = "Folder removed. Its files are untouched."
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(theme.textSecondary)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .accessibilityLabel("More for \(folder.name)")
+    }
+
+    /// One line when the folder needs you; the fix is "Pick again" in the ⋯ menu.
+    private func warning(_ folder: FolderSources.Folder) -> String? {
+        if sources.writeRefused.contains(folder.id) { return "Stello can’t write here. Use ⋯ › Pick again." }
+        if folder.writable != true { return "Read only. Use ⋯ › Pick again to let Stello save here." }
+        return nil
     }
 
     private func addPending(ingest: Bool) {
@@ -291,19 +222,15 @@ struct FolderSourcesSection: View {
         case .unreachable(let why): return why
         case .ready:
             let items = "\(folder.count.formatted()) item\(folder.count == 1 ? "" : "s")"
-            let place = folder.displayPath.isEmpty ? "" : " · \(folder.displayPath)"
             if let n = sources.downloading[folder.id] {
                 return items + " · downloading \(n.formatted()) file\(n == 1 ? "" : "s") from iCloud"
             }
+            let place = folder.displayPath.isEmpty ? "" : " · \(folder.displayPath)"
             return items + place
         }
     }
 }
 
-// MARK: - Web sync
-
-/// Links this device to the Stello web account, so the web app gets its own copy of
-/// the library (see `SyncBridge`).
 /// The check (grid part 1): items saved in Stello that none of the folders holds. They
 /// don't show in the grid; they can be written back into the new-saves folder.
 private struct FolderMissingRows: View {
@@ -358,49 +285,6 @@ private struct FolderMissingRows: View {
     }
 }
 
-private struct WebSyncSection: View {
-    @Environment(\.appTheme) private var theme
-    @State private var account = SyncAccount.shared
-    @State private var nonce = ""
-
-    var body: some View {
-        Section("Web app") {
-            if account.isSignedIn {
-                LabeledContent("Stello account", value: "Signed in")
-                Button("Sync now") { SyncBridge.requestSync(reason: "manual") }
-                Button("Sign out of the web account", role: .destructive) { account.signOut() }
-            } else {
-                SignInWithAppleButton(.signIn) { request in
-                    nonce = Self.randomNonce()
-                    request.requestedScopes = [.email]
-                    request.nonce = Self.sha256(nonce)
-                } onCompletion: { result in
-                    guard case .success(let auth) = result,
-                          let credential = auth.credential as? ASAuthorizationAppleIDCredential,
-                          let token = credential.identityToken
-                    else { return }
-                    let raw = nonce
-                    Task { await account.signIn(identityToken: token, nonce: raw) }
-                }
-                .frame(height: 36)
-            }
-            if let error = account.lastError {
-                Text(error).font(.karst(.caption)).foregroundStyle(.red)
-            }
-            Text("Keeps a second copy of your library on the Stello web app, under the same Apple ID. Changes go both ways while Stello is open, and in the background on iPhone.")
-                .font(.karst(.caption))
-                .foregroundStyle(theme.textSecondary)
-        }
-    }
-
-    private static func randomNonce() -> String {
-        (0..<32).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
-    }
-
-    private static func sha256(_ s: String) -> String {
-        SHA256.hash(data: Data(s.utf8)).map { String(format: "%02x", $0) }.joined()
-    }
-}
 
 // MARK: - Profile header
 
@@ -411,31 +295,21 @@ private struct ProfileHeaderRow: View {
     @State private var pickerItem: PhotosPickerItem?
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: 12) {
             ProfileAvatarPicker(
                 pickerItem: $pickerItem,
                 revision: profile.avatarRevision
             )
-            VStack(alignment: .leading, spacing: 10) {
-                InlineEditableProfileField(
-                    value: Binding(
-                        get: { profile.name },
-                        set: { profile.name = $0 }
-                    ),
-                    placeholder: "Your name",
-                    font: .karst(.title3, weight: .medium),
-                    color: theme.textPrimary
-                )
-                InlineEditableProfileField(
-                    value: Binding(
-                        get: { profile.designation },
-                        set: { profile.designation = $0 }
-                    ),
-                    placeholder: "Designation",
-                    font: .karst(.subheadline),
-                    color: theme.textSecondary
-                )
-            }
+            // Name only (Dec 3 2026): no account, and the designation showed nowhere else.
+            InlineEditableProfileField(
+                value: Binding(
+                    get: { profile.name },
+                    set: { profile.name = $0 }
+                ),
+                placeholder: "Your name",
+                font: .karst(.title3),
+                color: theme.textPrimary
+            )
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 4)
@@ -453,7 +327,7 @@ private struct ProfileAvatarPicker: View {
     @Environment(UserProfileStore.self) private var profile
     @State private var isHovered = false
 
-    private let size: CGFloat = 80
+    private let size: CGFloat = 48
 
     var body: some View {
         PhotosPicker(selection: $pickerItem, matching: .images) {
@@ -484,7 +358,7 @@ private struct ProfileAvatarPicker: View {
                 .fill(theme.backgroundSubtle)
                 .overlay {
                     Image(systemName: "person.crop.circle.fill")
-                        .font(.system(size: 44))
+                        .font(.system(size: 28))
                         .foregroundStyle(theme.textSecondary.opacity(0.55))
                 }
                 .overlay {
@@ -502,7 +376,7 @@ private struct ProfileAvatarPicker: View {
                 .fill(.black.opacity(0.38))
                 .overlay {
                     Image(systemName: "plus")
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(.system(size: 16, weight: .medium))
                         .foregroundStyle(.white)
                 }
         }
@@ -511,10 +385,10 @@ private struct ProfileAvatarPicker: View {
             .strokeBorder(theme.background, lineWidth: 2)
             .background(alignment: .bottomTrailing) {
                 Image(systemName: "plus.circle.fill")
-                    .font(.system(size: 22))
+                    .font(.system(size: 16))
                     .foregroundStyle(theme.accentColor)
                     .background(Circle().fill(theme.background))
-                    .offset(x: 4, y: 4)
+                    .offset(x: 3, y: 3)
             }
             .frame(width: size, height: size)
             .allowsHitTesting(false)
@@ -620,7 +494,7 @@ struct AccentColorPickerRow: View {
 }
 
 #Preview("User Preferences — dark") {
-    UserPreferencesContent(showsGridSection: true, showsAboutSection: true)
+    UserPreferencesContent()
         .environment(\.appTheme, AppTheme(mode: .dark, accent: .amber))
         .environment(UserProfileStore.shared)
         .preferredColorScheme(.dark)
@@ -628,7 +502,7 @@ struct AccentColorPickerRow: View {
 }
 
 #Preview("User Preferences — light") {
-    UserPreferencesContent(showsAboutSection: true)
+    UserPreferencesContent()
         .environment(\.appTheme, AppTheme(mode: .light, accent: .iris))
         .environment(UserProfileStore.shared)
         .preferredColorScheme(.light)

@@ -131,7 +131,7 @@ struct SidePanelView: View {
 struct SettingsPanelContent: View {
     var body: some View {
         ScrollView {
-            UserPreferencesContent(showsGridSection: true, showsSyncSection: true, showsAboutSection: true)
+            UserPreferencesContent()
                 .formStyle(.grouped)
                 .padding(.bottom, 24)
         }
