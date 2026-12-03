@@ -180,6 +180,11 @@ struct TimeGridView: View {
     @State private var fullRaw: CGFloat?
     /// Where the last full-view zoom held still, for its spring back past 8×.
     @State private var fullAnchor: CGPoint?
+    /// A pinch out of the detail view (Arjun, Dec 3 2026): the scale the fingers ask for
+    /// (1 = the detail view). It stretches with friction and springs back; past the line
+    /// (`detailExit`, a tap marks it) letting go goes out to the canvas.
+    @State private var detailOut: CGFloat?
+    @State private var detailArmed = false
     /// The picture the detail view shows when it isn't the cover (picked in the Details panel's pictures).
     private var fullImageID: PersistentIdentifier? { DetailViewState.shared.id }
     // Constellation (TimeGridConstellation.swift): the calendar's layout kept while the
@@ -399,7 +404,7 @@ struct TimeGridView: View {
     private static let fullMax: CGFloat = 8, fullExit: CGFloat = 0.75
 
     private func setFullScreen(_ on: Bool) {
-        fullScreen = on; fullEntering = false; fullArmed = false; fullRaw = nil; fullAnchor = nil; pastLimit = false
+        fullScreen = on; fullEntering = false; fullArmed = false; fullRaw = nil; fullAnchor = nil; pastLimit = false; detailOut = nil; detailArmed = false
         DetailViewState.shared.fullView = on
         if !on, full != nil { DetailViewState.shared.poke() }
     }
@@ -1390,10 +1395,12 @@ struct TimeGridView: View {
             if open && !fullScreen && abs(magnification - 1) < 0.03 { return }
             interrupt(); pinchStart = cam; panStart = nil; Feel.warm()
             if open && !fullScreen && magnification > 1 { setFullScreen(true); fullEntering = true }
+            else if open && !fullScreen { detailOut = 1 }   // out of the detail view: friction first
             else if !fullScreen { filled = false; leaveFull() }
         }
         guard let s = pinchStart else { return }
         let mag = max(0.02, magnification)   // a fast Mac pinch-in reports 0 or below
+        if detailOut != nil { detailZoom(mag, anchor: anchor); return }
         if fullScreen { fullZoom(raw: s.k * mag, anchor: anchor); return }
         var c = s
         let lo = minK(size), hi = maxK(size), want = s.k * mag
@@ -1402,9 +1409,38 @@ struct TimeGridView: View {
         pulse()
     }
 
+    private static let detailExit: CGFloat = 0.7
+
+    /// A pinch out of the detail view: `mag` is the fingers' scale (1 = where it started).
+    /// The save shrinks less and less (pow .35, like the full view under its fit); a pinch
+    /// back in stretches a little. Past `detailExit` a tap says letting go leaves.
+    private func detailZoom(_ mag: CGFloat, anchor: CGPoint) {
+        detailOut = mag
+        let d = detailCamera()
+        let s = mag >= 1 ? exp(Feel.rubber(log(mag), span: 0.3)) : pow(mag, 0.35)
+        let armed = mag < Self.detailExit
+        if armed != detailArmed { detailArmed = armed; if armed { Feel.tap(.edge) } }
+        var c = d
+        c.zoom(to: d.k * s, anchor: anchor)
+        cam = c
+    }
+
+    /// Fingers off: past the line, out to the canvas; otherwise back to the detail view.
+    private func endDetailZoom() {
+        guard detailOut != nil else { return }
+        let armed = detailArmed
+        detailOut = nil; detailArmed = false
+        if armed {
+            if filled { zoomOutStello() } else { closeFull() }
+        } else {
+            fly(to: detailCamera(), duration: Feel.springBack)
+        }
+    }
+
     private func pinchEnded(at anchor: CGPoint) {
         guard pinchStart != nil else { return }
         pinchStart = nil
+        if detailOut != nil { endDetailZoom(); return }
         if fullScreen { endFullZoom(); return }
         let back = springBack(anchor: anchor)
         settled()
@@ -1442,6 +1478,13 @@ struct TimeGridView: View {
             // Only the fingers zoom (as in the grid): the trackpad's coasting after they
             // lift kept zooming the picture (Dec 3 2026).
             if !e.momentumPhase.isEmpty { return }
+            // out of the detail view: the same friction as a pinch
+            if !fullScreen && (detailOut != nil || dy < 0) {
+                let mag = min(2, max(0.05, (detailOut ?? 1) * exp(max(-40, min(40, dy)) * 0.01)))
+                detailZoom(mag, anchor: p)
+                endSoon { endDetailZoom() }
+                return
+            }
             if !fullScreen && dy > 0 { setFullScreen(true); fullEntering = true }
             if fullScreen {
                 let f = fullScreenCamera().k
