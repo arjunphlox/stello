@@ -12,8 +12,8 @@ nonisolated struct CourseFacts: Sendable, Equatable {
 }
 
 /// On-device helpers for course items: the format / length / topics guess the on-device job fills gaps with, and
-/// the merge a fresh read goes through on Enrich. The page readers themselves live on the
-/// Worker (`src/lib/readers/course.js`), the one copy shared with web saves.
+/// the merge a fresh read goes through on Enrich. The page readers themselves are
+/// `src/lib/readers/course.js`, run on the device from `stello-engine.js` (`PageSorter`).
 nonisolated enum CourseReader {
 
     /// Most topics kept from the on-device guess.

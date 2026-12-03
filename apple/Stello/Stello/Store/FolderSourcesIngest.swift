@@ -175,7 +175,7 @@ extension FolderSources {
         let item = Item(id: n.id, slug: n.slug, title: n.title, sourceURL: n.sourceURL, domain: n.domain,
                         summary: n.summary, bodyMarkdown: n.body, status: "active", needsReview: false,
                         addedAt: parse.date(from: n.addedAt) ?? .now,
-                        enrichmentStatus: WorkerSorter.unsortedStatus, kind: "link")
+                        enrichmentStatus: PageSorter.unsortedStatus, kind: "link")
         context.insert(item)
         item.tags = n.tags.map { ItemTag(name: $0, category: "subject", weight: FolderIngest.tagWeight) }
     }

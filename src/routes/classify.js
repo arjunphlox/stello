@@ -1,9 +1,10 @@
 /**
- * POST /api/classify: the one copy of the page readers, for the Apple apps.
+ * POST /api/classify: the page readers over HTTP.
  *
- * The apps fetch the page on the device (device IP, so bot walls behave as before)
- * and send the HTML; the Worker answers with the kind and typed metadata, so the
- * Swift readers can go. Web saves use the same pipeline through capture.
+ * Since 2026-12-03 the Apple apps run these same readers on the device
+ * (engine/portable.js → stello-engine.js, `PageSorter.swift`) and no longer call this
+ * route; it stays until the Worker is retired. `pageInput` is shared with that bundle,
+ * so both check a page the same way. Web saves use the same pipeline through capture.
  *
  * Body: one page `{ url, html?, status?, finalURL?, collectionLabels?, asKind?, kindOnly? }`, or
  * `{ pages: [...] }` up to CLASSIFY_BATCH_MAX (default 1: on the Workers Free plan a

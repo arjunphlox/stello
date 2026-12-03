@@ -567,7 +567,7 @@ struct WebImportClassifyTests {
         classify: { url, _, _, _ in
             // The Worker's answer: an article for the readable page, a plain link otherwise
             // (an unreadable page is decided from its URL alone).
-            WorkerRead(json: ["kind": url.lastPathComponent == "how-kerning-works" ? "article" : "link"])
+            PageRead(json: ["kind": url.lastPathComponent == "how-kerning-works" ? "article" : "link"])
         })
 
         await WebLibraryImporter.readPages(context: context, network: network, concurrency: 2)
@@ -601,7 +601,7 @@ struct WebImportClassifyTests {
             try? await Task.sleep(for: .milliseconds(20))
             await gauge.leave()
             return nil
-        }, thumbnail: { _ in nil }, canSort: { true }, classify: { _, _, _, _ in WorkerRead(json: ["kind": "link"]) })
+        }, thumbnail: { _ in nil }, canSort: { true }, classify: { _, _, _, _ in PageRead(json: ["kind": "link"]) })
         await WebLibraryImporter.readPages(context: context, network: network, concurrency: 3)
         let peak = await gauge.peak
         #expect(peak > 1)
@@ -652,7 +652,7 @@ struct WebImportClassifyTests {
                 #expect(labels == ["digital-tools"])
                 #expect(!kindOnly)
                 await asked.bump()
-                return WorkerRead(json: ["kind": "tool", "metadata": ["name": "Acme", "platforms": [String](), "platformsAreGuess": false, "pricingIsGuess": false, "topics": [String]()]])
+                return PageRead(json: ["kind": "tool", "metadata": ["name": "Acme", "platforms": [String](), "platformsAreGuess": false, "pricingIsGuess": false, "topics": [String]()]])
             }
         )
         await WebLibraryImporter.readPages(context: context, network: network, concurrency: 1)

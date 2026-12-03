@@ -186,7 +186,7 @@ struct ItemTagTests {
         #expect(EnrichmentService.collectionLabels(for: tool) == ["digital-tools"])
         // The labels go to the Worker with the page (readPages); the import itself sorts nothing.
         #expect(tool.kind == ItemKind.link.rawValue)
-        #expect(tool.enrichmentStatus == WorkerSorter.unsortedStatus)
+        #expect(tool.enrichmentStatus == PageSorter.unsortedStatus)
     }
 
     @Test("Classifier hints also come from the tags collections folded into")

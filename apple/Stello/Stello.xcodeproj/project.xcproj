@@ -129,10 +129,17 @@
                 "StelloShare/compile-sources",
               ],
             }, {
-              "path": "WorkerSorter.swift",
+              "path": "PageSorter.swift",
               "target-membership": [
                 "Stello/compile-sources",
                 "StelloShare/compile-sources",
+              ],
+            },
+            {
+              "path": "stello-engine.js",
+              "target-membership": [
+                "Stello/resources",
+                "StelloShare/resources",
               ],
             },
           ],
@@ -455,7 +462,7 @@
         { "path": "GridSelectionTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "WhySavedIntentTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "WidgetSnapshotTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
-        { "path": "WorkerSorterTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
+        { "path": "PageSorterTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
       ],
     }, {
       "kind": "group",
@@ -554,6 +561,7 @@
       "legacy-team-id": "69E4GPJ74B",
       "build-phases": [
         "compile-sources",
+        "resources",
       ],
       "build-settings": {
         "CODE_SIGN_ENTITLEMENTS": "$(STELLO_ENT_$(CONFIGURATION))",

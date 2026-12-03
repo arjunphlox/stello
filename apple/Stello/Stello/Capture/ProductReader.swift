@@ -9,8 +9,8 @@ nonisolated struct ProductGuess: Sendable, Equatable {
 }
 
 /// On-device helpers for product items: the name / brand guess the on-device job fills gaps with, and
-/// the merge a fresh read goes through on Enrich. The page readers themselves live on the
-/// Worker (`src/lib/readers/product.js`), the one copy shared with web saves.
+/// the merge a fresh read goes through on Enrich. The page readers themselves are
+/// `src/lib/readers/product.js`, run on the device from `stello-engine.js` (`PageSorter`).
 nonisolated enum ProductReader {
 
     /// Strips Instagram's wrapping quotes and trailing ". " from a caption.
