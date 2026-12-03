@@ -128,7 +128,7 @@ final class FolderSources {
             let bad = Self.loadBroken(folder.id)
             if !bad.isEmpty { broken[folder.id] = bad }
             if let url = resolve(folder) { roots[folder.id] = url; status[folder.id] = .ready }
-            else { status[folder.id] = .unreachable("Not reachable. It may have moved: use Replace.") }
+            else { status[folder.id] = .unreachable("Not reachable. It may have moved: use ⋯ › Pick again.") }
         }
         rebuildLookup()
         unsavedCount = pendingWrites.count
@@ -243,6 +243,29 @@ final class FolderSources {
         rebuildLookup()
     }
 
+    /// Shows a whole folder: Finder on the Mac, the Files app on iPad and iPhone.
+    func revealFolder(_ id: UUID) {
+        guard let root = roots[id] else { return }
+        let scoped = root.startAccessingSecurityScopedResource()
+        defer { if scoped { root.stopAccessingSecurityScopedResource() } }
+        #if os(macOS)
+        NSWorkspace.shared.activateFileViewerSelecting([root])
+        #else
+        var parts = URLComponents(url: root, resolvingAgainstBaseURL: false)
+        parts?.scheme = "shareddocuments"
+        if let url = parts?.url { UIApplication.shared.open(url) }
+        #endif
+    }
+
+    /// Folders that need the person: Stello can't reach them or can't write to them. Shown
+    /// as a dot on the Settings picture (Dec 3 2026; the Folders pill carried it before).
+    var needsAttention: Bool {
+        folders.contains { f in
+            if case .unreachable? = status[f.id] { return true }
+            return writeRefused.contains(f.id)
+        }
+    }
+
     /// Shows the item's file: Finder on the Mac, the Files app on iPad and iPhone.
     func reveal(_ location: Location) {
         let root = roots[location.folderID]
@@ -264,7 +287,7 @@ final class FolderSources {
         guard let folder = folders.first(where: { $0.id == id }) else { return }
         if status[id] == .reading { folderLog.notice("read skipped, still reading \(folder.name, privacy: .public)"); return }
         guard let root = roots[id] ?? resolve(folder) else {
-            status[id] = .unreachable("Not reachable. It may have moved: use Replace.")
+            status[id] = .unreachable("Not reachable. It may have moved: use ⋯ › Pick again.")
             return
         }
         roots[id] = root
@@ -810,7 +833,7 @@ nonisolated enum FolderScanner {
         let fm = FileManager.default
         var isDir: ObjCBool = false
         guard fm.fileExists(atPath: root.path, isDirectory: &isDir), isDir.boolValue else {
-            return (.failure("Not reachable. It may have moved: use Replace."), [:], 0, [:])
+            return (.failure("Not reachable. It may have moved: use ⋯ › Pick again."), [:], 0, [:])
         }
         let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey, .fileSizeKey,
                                       .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]

@@ -1010,18 +1010,15 @@ struct TimeGridView: View {
     // MARK: - Top bar: Folders, the view pill, then the pill the view needs
 
     /// Cover (Arjun, Dec 2 2026): the home screen, the Stello card filling the window over
-    /// All by time. Only Folders and the view pill, reading "Cover", show there.
+    /// All by time. Only the view pill, reading "Cover", shows there.
     private var cover: Bool { filled && !constellation && !kindArrange && showSlugs == nil }
 
-    /// Folders leads (Arjun, Dec 2 2026), then the view pill, then the year in Time or the
-    /// kind in view in Kind. Export alone sits at the top right. Web twin: `#tg-top`.
+    /// The view pill leads, then the year in Time or the kind in view in Kind; Export alone
+    /// sits at the top right. Folders moved into Settings (Arjun, Dec 3 2026).
     private func topBar(_ f: CGRect) -> some View {
-        let phone = isPhone
-        return HStack(spacing: 8) {
-            FolderButton(compactPhone: phone, collapsed: size.width < 500)
-                .accessibilityIdentifier("top.folders")   // StelloUITests/TopBarLaunchTests
+        HStack(spacing: 8) {
             viewPill
-                .accessibilityIdentifier("top.view")
+                .accessibilityIdentifier("top.view")   // StelloUITests/TopBarLaunchTests
             if !filled && !layout.isConstellation && !labelSub.isEmpty { subPill }
         }
         .fixedSize()

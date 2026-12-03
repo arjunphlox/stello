@@ -51,7 +51,7 @@
             { "path": "CanvasAPI.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "CanvasDoc.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "CanvasFile.swift", "target-membership": [ "Stello/compile-sources" ] },
-            { "path": "FolderButton.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "UnsavedPill.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "CanvasPackageExporter.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "CanvasSimilarity.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "CanvasStore.swift", "target-membership": [ "Stello/compile-sources" ] },

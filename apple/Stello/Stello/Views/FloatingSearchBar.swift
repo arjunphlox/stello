@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// Bottom control row — account, search, Filter, Add (web order, PR #99) — floats over the grid.
-/// Folders moved to the top bar (Arjun, Dec 2 2026): this bar is for search, adding and filtering.
+/// Folders live in Settings, behind the picture (Arjun, Dec 3 2026); a dot on the picture
+/// says a folder needs you.
 struct GridBottomControlBar: View {
     @Binding var searchText: String
     var hasActiveFilters: Bool = false
@@ -49,9 +50,11 @@ struct GridBottomControlBar: View {
                 action: { if let p = settingsPopover { p.wrappedValue.toggle() } else { onSettings() } }
             )
             .id(profile.avatarRevision)
+            .overlay(alignment: .topTrailing) { FolderAttentionDot() }
+            .accessibilityIdentifier("bottom.settings")   // StelloUITests/TopBarLaunchTests
             .popover(isPresented: settingsPopover ?? .constant(false), arrowEdge: .top) {
                 ScrollView {
-                    UserPreferencesContent(showsGridSection: false, showsSyncSection: true, showsAboutSection: true)
+                    UserPreferencesContent()
                         .formStyle(.grouped)
                         .padding(.bottom, 16)
                 }
@@ -186,6 +189,8 @@ struct TimeGridActionBar: View {
                 avatarImage: profile.avatarImage(), controlBarDiameter: buttonSize, controlBarSymbolSize: symbolSize,
                 label: "Settings", action: onSettings)
             .id(profile.avatarRevision)
+            .overlay(alignment: .topTrailing) { FolderAttentionDot() }
+            .accessibilityIdentifier("bottom.settings")
             Spacer(minLength: 0)
             actions
             Spacer(minLength: 0)
@@ -418,5 +423,22 @@ struct TimeGridTagPills: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Orange dot on the Settings picture while a folder can't be reached or written to
+/// (Dec 3 2026; it sat on the Folders pill before that pill moved into Settings).
+struct FolderAttentionDot: View {
+    @State private var sources = FolderSources.shared
+
+    var body: some View {
+        if sources.needsAttention {
+            Circle()
+                .fill(Color.orange)
+                .frame(width: 8, height: 8)
+                .offset(x: -2, y: 2)
+                .allowsHitTesting(false)
+                .accessibilityLabel("A folder needs attention")
+        }
     }
 }
