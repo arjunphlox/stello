@@ -1,11 +1,40 @@
 {
   "manifest_version": 3,
   "name": "Save to Stello",
-  "version": "0.1.0",
-  "description": "Save the page you're on into your Stello folder. No account, no server.",
-  "icons": { "192": "icon-192.png" },
-  "action": { "default_title": "Save to Stello", "default_popup": "popup.html", "default_icon": { "192": "icon-192.png" } },
+  "version": "0.2.0",
+  "description": "Save the page you're on into your Stello folder, and read links for the Stello web app. No account, no server.",
+  "icons": {
+    "192": "icon-192.png"
+  },
+  "action": {
+    "default_title": "Save to Stello",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "192": "icon-192.png"
+    }
+  },
   "options_page": "options.html",
-  "permissions": ["activeTab", "storage"],
-  "host_permissions": ["<all_urls>"]
+  "permissions": [
+    "activeTab",
+    "storage"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://stello.arjunphlox.workers.dev/*",
+        "http://localhost/*",
+        "http://127.0.0.1/*"
+      ],
+      "js": [
+        "page-bridge.js"
+      ],
+      "run_at": "document_start"
+    }
+  ]
 }

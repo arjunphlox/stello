@@ -390,8 +390,7 @@
       // The full view's thumbnail strip (timegrid.js): set the cover, add a picture.
       setCover: async (slug, path) => { const u = await postItemUpdate(slug, { primary_image_path: path }); if (u) { PanelManager.refreshItem(slug); document.dispatchEvent(new CustomEvent('stello:results')); } return u; },
       addImage: async (slug, file) => {
-        const base64 = await fileToBase64(file); if (!base64) return null;
-        const u = await postItemUpdate(slug, { manual_image_upload: { base64, mime: file.type || 'image/jpeg' } });
+        const u = await postItemUpdate(slug, { manual_image: file });
         if (u) PanelManager.refreshItem(slug);
         return u;
       },
@@ -414,7 +413,7 @@
     libraryComplete = true;
     if (F0) {
       F0.setLibrary({
-        items: () => allItems, push: pushNewItems, added: addFolderItems,
+        items: () => allItems, push: acceptNewItems, added: addFolderItems,
         update: applyFolderEdits, addFiles: addItemsFromFiles,
         known: (id) => slugById.has(id),   // items Cloudflare's copy already has
       });
@@ -530,15 +529,13 @@
     };
   }
 
-  /** New items from a folder's own files (folders.js), sent like an Apple sync push. */
-  async function pushNewItems(changes) {
-    const res = await apiFetch('/api/sync/push', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ changes }),
-    });
-    if (!res.ok) throw new Error(`push ${res.status}`);
-    return res.json();
+  /**
+   * New items read from a folder's files (folders.js). There is no server to send them to
+   * (Dec 3 2026): an item the library doesn't have yet is taken, one it has is left alone.
+   */
+  async function acceptNewItems(changes) {
+    const have = new Set(allItems.map(i => String(i.id).toLowerCase()));
+    return { results: changes.map(c => ({ id: c.id, status: have.has(String(c.id).toLowerCase()) ? 'skipped' : 'applied' })) };
   }
 
   /** Items made from a folder's own files: into the grid at their dates, then written like any save. */
@@ -610,14 +607,6 @@
     return true;
   }
 
-  /** Sends changes read from folder files on, like an Apple sync push (100 at a time). */
-  async function pushChanges(changes) {
-    for (let i = 0; i < changes.length; i += 100) {
-      try { await pushNewItems(changes.slice(i, i + 100)); }
-      catch (err) { console.warn('[folders] could not send folder changes', err); }
-    }
-  }
-
   /** Files edited outside Stello: their items take the changed fields. Returns id → item. */
   async function applyFolderEdits(changes) {
     const out = new Map();
@@ -638,7 +627,6 @@
     const slug = PanelManager.getOpenSlug();
     if (slug) PanelManager.refreshItem(slug);
     showToast(`Updated ${out.size.toLocaleString()} item${out.size === 1 ? '' : 's'} from folder files`);
-    pushChanges(changes.filter(c => out.has(c.id)));
     return out;
   }
 
@@ -663,8 +651,6 @@
     renderStats();
     renderGrid({ stagger: false, keepScroll: true });
     showToast(`Added ${out.size.toLocaleString()} item${out.size === 1 ? '' : 's'} from folder files`);
-    // Only items Cloudflare's copy doesn't have yet are sent on (it still takes web edits).
-    pushChanges(changes.filter(c => out.has(c.id) && !slugById.has(c.id)));
     return out;
   }
 
@@ -1551,11 +1537,7 @@
       const file = e.target.files && e.target.files[0];
       e.target.value = '';
       if (!file) return;
-      const base64 = await fileToBase64(file);
-      if (!base64) return;
-      const updated = await postItemUpdate(slug, {
-        manual_image_upload: { base64, mime: file.type || 'image/jpeg' },
-      });
+      const updated = await postItemUpdate(slug, { manual_image: file });
       if (updated) {
         const newest = [...updated.images].reverse().find(i => i.source === 'manual');
         if (newest) {
@@ -1567,19 +1549,51 @@
     });
   }
 
+  // ==== Saves and edits, written to the folder (no server, Dec 3 2026) ====
+  // Every change is made here (src/lib/item-edit.js, the old Worker rules) and written to the
+  // item's file in its folder (folders.js). Nothing is sent to Cloudflare.
+  let itemEditLib = null;
+  const itemEdit = () => (itemEditLib || (itemEditLib = import(new URL('lib/item-edit.js', document.baseURI).href)));
+
+  /** Stello can save only into a folder this browser can write to. */
+  function canSave(quiet) {
+    const F = window.StelloFolders;
+    const ok = !!(F && F.supported && F.list().length);
+    if (!ok && !quiet) showToast('Add your Stello folder in Settings to save');
+    return ok;
+  }
+
+  /** A new picture's stored path: a name only this item uses, with the picture's type. */
+  function localPicturePath(blob) {
+    const ext = ({ 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'image/heic': 'heic' })[blob.type] || 'jpg';
+    return `local/${crypto.randomUUID()}.${ext}`;
+  }
+  /** Holds a picture's bytes until its item's file is written; returns { path, width, height }. */
+  async function keepPicture(blob, path) {
+    const where = path || localPicturePath(blob);
+    let width = null, height = null;
+    try { const bmp = await createImageBitmap(blob); width = bmp.width; height = bmp.height; bmp.close(); } catch { /* size unknown */ }
+    window.StelloFolders.putPicture(where, blob);
+    return { path: where, width, height };
+  }
+
+  /**
+   * An edit from a panel, the grid or the full view (the old /api/item-update fields; a
+   * picture to add comes as `manual_image`, a File). Returns the updated item, or null.
+   */
   async function postItemUpdate(slug, payload) {
+    const item = itemsBySlug[slug];
+    if (!item) return null;
     try {
-      const res = await apiFetch('/api/item-update', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug, ...payload }),
-      });
-      if (!res.ok) return null;
-      const data = await res.json();
-      const next = normalizeItem({ ...(itemsBySlug[slug] || {}), ...data });
-      itemsBySlug[slug] = next;
-      const i = allItems.findIndex(x => x.slug === slug);
-      if (i >= 0) allItems[i] = next;
+      const E = await itemEdit();
+      const body = { ...payload };
+      if (body.manual_image) {
+        if (!canSave()) return null;
+        body.new_image = await keepPicture(body.manual_image);
+        delete body.manual_image;
+      }
+      const next = normalizeItem({ ...item, ...E.applyUpdate(item, body) });
+      setItem(slug, next);
       folderWrite(next);
       const card = document.querySelector(`.card[data-slug="${CSS.escape(slug)}"]`);
       const thumb = card && card.querySelector('.card-thumb');
@@ -1590,18 +1604,42 @@
       return null;
     }
   }
+  function setItem(slug, next) {
+    itemsBySlug[slug] = next;
+    const i = allItems.findIndex(x => x.slug === slug);
+    if (i >= 0) allItems[i] = next;
+  }
 
-  function fileToBase64(file) {
+  /**
+   * Reads a link with the Save to Stello Chrome extension (web pages can't read other sites
+   * themselves). Returns { read, picture } or null when the extension isn't here or fails.
+   */
+  function extensionRead(url, timeout = 30000) {
+    if (!document.documentElement.dataset.stelloChrome) return Promise.resolve(null);
     return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = reader.result || '';
-        const comma = dataUrl.indexOf(',');
-        resolve(comma >= 0 ? dataUrl.slice(comma + 1) : null);
-      };
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(file);
+      const id = 'r' + Math.random().toString(36).slice(2);
+      const done = (v) => { clearTimeout(timer); window.removeEventListener('message', on); resolve(v); };
+      const timer = setTimeout(() => done(null), timeout);
+      function on(e) {
+        if (e.source !== window || !e.data || e.data.stelloReadReply !== id) return;
+        done(e.data.result || null);
+      }
+      window.addEventListener('message', on);
+      window.postMessage({ stelloRead: id, url }, location.origin);
     });
+  }
+  /** A link read (extension) → { read, picture } with the picture's bytes held; never throws. */
+  async function readLink(url) {
+    const got = await extensionRead(url);
+    if (!got || !got.read) return { read: null, picture: null };
+    let picture = null;
+    if (got.picture && got.picture.data) {
+      try {
+        const blob = await (await fetch(got.picture.data)).blob();
+        picture = { ...(await keepPicture(blob)), source: got.picture.source || 'og' };
+      } catch { /* saved without a picture */ }
+    }
+    return { read: got.read, picture };
   }
 
   // ==== Card context menu — the Mac card's right-click menu ================
@@ -1609,30 +1647,37 @@
   // Enrich, Share, Copy Link, Copy ▸ (Title / Details (Markdown) / Image),
   // Download ▸ (Markdown / Image / Full Item), Delete.
 
+  /**
+   * Enrich: read the item's page again (through the Chrome extension) and fill in what the
+   * read adds: kind, details, summary, site, a missing cover, new tags. The AI steps ran on
+   * the server and are gone from the web; the Apple apps run theirs on the device.
+   */
   async function enrichItem(slug) {
+    const item = itemsBySlug[slug];
+    if (!item || !canSave()) return;
+    if (!item.source_url) { showToast('Only saved links can be enriched'); return; }
+    if (!document.documentElement.dataset.stelloChrome) { showToast('Enrich needs the Save to Stello extension for Chrome'); return; }
     showToast('Enriching…');
-    try {
-      const res = await apiFetch('/api/reenrich', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug }),
-      });
-      if (!res.ok) throw new Error('Enrich request failed');
-      pollForEnrichment(slug);
-    } catch (err) {
-      showToast('Enrich failed: ' + (err.message || 'unknown'));
-    }
+    const { read, picture } = await readLink(item.source_url);
+    if (!read) { showToast('Couldn’t read that page'); return; }
+    const E = await itemEdit();
+    const fields = E.applyRead(item, read, { picture });
+    if (!fields) { showToast('Nothing new to add'); return; }
+    const next = normalizeItem({ ...item, ...fields });
+    setItem(slug, next);
+    folderWrite(next);
+    buildRelatedIndex();
+    const cardEl = $grid.querySelector(`.card[data-slug="${CSS.escape(slug)}"]`);
+    if (cardEl) cardEl.outerHTML = renderCard(next, 0);
+    PanelManager.refreshItem(slug);
+    showToast('Enriched');
   }
 
   async function deleteItem(slug, opts) {
     const quiet = opts && opts.quiet;
     try {
-      const res = await apiFetch('/api/item-delete', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug }),
-      });
-      if (!res.ok) throw new Error('Delete failed');
+      // Deleting moves the item's files to its folder's .trash/ (folders.js).
+      if (!canSave(quiet)) throw new Error('no folder');
       if (PanelManager.getOpenSlug() === slug) PanelManager.close();
       const card = document.querySelector(`.card[data-slug="${CSS.escape(slug)}"]`);
       if (card) card.remove();
@@ -2663,7 +2708,6 @@
     const cal = window.StelloCalendar;
     if (cal && cal.active && cal.active()) {
       showToast('Saved', { label: 'Show', run: () => { if (!cal.openItem(slug)) PanelManager.open(slug); } });
-      if (typeof pollForEnrichment === 'function') pollForEnrichment(slug);
       return;
     }
     captureQueue.push(slug);
@@ -2675,8 +2719,6 @@
     if (!next) return;
     captureFlowSlugs.add(next);
     PanelManager.open(next);
-    // Existing poller refreshes the panel live as enrichment lands.
-    if (typeof pollForEnrichment === 'function') pollForEnrichment(next);
     if (captureQueue.length) {
       showToast(`${captureQueue.length} more to curate`);
     }
@@ -2992,50 +3034,47 @@
     renderGrid();   // the calendar places it at the top of today
   }
 
+  /** An item already saved from this link (same address once tidied), or null. */
+  async function savedLink(url) {
+    const { normaliseUrl } = await import(new URL('lib/folder-v2.js', document.baseURI).href);
+    const key = normaliseUrl(url);
+    return key ? allItems.find(i => i.source_url && normaliseUrl(i.source_url) === key) || null : null;
+  }
+
   // Returns the saved item (or the one you already had), or null. `quiet`: no toast.
+  // The page is read through the Save to Stello Chrome extension when it's installed;
+  // without it the link is saved with its address, and an Apple app or the extension
+  // can fill in the rest later (Enrich).
   async function captureURL(urlStr, quiet) {
+    if (!canSave()) return null;
+    const had = await savedLink(urlStr);
+    if (had) {
+      if (!quiet) showToast('Item already exists: ' + (had.title || urlStr));
+      return had;
+    }
     const id = 'ph-' + Date.now() + Math.random();
     insertPlaceholder(id);
     try {
-      const res = await apiFetch('/api/capture', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'url', content: urlStr }),
-      });
-      const item = await res.json();
-      if (res.status === 409) {
-        removePlaceholder(id);
-        if (!quiet) showToast('Item already exists: ' + (item.existing?.title || urlStr));
-        return item.existing || null;
-      }
-      if (!res.ok) {
-        removePlaceholder(id);
-        showToast('Capture failed');
-        return null;
-      }
+      const { read, picture } = await readLink(urlStr);
+      const E = await itemEdit();
+      const item = normalizeItem(E.linkItem(read, { url: urlStr, picture }));
       replacePlaceholder(id, item);
       if (!quiet) { showToast('Added: ' + item.title); enqueueForCuration(item.slug); }
       return item;
     } catch (err) {
       removePlaceholder(id);
-      showToast('Error: ' + err.message);
+      if (!quiet) showToast('Error: ' + err.message);
       return null;
     }
   }
 
   async function captureImage(file, title, quiet) {
+    if (!canSave()) return null;
     const id = 'ph-' + Date.now() + Math.random();
     insertPlaceholder(id);
     try {
-      const buf = await file.arrayBuffer();
-      const q = title ? `?title=${encodeURIComponent(title)}` : '';
-      const res = await apiFetch('/api/upload-image' + q, {
-        method: 'POST',
-        headers: { 'Content-Type': file.type },
-        body: buf,
-      });
-      const item = await res.json();
-      if (!res.ok) { removePlaceholder(id); showToast('Image capture failed'); return null; }
+      const E = await itemEdit();
+      const item = normalizeItem(E.pictureItem(await keepPicture(file), { title }));
       replacePlaceholder(id, item);
       if (!quiet) { showToast('Added image'); enqueueForCuration(item.slug); }
       return item;
@@ -3047,16 +3086,12 @@
   }
 
   async function captureText(text, title) {
+    if (!canSave()) return;
     const id = 'ph-' + Date.now() + Math.random();
     insertPlaceholder(id);
     try {
-      const res = await apiFetch('/api/capture', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'text', content: text, ...(title ? { title } : {}) }),
-      });
-      const item = await res.json();
-      if (!res.ok) { removePlaceholder(id); showToast('Text capture failed'); return; }
+      const E = await itemEdit();
+      const item = normalizeItem(E.noteItem(text, { title }));
       replacePlaceholder(id, item);
       showToast('Added note: ' + item.title);
       enqueueForCuration(item.slug);
@@ -3071,161 +3106,25 @@
     if (ph) ph.remove();
   }
 
-  // --- Bulk capture (polling-based for serverless) ---
+  // --- Bulk capture: a few links at a time, each saved like a single one ---
   async function captureBulkURLs(urls) {
-    const ids = urls.map((_, i) => 'bulk-' + Date.now() + '-' + i);
-    ids.forEach(id => insertPlaceholder(id));
-    showToast(`Adding ${urls.length} items...`);
-
-    try {
-      const res = await apiFetch('/api/capture-bulk', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ urls }),
-      });
-      const { batchId, completed: initialCompleted, status: initialStatus } = await res.json();
-
-      // Handle results from inline processing
-      if (initialCompleted > 0) {
-        const statusRes = await apiFetch(`/api/batch-status?id=${batchId}`);
-        const statusData = await statusRes.json();
-        processResults(statusData.results, ids);
+    if (!canSave()) return;
+    const list = [...new Set(urls)];
+    showToast(`Adding ${list.length} items...`);
+    let added = 0;
+    const queue = list.slice();
+    const worker = async () => {
+      while (queue.length) {
+        const url = queue.shift();
+        const had = await savedLink(url);
+        if (had) continue;
+        const item = await captureURL(url, true);
+        if (item) { added++; enqueueForCuration(item.slug); }
       }
-
-      // If all done inline, no need to poll
-      if (initialStatus === 'completed') {
-        showToast(`Done! Added ${urls.length} items.`);
-        return;
-      }
-
-      // Poll for remaining items
-      const processed = new Set();
-      const poll = setInterval(async () => {
-        try {
-          const statusRes = await apiFetch(`/api/batch-status?id=${batchId}`);
-          const data = await statusRes.json();
-          processResults(data.results, ids, processed);
-
-          if (data.status === 'completed' || data.status === 'failed') {
-            clearInterval(poll);
-            showToast(`Done! Added ${data.completed} items.`);
-            // Clean any remaining placeholders
-            ids.forEach(id => removePlaceholder(id));
-          }
-        } catch {
-          clearInterval(poll);
-          ids.forEach(id => removePlaceholder(id));
-        }
-      }, 3000);
-    } catch (err) {
-      ids.forEach(id => removePlaceholder(id));
-      showToast('Bulk capture failed');
-    }
-  }
-
-  function processResults(results, ids, processed) {
-    if (!results) return;
-    const seen = processed || new Set();
-    for (const r of results) {
-      if (seen.has(r.index)) continue;
-      seen.add(r.index);
-      const phId = ids[r.index];
-      if (r.item && !r.item.is_duplicate && !r.error) {
-        const item = normalizeItem(r.item);
-        replacePlaceholder(phId, item);
-        enqueueForCuration(item.slug);
-      } else {
-        removePlaceholder(phId);
-      }
-    }
-  }
-
-  // --- Enrichment polling ---
-  // Active polls, keyed by slug, so we don't stack them when a panel
-  // re-renders or an item is captured twice in quick succession.
-  const activePolls = new Map();
-
-  /**
-   * Watch an item in the DB until enrichment lands (or times out).
-   *
-   * The capture API returns with `enrichment_status='text_done'`. As the
-   * server runs vision and candidate extraction, the status advances to
-   * 'vision_done' and finally 'candidates_done'. Each tick re-renders the
-   * grid card and diffs any open panel so new tags, image candidates, and
-   * snippet candidates appear without a reload.
-   *
-   * Polls every 3s up to maxAttempts (default 14 → ~42s, generous to cover
-   * the extra HTML-fetch + Claude call the candidates phase adds). Stops
-   * early on `candidates_done` / `error`, or if the item is deleted.
-   */
-  function pollForEnrichment(slug, { maxAttempts = 14, interval = 3000 } = {}) {
-    if (!slug) return null;
-    const existing = activePolls.get(slug);
-    if (existing) return existing;
-
-    let attempts = 0;
-    let timer = null;
-    let cancelled = false;
-    // Track the appearance we last rendered so ticks that don't change the
-    // card skip the DOM replacement — the unconditional per-tick re-render was
-    // re-creating each <img> every few seconds, i.e. the grid "blinking".
-    let lastRenderedSig = $grid.querySelector(`.card[data-slug="${slug}"]`)?.dataset.renderSig ?? null;
-
-    const stop = () => {
-      cancelled = true;
-      if (timer) { clearTimeout(timer); timer = null; }
-      activePolls.delete(slug);
     };
-
-    const tick = async () => {
-      if (cancelled) return;
-      attempts++;
-      try {
-        const data = (await Stello.apiGet(`/api/item?slug=${encodeURIComponent(slug)}`))?.item;
-        if (!data) { stop(); return; }
-
-        const item = normalizeItem(data);
-        const idx = allItems.findIndex(i => i.slug === slug);
-        if (idx >= 0) allItems[idx] = item;
-        itemsBySlug[slug] = item;
-        folderWrite(item);
-
-        // Only mutate the DOM when the card's visible state actually changed.
-        const sig = cardRenderSig(item);
-        if (sig !== lastRenderedSig) {
-          lastRenderedSig = sig;
-
-          // Rebuild the related-items index so tag-based recommendations
-          // reflect the new vision tags immediately.
-          buildRelatedIndex();
-
-          // Re-render the in-grid card (image + text content may have changed)
-          const cardEl = $grid.querySelector(`.card[data-slug="${slug}"]`);
-          if (cardEl) cardEl.outerHTML = renderCard(item, 0);
-
-          // Push live updates into any open panel for this slug.
-          PanelManager.refreshItem(slug);
-        }
-
-        const status = item.enrichment_status;
-        if (status === 'candidates_done' || status === 'error' || attempts >= maxAttempts) {
-          stop();
-          return;
-        }
-      } catch {
-        // Transient — keep polling until maxAttempts.
-      }
-      if (!cancelled) timer = setTimeout(tick, interval);
-    };
-
-    timer = setTimeout(tick, interval);
-    const controller = { slug, stop };
-    activePolls.set(slug, controller);
-    return controller;
+    await Promise.all(Array.from({ length: Math.min(4, list.length) }, worker));
+    showToast(`Done! Added ${added} item${added === 1 ? '' : 's'}.`);
   }
-
-  // Back-compat alias retained in case legacy call sites exist.
-  const pollForReview = pollForEnrichment;
 
   // --- Toast notifications ---
   // `action`: { label, run } adds a button (the calendar's "Saved · Show").
@@ -3688,42 +3587,6 @@
     const $panel = document.querySelector('.panel-tool[data-tool="settings"]');
     if (!$panel) return;
     ProfileManager.bindPanel($panel);
-    const $keyInput = $panel.querySelector('.settings-key');
-    const $profileInput = $panel.querySelector('.settings-profile');
-    const $status = $panel.querySelector('.settings-status');
-
-    try {
-      const res = await apiFetch('/api/config');
-      const config = await res.json();
-      if (config.active_profile && config.profiles[config.active_profile]) {
-        const p = config.profiles[config.active_profile];
-        $keyInput.placeholder = p.has_key ? `Key: ${p.key_preview}` : 'Enter API key...';
-        $profileInput.value = config.active_profile;
-      }
-      $status.textContent = config.active_profile ? `Active: ${config.active_profile}` : 'No API key configured';
-    } catch { /* silent */ }
-
-    const $save = $panel.querySelector('.settings-save');
-    if ($save) {
-      $save.addEventListener('click', async () => {
-        const key = $keyInput.value;
-        const profile = $profileInput.value || 'default';
-        if (!key) { showToast('Enter an API key'); return; }
-        try {
-          await apiFetch('/api/config', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ profile, key }),
-          });
-          $keyInput.value = '';
-          $status.textContent = `Saved! Active: ${profile}`;
-          showToast('API key saved');
-        } catch {
-          showToast('Failed to save key');
-        }
-      });
-    }
-
     // --- Theme controls ---
 
     // Mode toggle (System / Light / Dark) + the current mode's six accents.
@@ -4104,8 +3967,7 @@
     // Revisit tracking, once per item per page load (Apple: StelloStore.recordOpen).
     const openedThisSession = new Set();
     function recordOpen(slug) {
-      // Offline: nothing to send (and no "changes need a connection" toast for a read).
-      if (openedThisSession.has(slug) || navigator.onLine === false) return;
+      if (openedThisSession.has(slug)) return;
       openedThisSession.add(slug);
       postItemUpdate(slug, { record_open: true });
       const item = itemsBySlug[slug];
@@ -4341,9 +4203,7 @@
       for (const file of files) {
         const kind = kindOf(file);
         if (kind === 'image') {
-          const base64 = await fileToBase64(file);
-          if (!base64) continue;
-          const r = await postItemUpdate(slug, { manual_image_upload: { base64, mime: file.type || 'image/jpeg' } });
+          const r = await postItemUpdate(slug, { manual_image: file });
           if (r) { updated = r; images++; }
         } else if (kind === 'text') {
           const t = (await file.text()).trim();
