@@ -138,7 +138,6 @@ struct TimeGridView: View {
     #endif
     @State private var settleToken = 0
     @State private var labelMain = ""
-    @State private var labelWeek = ""
     @State private var labelSub = ""
     @State private var lastLabelAt = Date.distantPast
     @State private var coverNext = false
@@ -416,7 +415,7 @@ struct TimeGridView: View {
         // the open details panel follows the save
         if !first, let d = detailsSlug, d != items[layout.cards[i].index].slug { onOpen(items[layout.cards[i].index]) }
         if animated && first { fly(to: target, duration: 0.64 * Self.shotSlow) } else { interrupt(); cam = target }
-        labelMain = ""; labelWeek = ""
+        labelMain = ""
     }
 
     /// Back to the calendar, the camera where it is.
@@ -1013,44 +1012,35 @@ struct TimeGridView: View {
     /// All by time. Only the view pill, reading "Cover", shows there.
     private var cover: Bool { filled && !constellation && !kindArrange && showSlugs == nil }
 
-    /// The view pill leads, then the year in Time or the kind in view in Kind; Export alone
-    /// sits at the top right. Folders moved into Settings (Arjun, Dec 3 2026).
+    /// Two pills, one job each (Arjun, Dec 3 2026): the view pill picks what you see (Cover,
+    /// All, a saved view); the arrange pill picks how (Time, Kind, Free) and where (the
+    /// years in Time, the kinds in Kind). Export alone sits at the top right. Folders moved
+    /// into Settings.
     private func topBar(_ f: CGRect) -> some View {
         HStack(spacing: 8) {
             viewPill
                 .accessibilityIdentifier("top.view")   // StelloUITests/TopBarLaunchTests
-            if !filled && !layout.isConstellation && !labelSub.isEmpty { subPill }
+            if !cover { arrangePill.accessibilityIdentifier("top.arrange") }
         }
         .fixedSize()
         .offset(x: pillX, y: toolbarTop)
     }
 
-    /// The view pill: Cover, then Show (All or a saved view), then Arrange (Time, Kind, Free).
+    /// The view pill: Cover, then All and the saved views, each with how many saves it shows.
     private var viewPill: some View {
         Menu {
             menuCheck("Cover", on: cover) { goCover() }
-            Section("Show") {
-                // Each with how many saves it shows (Arjun, Dec 2 2026).
+            Section {
                 menuCheck("All · \(libraryCount)", on: !cover && store.show == CanvasStore.allID) { Task { await store.setShow(CanvasStore.allID) } }
                 ForEach(store.canvases) { c in
                     menuCheck(viewCount(c.id).map { "\(c.name) · \($0)" } ?? c.name, on: store.show == c.id) { Task { await store.setShow(c.id) } }
                 }
                 Button("New view…") { saveName = ""; savePrompt = true }
             }
-            Section("Arrange") {
-                ForEach(CanvasArrange.allCases) { a in
-                    menuCheck(a == .free && store.show == CanvasStore.allID ? "Free · pick a view" : a.label, on: !cover && store.arrange == a) {
-                        if store.arrange != a { Feel.tap(.tick) }
-                        withAnimation(.smooth(duration: 0.25)) { store.arrange = a }
-                    }
-                    .disabled(a == .free && store.show == CanvasStore.allID)
-                }
-            }
             if layout.isConstellation { conMenu() }
         } label: {
             glassPill(HStack(spacing: 6) {
-                Text(cover ? "Cover" : labelMain.isEmpty ? "Stello" : labelMain)
-                if !cover && !labelWeek.isEmpty { Text("· \(labelWeek)").opacity(0.6) }
+                Text(cover ? "Cover" : labelMain.isEmpty ? store.showName : labelMain)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(0.7)
             })
         }
@@ -1061,30 +1051,48 @@ struct TimeGridView: View {
         .help("Change view")
     }
 
-    /// Time: Resume, Recent and the years (each a sub-menu of its months, Arjun Nov 30
-    /// 2026). Kind: the kinds.
-    private var subPill: some View {
+    /// Where the arrange pill's places apply: Time and Kind, while the Stello card isn't filling the window.
+    private var showsPlaces: Bool { !filled && !layout.isConstellation && !labelSub.isEmpty }
+
+    /// The arrange pill: Time, Kind, Free, then the places in this arrangement: Resume,
+    /// Recent and the years (each a sub-menu of its months) in Time, the kinds in Kind.
+    /// Reads "Time · 2026", "Kind · Website", "Free".
+    private var arrangePill: some View {
         Menu {
-            if layout.isKind {
-                ForEach(Array(layout.bands.enumerated()), id: \.offset) { _, b in
-                    Button("\(b.name) · \(b.count)") { jumpBand(b) }
+            Section {
+                ForEach(CanvasArrange.allCases) { a in
+                    menuCheck(a == .free && store.show == CanvasStore.allID ? "Free · pick a view" : a.label, on: store.arrange == a) {
+                        if store.arrange != a { Feel.tap(.tick) }
+                        withAnimation(.smooth(duration: 0.25)) { store.arrange = a }
+                    }
+                    .disabled(a == .free && store.show == CanvasStore.allID)
                 }
-            } else {
-                if showSlugs == nil, let r = TimeGridResume.load() {
-                    Button("Resume · \(r.title)") { goResume(r) }
-                }
-                Button("Recent · \(showSlugs == nil ? libraryCount : months.reduce(0) { $0 + $1.count }) saves") { goRecent(fill: false) }
-                ForEach(menuYears) { y in
-                    Menu("\(y.year == TimeGridDates.year(.now) ? "This year" : String(y.year)) · \(y.months.reduce(0) { $0 + $1.count })") {
-                        ForEach(y.months) { m in
-                            Button("\(TimeGridDates.months[m.month]) · \(m.count)") { jump(to: m) }
+            }
+            if showsPlaces {
+                Section {
+                    if layout.isKind {
+                        ForEach(Array(layout.bands.enumerated()), id: \.offset) { _, b in
+                            Button("\(b.name) · \(b.count)") { jumpBand(b) }
+                        }
+                    } else {
+                        if showSlugs == nil, let r = TimeGridResume.load() {
+                            Button("Resume · \(r.title)") { goResume(r) }
+                        }
+                        Button("Recent · \(showSlugs == nil ? libraryCount : months.reduce(0) { $0 + $1.count }) saves") { goRecent(fill: false) }
+                        ForEach(menuYears) { y in
+                            Menu("\(y.year == TimeGridDates.year(.now) ? "This year" : String(y.year)) · \(y.months.reduce(0) { $0 + $1.count })") {
+                                ForEach(y.months) { m in
+                                    Button("\(TimeGridDates.months[m.month]) · \(m.count)") { jump(to: m) }
+                                }
+                            }
                         }
                     }
                 }
             }
         } label: {
             glassPill(HStack(spacing: 6) {
-                Text(labelSub)
+                Text(store.arrange.label)
+                if showsPlaces { Text("· \(labelSub)").opacity(0.6) }
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).opacity(0.7)
             })
         }
@@ -1092,7 +1100,7 @@ struct TimeGridView: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help(layout.isKind ? "Go to a kind" : "Go to a time")
+        .help("Arrange, or go to a time or kind")
     }
 
     /// Cover always goes home: All, by time, this year, the Stello card filling the window.
@@ -1679,19 +1687,19 @@ struct TimeGridView: View {
 
     // MARK: - Label
 
-    /// The view pill names the view and how it's arranged ("All · Time", "Aampe · Free");
-    /// the pill after it is the year in Time and the kind in view in Kind (Arjun, Dec 2 2026).
+    /// The view pill names the view ("All", "Aampe"); the arrange pill names the arrangement
+    /// and, in Time or Kind, the year or kind in view (Arjun, Dec 3 2026).
     private func updateLabel(force: Bool = false) {
         guard !filled, full == nil, size.width > 0, !layout.cards.isEmpty || layout.hasStello else {
             if filled { lastLabelAt = .now }
             return
         }
         lastLabelAt = .now
-        var main: String, week: String, sub = ""
+        var main: String, sub = ""
         if layout.isConstellation, let con = CanvasStore.shared.con {
-            main = con.name; week = CanvasArrange.free.label
+            main = con.name
         } else {
-            main = CanvasStore.shared.showName; week = (layout.isKind ? CanvasArrange.kind : .time).label
+            main = CanvasStore.shared.showName
             if layout.isKind {
                 let c = currentCam(at: .now)
                 let mid = c.toWorld(CGRect(x: size.width * 0.2, y: size.height * 0.2, width: size.width * 0.6, height: size.height * 0.6))
@@ -1703,10 +1711,9 @@ struct TimeGridView: View {
                 sub = String(year)
             }
         }
-        if main != labelMain || week != labelWeek || sub != labelSub {
+        if main != labelMain || sub != labelSub {
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
                 labelMain = main
-                labelWeek = week
                 labelSub = sub
             }
         }
