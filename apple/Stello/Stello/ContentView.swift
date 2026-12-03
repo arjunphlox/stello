@@ -55,14 +55,15 @@ struct ContentView: View {
         return true
     }
 
-    /// Why the grid is empty when the folders hold nothing.
+    /// Why the grid is empty when the folders hold nothing. No folder yet (first run): the
+    /// welcome card that makes or opens the Stello Library.
     @ViewBuilder private var folderEmptyNote: some View {
-        if FolderSources.showsOnlyFolders, shownItems.isEmpty {
+        if FolderSources.showsOnlyFolders, folderSources.folders.isEmpty {
+            FirstRunWelcome()
+        } else if FolderSources.showsOnlyFolders, shownItems.isEmpty {
             let waiting = folderSources.sharedAwaitingAccess.first
             Text(waiting.map { "Your other device uses \($0.place). Allow access to it in Settings › Folders." }
-                 ?? (folderSources.folders.isEmpty
-                     ? "Stello shows the items in your folders. Add a folder in Settings › Folders."
-                     : "Your folders hold no Stello items yet."))
+                 ?? "Your folders hold no Stello items yet.")
                 .font(.karst(.body))
                 .foregroundStyle(theme.textSecondary)
                 .multilineTextAlignment(.center)
