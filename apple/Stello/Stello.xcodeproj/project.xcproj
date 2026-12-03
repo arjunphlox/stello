@@ -454,6 +454,12 @@
       ],
     }, {
       "kind": "group",
+      "path": "StelloUITests",
+      "children": [
+        { "path": "TopBarLaunchTests.swift", "target-membership": [ "StelloUITests/compile-sources" ] },
+      ],
+    }, {
+      "kind": "group",
       "name": "Products",
       "children": [
         { "path": "<PRODUCTS>/Stello.app", "id": "6A03DCB58661EF2272162E31", "index": false },
@@ -462,6 +468,7 @@
         { "path": "<PRODUCTS>/StelloSafari.appex", "id": "5AF1A2B3C4D5E6F708192A3B", "index": false, "target-membership": [ { "build-phase": "Stello/copy/Embed Foundation Extensions", "platforms": [ "ios", "macos" ], "header-preservation": "remove-on-copy" } ] },
         { "path": "<PRODUCTS>/StelloWidgets.appex", "id": "5575B835C830B6DE6063CA56", "index": false, "target-membership": [ { "build-phase": "Stello/copy/Embed Foundation Extensions", "platforms": [ "ios", "macos" ], "header-preservation": "remove-on-copy" } ] },
         { "path": "<PRODUCTS>/StelloTests.xctest", "id": "29BD97A5FB5A9BFF62E2F76A", "index": false },
+        { "path": "<PRODUCTS>/StelloUITests.xctest", "id": "4E1C0A7D2B9F4C6E8A3D5B71", "index": false },
       ],
     },
   ],
@@ -726,6 +733,37 @@
         "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
         "TARGETED_DEVICE_FAMILY": "1,2",
         "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/Stello.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Stello",
+      },
+    },
+    {
+      "name": "StelloUITests",
+      "id": "7B3E9D1F5A2C4E8B6D0F1A39",
+      "product": "Products/StelloUITests.xctest",
+      "product-type": "bundle.ui-testing",
+      "legacy-team-id": "69E4GPJ74B",
+      "dependencies": [
+        "Stello",
+      ],
+      "build-phases": [
+        "compile-sources",
+      ],
+      "build-settings": {
+        "CURRENT_PROJECT_VERSION": "1",
+        "GENERATE_INFOPLIST_FILE": "YES",
+        "IPHONEOS_DEPLOYMENT_TARGET": "27.0",
+        "LD_RUNPATH_SEARCH_PATHS": [
+          "$(inherited)",
+          "@executable_path/Frameworks",
+          "@loader_path/Frameworks",
+        ],
+        "MARKETING_VERSION": "1.0",
+        "PRODUCT_BUNDLE_IDENTIFIER": "com.arjunphlox.StelloUITests",
+        "SDKROOT": "iphoneos",
+        "STRING_CATALOG_GENERATE_SYMBOLS": "NO",
+        "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator",
+        "SWIFT_EMIT_LOC_STRINGS": "NO",
+        "TARGETED_DEVICE_FAMILY": "1,2",
+        "TEST_TARGET_NAME": "Stello",
       },
     },
   ],

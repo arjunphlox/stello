@@ -1017,7 +1017,9 @@ struct TimeGridView: View {
         let phone = barHeight > 40
         return HStack(spacing: 8) {
             FolderButton(compactPhone: phone, collapsed: size.width < 500)
+                .accessibilityIdentifier("top.folders")   // StelloUITests/TopBarLaunchTests
             viewPill
+                .accessibilityIdentifier("top.view")
             if !filled && !layout.isConstellation && !labelSub.isEmpty { subPill }
         }
         .fixedSize()

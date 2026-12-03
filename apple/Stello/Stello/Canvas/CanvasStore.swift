@@ -84,8 +84,12 @@ final class CanvasStore {
                 .map { $0 == .split ? .canvas : $0 } ?? .grid
         // Show / Arrange: older installs had only the switch (Constellation → Free).
         let savedArrange = isShot ? nil : UserDefaults.standard.string(forKey: Self.arrangeKey).flatMap(CanvasArrange.init(rawValue:))
-        arrange = startOnGrid ? .time : savedArrange ?? (viewMode == .canvas ? .free : .time)
-        show = isShot ? Self.allID : UserDefaults.standard.string(forKey: Self.showKey) ?? (arrange == .free ? currentID : Self.allID)
+        // Launch tests (StelloUITests) start a clean run in a given view: `-stello.canvas.show
+        // local-test -stello.canvas.arrange kind`. Launch arguments only, never saved.
+        let shotArgs = isShot ? UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain) : [:]
+        let shotArrange = (shotArgs[Self.arrangeKey] as? String).flatMap(CanvasArrange.init(rawValue:))
+        arrange = startOnGrid ? shotArrange ?? .time : savedArrange ?? (viewMode == .canvas ? .free : .time)
+        show = isShot ? shotArgs[Self.showKey] as? String ?? Self.allID : UserDefaults.standard.string(forKey: Self.showKey) ?? (arrange == .free ? currentID : Self.allID)
         if arrange == .free, show == Self.allID { show = currentID }
         if show != Self.allID, show != currentID { currentID = show }
         if arrange == .free, viewMode != .canvas { viewMode = .canvas }
