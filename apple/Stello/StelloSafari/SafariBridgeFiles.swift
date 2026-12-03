@@ -13,7 +13,7 @@ import Foundation
 ///   iCloud is asked for it and the answer says `notDownloaded`.
 /// - "write" (text or base64), "remove", "move", "mkdir".
 /// Paths are relative to a folder and may not leave it.
-enum SafariBridgeFiles {
+nonisolated enum SafariBridgeFiles {
     struct Root { let id: String; let name: String; let url: URL }
 
     static let imageTypes: [String: String] = [
