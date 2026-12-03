@@ -169,6 +169,7 @@ final class FolderSources {
     func refreshAll() {
         folderLog.notice("reading \(self.folders.count) folders again")
         for folder in folders { rescan(folder.id) }
+        UserProfileStore.shared.syncWithFolder()   // the profile lives in the folder too
     }
 
     // MARK: - Actions
@@ -193,6 +194,7 @@ final class FolderSources {
         share(folder)
         SafariBridge.publishBookmarks()  // the Safari extension reads the same folders
         rescan(folder.id)
+        UserProfileStore.shared.syncWithFolder()
         return .added
     }
 

@@ -1222,6 +1222,7 @@
           "open_count": 2,
           "enrichment_status": "done",
           "slug": "kometa-fonts",
+          "slug_in_file": false,
           "tags": [
             {
               "tag": "serif",
@@ -1304,6 +1305,7 @@
           "open_count": 0,
           "enrichment_status": "done",
           "slug": "Typed-by-hand",
+          "slug_in_file": false,
           "tags": [],
           "author": null,
           "body_markdown": "Some words."

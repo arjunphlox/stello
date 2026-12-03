@@ -159,7 +159,9 @@ export function itemFromFile(text, path, ctx = {}) {
   }
   const stamp = new Date(ctx.modified || Date.now()).toISOString();
   const name = String(path || '').split('/').pop().replace(/\.md$/i, '');
-  fields.slug = safeName(name, id);
+  // The file's own link name when it has one, else its file name (folder-write.js).
+  fields.slug = typeof h.slug === 'string' && h.slug.trim() ? h.slug.trim() : safeName(name, id);
+  fields.slug_in_file = typeof h.slug === 'string' && !!h.slug.trim();
   fields.title = fields.title || name || 'Untitled';
   fields.added_at = fields.added_at || stamp;
   fields.status = fields.status || 'active';

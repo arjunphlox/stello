@@ -120,6 +120,9 @@ export function itemFile(item, ctx = {}) {
     : itemPathV2(item.added_at, base));
   const up = '../'.repeat(path.split('/').length - 1);
   const mediaName = path.split('/').pop().replace(/\.md$/, '');
+  // The item's link name (slug) is written only when the file's name isn't it (Dec 3 2026):
+  // links, canvases and saved views use it, and a file renamed or made unique keeps it.
+  const slug = !isPerson && typeof item.slug === 'string' && item.slug && item.slug !== mediaName ? item.slug : undefined;
 
   const h = {};
   for (const f of SCALARS) h[RENAMES[f] || f] = item[f];
@@ -183,7 +186,7 @@ export function itemFile(item, ctx = {}) {
   const cover = coverAt >= 0 && images[coverAt] && images[coverAt].file ? images[coverAt].file : null;
 
   let header = {
-    ...h, cover, images, tags, people, places,
+    ...h, slug, cover, images, tags, people, places,
     sources: existing && Array.isArray(existing.header.sources) ? existing.header.sources : undefined,
   };
   if (h.meta && !Object.keys(h.meta).length) header.meta = null;

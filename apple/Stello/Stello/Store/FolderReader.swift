@@ -169,7 +169,10 @@ nonisolated enum FolderReader {
         let stamp = FolderIngest.iso(Date(timeIntervalSince1970: modified))
         var name = (path as NSString).lastPathComponent
         if name.lowercased().hasSuffix(".md") { name = String(name.dropLast(3)) }
-        fields["slug"] = .string(W.safeName(name, fallback: id))
+        // The file's own link name when it has one, else its file name (folder-read.js).
+        let own = h["slug"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        fields["slug"] = .string(own.isEmpty ? W.safeName(name, fallback: id) : own)
+        fields["slug_in_file"] = .bool(!own.isEmpty)
         if isEmpty(fields["title"]) { fields["title"] = .string(name.isEmpty ? "Untitled" : name) }
         if isEmpty(fields["added_at"]) { fields["added_at"] = .string(stamp) }
         if isEmpty(fields["status"]) { fields["status"] = .string("active") }

@@ -8,9 +8,10 @@ import UIKit
 
 // MARK: - Local profile storage
 
-/// Name, designation and photo for the preferences header. Kept on this device and,
-/// when signed in to the web account, in step with the web profile through
-/// `ProfileSync` (per-field last write wins, like items).
+/// Name, designation and photo for the preferences header. Kept on this device and in
+/// the library folder's stello.json (`profile`, shared with the web app; the folder wins
+/// when it has one), and, while the server is still on, in step with the web account
+/// through `ProfileSync` (per-field last write wins, like items).
 @Observable
 @MainActor
 final class UserProfileStore {
@@ -31,6 +32,8 @@ final class UserProfileStore {
 
     /// Set while applying web values, so they don't count as local edits.
     private var applyingRemote = false
+    /// Set while applying the folder's values, so they aren't written back to it.
+    private var applyingFolder = false
 
     var name: String {
         didSet { saveText(name, key: Keys.name, clockKey: Keys.nameClock, changed: name != oldValue) }
@@ -59,6 +62,7 @@ final class UserProfileStore {
 
     private func saveText(_ value: String, key: String, clockKey: String, changed: Bool) {
         UserDefaults.standard.set(value, forKey: key)
+        if changed, !applyingFolder { writeToFolder() }
         guard changed, !applyingRemote else { return }
         UserDefaults.standard.set(Self.nowMs, forKey: clockKey)
         SyncBridge.requestSync(reason: "profile edited")
@@ -101,9 +105,11 @@ final class UserProfileStore {
         avatarRemotePath = path
         UserDefaults.standard.set(clock, forKey: Keys.avatarClock)
         avatarRevision &+= 1
+        writeToFolder(photo: true)
     }
 
     private func avatarEdited() {
+        writeToFolder(photo: true)
         avatarRemotePath = nil
         UserDefaults.standard.set(Self.nowMs, forKey: Keys.avatarClock)
         avatarRevision &+= 1
@@ -142,6 +148,100 @@ final class UserProfileStore {
         guard let item,
               let data = try? await item.loadTransferable(type: Data.self) else { return }
         try? saveAvatar(data)
+    }
+}
+
+// MARK: - The profile in the library folder (folder web app, step 3, Dec 3 2026)
+
+extension UserProfileStore {
+    /// Takes the folder's profile (stello.json `profile`) when it has one; when it has
+    /// none yet, writes this device's profile into it (once, for a profile made before).
+    /// Called on launch and whenever Stello reads its folders again.
+    func syncWithFolder() {
+        guard let root = FolderSources.shared.profileRoot else { return }
+        let scoped = root.startAccessingSecurityScopedResource()
+        defer { if scoped { root.stopAccessingSecurityScopedResource() } }
+        let info = Self.readInfo(root)
+        guard let p = info["profile"] as? [String: Any] else {
+            // No profile in the folder yet: a photo already copied there (pictures-check
+            // --extras) is taken first, then this device's profile goes in.
+            if !hasAvatar, let found = Self.photoFile(root), let data = try? Data(contentsOf: root.appendingPathComponent(found)) {
+                applyingFolder = true
+                try? data.write(to: Self.avatarFileURL, options: .atomic)
+                avatarRevision &+= 1
+                applyingFolder = false
+            }
+            if !name.isEmpty || !designation.isEmpty || hasAvatar { writeToFolder(photo: true) }
+            return
+        }
+        applyingFolder = true
+        defer { applyingFolder = false }
+        if let n = p["name"] as? String, n != name { name = n }
+        if let d = p["designation"] as? String, d != designation { designation = d }
+        if let photo = p["photo"] as? String, !photo.isEmpty, !photo.contains(".."),
+           let data = try? Data(contentsOf: root.appendingPathComponent(photo)),
+           data != (try? Data(contentsOf: Self.avatarFileURL)) {
+            try? data.write(to: Self.avatarFileURL, options: .atomic)
+            avatarRevision &+= 1
+        }
+    }
+
+    /// Writes the profile into the folder's stello.json (other keys kept); `photo`: also
+    /// copies the photo to `profile.<ext>` (or drops it when there is none).
+    func writeToFolder(photo: Bool = false) {
+        guard !applyingFolder, let root = FolderSources.shared.profileRoot else { return }
+        let scoped = root.startAccessingSecurityScopedResource()
+        defer { if scoped { root.stopAccessingSecurityScopedResource() } }
+        var info = Self.readInfo(root)
+        var p = info["profile"] as? [String: Any] ?? [:]
+        p["name"] = name
+        p["designation"] = designation
+        if photo {
+            if let data = try? Data(contentsOf: Self.avatarFileURL) {
+                let file = "profile.\(Self.photoExt(data))"
+                try? data.write(to: root.appendingPathComponent(file), options: .atomic)
+                p["photo"] = file
+            } else {
+                p["photo"] = nil
+            }
+        }
+        info["profile"] = p
+        guard let out = try? JSONSerialization.data(withJSONObject: info, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return }
+        try? (out + Data("\n".utf8)).write(to: root.appendingPathComponent("stello.json"), options: .atomic)
+    }
+
+    private static func readInfo(_ root: URL) -> [String: Any] {
+        guard let data = try? Data(contentsOf: root.appendingPathComponent("stello.json")),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [:] }
+        return obj
+    }
+
+    /// A profile photo already in the folder root, if any.
+    private static func photoFile(_ root: URL) -> String? {
+        ["webp", "jpg", "jpeg", "png", "heic", "gif", "avif"].map { "profile.\($0)" }
+            .first { FileManager.default.fileExists(atPath: root.appendingPathComponent($0).path) }
+    }
+
+    /// The file ending for a photo's bytes (the web app does the same from the file type).
+    nonisolated static func photoExt(_ data: Data) -> String {
+        let b = [UInt8](data.prefix(12))
+        if b.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "png" }
+        if b.starts(with: [0x47, 0x49, 0x46]) { return "gif" }
+        if b.count >= 12, b[0...3] == [0x52, 0x49, 0x46, 0x46], b[8...11] == [0x57, 0x45, 0x42, 0x50] { return "webp" }
+        if b.count >= 12, b[4...7] == [0x66, 0x74, 0x79, 0x70] {
+            let brand = String(decoding: b[8...11], as: UTF8.self)
+            return brand.hasPrefix("avi") ? "avif" : "heic"
+        }
+        return "jpg"
+    }
+}
+
+extension FolderSources {
+    /// The folder that holds the profile: the new-saves folder, else the first one that
+    /// can be written (folders.js profileFolder).
+    var profileRoot: URL? {
+        let id = savesFolderID.flatMap { isWritable($0) ? $0 : nil } ?? folders.first(where: { isWritable($0.id) })?.id
+        return id.flatMap { roots[$0] }
     }
 }
 
