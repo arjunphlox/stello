@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import os
 
 /// Canvases and saved views live in each folder's projects/ as JSON Canvas files
 /// (`CanvasFile`; web twin: the canvas helpers in folders.js). CanvasStore reads and
