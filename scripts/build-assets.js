@@ -16,20 +16,17 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 
+// The sign-in, pairing and bookmarklet pages are not served since the server retired
+// (folder web app step 4, Dec 3 2026); their files stay in the repo until it's deleted.
 const FILES = [
   'index.html',
   'detail.html',
-  'login.html',
-  'reset-password.html',
-  'save.html',
-  'pair.html',
   'privacy.html',
   'app.js',
   'feel.js',
   'panel-layout.js',
   'folder-bridge.js',
   'folders.js',
-  'auth-client.js',
   'style.css',
   'theme.css',
   'version.json',

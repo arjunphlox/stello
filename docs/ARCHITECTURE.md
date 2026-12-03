@@ -5,7 +5,7 @@ Moved out of `CLAUDE.md` on 2026-12-02 so it loads only when needed. The one-par
 ## Layers
 
 - **Frontend**: `index.html` (masonry grid), `detail.html` (item detail view), `app.js` (client logic), `style.css`, `auth-client.js` (auth + session helpers).
-- **Worker**: one Hono Worker (`src/index.js`) serves the static frontend (`dist/`) + all `/api/*` routes (`src/routes/*`) + `/img/*` R2 image serving + a daily Cron Trigger. Endpoints ported from the old Vercel fns via `src/lib/adapter.js`. Image bytes live in R2 (`src/lib/storage.js`), served back at `/img/<key>` (zero egress); WebP conversion via the CF Images binding (`src/lib/images.js`). All auth-gated via `src/lib/common.js` → `src/lib/auth.js`.
+- **Worker (retired 2026-12-03, not deployed)**: `wrangler.jsonc` now serves only `dist/` as plain files; the code below stays until deleting it is approved. Was: one Hono Worker (`src/index.js`) serves the static frontend (`dist/`) + all `/api/*` routes (`src/routes/*`) + `/img/*` R2 image serving + a daily Cron Trigger. Endpoints ported from the old Vercel fns via `src/lib/adapter.js`. Image bytes live in R2 (`src/lib/storage.js`), served back at `/img/<key>` (zero egress); WebP conversion via the CF Images binding (`src/lib/images.js`). All auth-gated via `src/lib/common.js` → `src/lib/auth.js`.
 - **Data**: Items in D1 `items` table (`env.DB`), per-user; `src/lib/db.js` scopes every query to the signed-in user, soft-deletes, and bumps the sync counters. Schema in `migrations/0001_init.sql`, applied by the Worker itself. Accounts: `src/lib/auth.js` (email + password, Sign in with Apple, cookie sessions, device tokens). Backups: D1 Time Travel (30 days) plus the daily R2 snapshots from the sync code.
 - **Config**: Per-user Anthropic keys in `user_settings`. `config.json` is legacy and gitignored.
 
@@ -23,7 +23,7 @@ Moved out of `CLAUDE.md` on 2026-12-02 so it loads only when needed. The one-par
 | `src/index.js` | Hono Worker entry — `/api/*` routes, `/img/*` R2 serving, daily cron |
 | `src/routes/*.js` | Ported endpoint handlers (capture, enrich, upload-image, …) |
 | `src/lib/*.js` | Shared: `common` (auth gate + OG/tag helpers), `db` (D1 query builder), `auth` (accounts, sessions, Apple), `schema` (self-applied D1 schema), `images` (CF Images→WebP), `storage` (R2), `adapter` (req/res shim) |
-| `wrangler.jsonc` | Worker config — assets, D1 + R2 + Images bindings, cron trigger |
+| `wrangler.jsonc` | Cloudflare config — plain files from `dist/` only (no Worker code or bindings since 2026-12-03) |
 | `migrations/0001_init.sql` | D1 schema (applied by the Worker on first request) |
 | `config.json` | Legacy API key config (gitignored) — per-user keys now live in `user_settings` |
 | `figma-plugin/` | Stello for Figma + FigJam (dev plugin, no build): library panel, context cards, related saves, Save to Stello, FigJam Board sync. See its README |

@@ -58,7 +58,10 @@ final class SyncBridge {
     private(set) var lastSyncAt: Date?
     private(set) var lastError: String?
 
-    nonisolated static var isDisabled: Bool { WebInboxProcessor.isDisabled }
+    /// Off for good (Arjun, Dec 3 2026, folder web app step 4): the server is gone and the
+    /// library folder is the only copy the apps share. The code stays until the server's
+    /// data is deleted, which needs Arjun's separate yes.
+    nonisolated static var isDisabled: Bool { true }
 
     func start(container: ModelContainer) {
         guard !Self.isDisabled else { return }

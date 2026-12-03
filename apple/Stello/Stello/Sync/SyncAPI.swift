@@ -150,7 +150,9 @@ final class SyncAccount {
 
     private init() { isSignedIn = Self.readToken() != nil }
 
-    nonisolated static var api: SyncAPI? { readToken().map { SyncAPI(token: $0) } }
+    /// No server to talk to any more (folder web app step 4, Dec 3 2026), so nothing
+    /// (sync, profile, the old canvas copy) calls it, even with a saved sign-in.
+    nonisolated static var api: SyncAPI? { nil }
 
     /// `identityToken` from `ASAuthorizationAppleIDCredential`; `nonce` is the raw nonce
     /// whose SHA-256 went into the request.

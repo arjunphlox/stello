@@ -10,8 +10,7 @@ import UIKit
 
 /// Name, designation and photo for the preferences header. Kept on this device and in
 /// the library folder's stello.json (`profile`, shared with the web app; the folder wins
-/// when it has one), and, while the server is still on, in step with the web account
-/// through `ProfileSync` (per-field last write wins, like items).
+/// when it has one). `ProfileSync` (the old server copy) no longer runs.
 @Observable
 @MainActor
 final class UserProfileStore {
