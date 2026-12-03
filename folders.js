@@ -405,6 +405,7 @@
   // ---------------------------------------------------------- scanning
 
   /** Walks a folder for .md files, reading only the start of files that changed. */
+  const iCloudTimers = new Map();
   async function scan(folderId) {
     const folder = folders.find((f) => f.id === folderId);
     if (!folder || scanning.has(folderId)) return;
@@ -439,6 +440,7 @@
       found[path] = { mtime: file.lastModified, size: file.size, links: (old && old.links) || [], stale: true };
       if (old && old.self) found[path].self = old.self;
     };
+    let waitingOnICloud = 0;
     const flush = async () => {
       const batch = pending; pending = [];
       await Promise.all(batch.map(async ({ path, handle }) => {
@@ -476,8 +478,11 @@
           // Safari: a file iCloud hasn't brought to this device yet keeps its last known
           // entry (the extension asked iCloud for it), as in the Apple apps.
           if (e && e.stelloNotDownloaded && prev[path]) { files[path] = prev[path]; return; }
+          // One it has never read shows as "Not downloaded yet" and is read again on the
+          // next pass (it has no size or time here, so it isn't kept as is).
+          if (e && e.stelloNotDownloaded) waitingOnICloud++;
           // A Stello file that can't be opened still shows, as a plain card.
-          const kind = R && R.fileKind(path, null);
+          const kind = R && R.fileKind(path, null, e && e.stelloNotDownloaded ? 'not-downloaded' : undefined);
           if (kind && kind.broken) broken[path] = { reason: kind.broken, modified: 0 };
         }
       }));
@@ -516,6 +521,12 @@
       scanning.delete(folderId);
       duringScan.delete(folderId);
       emit();
+    }
+    // Safari: files iCloud is still bringing to this iPhone or iPad. The extension asked for
+    // them; read the folder again shortly so they turn into items as they arrive.
+    clearTimeout(iCloudTimers.get(folderId));
+    if (fromApp && waitingOnICloud && folder.status === 'granted') {
+      iCloudTimers.set(folderId, setTimeout(() => scan(folderId), 15000));
     }
     if (folder.status === 'granted') {
       clearTrash(folder).catch((e) => console.warn('[folders] trash clear-out failed', e));
