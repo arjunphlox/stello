@@ -41,3 +41,6 @@ apple/Stello/.build-artifacts/
 *.xcuserstate
 # iCloud duplicate .xcodeproj siblings (from the XcodeGen era; still harmless to ignore)
 apple/**/*[0-9].xcodeproj/
+
+# Chrome extension build output (node scripts/build-chrome-extension.js)
+dist-chrome/

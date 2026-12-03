@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Save to Stello",
+  "version": "0.1.0",
+  "description": "Save the page you're on into your Stello folder. No account, no server.",
+  "icons": { "192": "icon-192.png" },
+  "action": { "default_title": "Save to Stello", "default_popup": "popup.html", "default_icon": { "192": "icon-192.png" } },
+  "options_page": "options.html",
+  "permissions": ["activeTab", "storage"],
+  "host_permissions": ["<all_urls>"]
+}
