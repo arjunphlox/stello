@@ -218,12 +218,14 @@ struct TimeGridView: View {
     }
     /// The top toolbar (window buttons, pills, back, older / newer): its top edge.
     private var toolbarTop: CGFloat { max(frameTop, topInset + 8) }
-    /// The bottom bar's pill height: 40 on Mac and iPad, 44 on iPhone.
-    private var barHeight: CGFloat {
+    /// The one pill height (44 on every device, as on the web).
+    private var barHeight: CGFloat { StelloLayout.pillHeight }
+    /// iPhone: its bar uses the phone symbol size and padding.
+    private var isPhone: Bool {
         #if os(iOS)
-        StelloLayout.controlBarHeight(compactPhone: UIDevice.current.userInterfaceIdiom == .phone)
+        UIDevice.current.userInterfaceIdiom == .phone
         #else
-        StelloLayout.controlBarHeight(compactPhone: false)
+        false
         #endif
     }
 
@@ -525,10 +527,10 @@ struct TimeGridView: View {
 
     /// A pill in the top toolbar: liquid glass like the bottom bar's, its height.
     private func glassPill<V: View>(_ v: V, accent: Bool = false) -> some View {
-        v.font(.karst(size: 14))
+        v.font(.karst(size: StelloLayout.pillFontSize))
             .lineLimit(1)
             .foregroundStyle(accent ? theme.accentContrast : theme.textPrimary)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, StelloLayout.pillPadding)
             .frame(height: barHeight)
             .background(Capsule().fill(accent ? theme.accentColor : theme.surfaceRaised.opacity(StelloLayout.controlBarGlassFillOpacity)))
             .overlay(Capsule().stroke(accent ? .clear : theme.border, lineWidth: 1))
@@ -538,7 +540,7 @@ struct TimeGridView: View {
 
     private func roundGlass(_ icon: String, _ help: String, _ act: @escaping () -> Void) -> some View {
         StelloGlassIconButton(systemName: icon, style: .controlBar, controlBarDiameter: barHeight,
-                              controlBarSymbolSize: StelloLayout.controlBarSymbolSize(compactPhone: barHeight > 40),
+                              controlBarSymbolSize: StelloLayout.controlBarSymbolSize(compactPhone: isPhone),
                               label: help, action: act)
     }
 
@@ -1014,7 +1016,7 @@ struct TimeGridView: View {
     /// Folders leads (Arjun, Dec 2 2026), then the view pill, then the year in Time or the
     /// kind in view in Kind. Export alone sits at the top right. Web twin: `#tg-top`.
     private func topBar(_ f: CGRect) -> some View {
-        let phone = barHeight > 40
+        let phone = isPhone
         return HStack(spacing: 8) {
             FolderButton(compactPhone: phone, collapsed: size.width < 500)
                 .accessibilityIdentifier("top.folders")   // StelloUITests/TopBarLaunchTests
@@ -2203,8 +2205,8 @@ extension TimeGridView {
             .overlay(alignment: .top) {
             if let notice = CanvasStore.shared.notice {
                 Text(notice)
-                    .font(.karst(size: 13)).foregroundStyle(.white)
-                    .padding(.horizontal, 14).frame(height: 28)
+                    .font(.karst(size: StelloLayout.pillFontSize)).foregroundStyle(.white)
+                    .padding(.horizontal, StelloLayout.pillPadding).frame(height: StelloLayout.pillHeight)
                     .background(Capsule().fill(.black))
                     .padding(.top, toolbarTop + barHeight + 8)
                     .transition(.opacity)
