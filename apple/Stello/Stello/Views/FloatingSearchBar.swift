@@ -260,7 +260,7 @@ struct TimeGridActionBar: View {
         }
         .foregroundStyle(on ? theme.accentContrast : theme.textPrimary)
         .padding(.horizontal, labels ? 16 : (compactPhone ? 12 : 0))
-        .frame(minWidth: labels ? nil : (compactPhone ? 44 : height), minHeight: compactPhone ? height - 8 : height)
+        .frame(minWidth: labels ? nil : height, minHeight: compactPhone ? height - 8 : height)
         .contentShape(Capsule())
         if compactPhone {
             content.background(Capsule().fill(on ? theme.accentColor : .clear)).frame(maxWidth: .infinity)

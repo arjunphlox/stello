@@ -5,10 +5,10 @@ import UIKit
 
 /// Shared layout constants — mirrors web `.content-inner` / `.header` from `style.css`.
 enum StelloLayout {
-    /// Edge gutter — the web's `--gutter`: 20 on every side and size (Arjun, Dec 1
-    /// 2026; was 24 / 16 / 12 by width). Kept as a function of width for callers.
-    static var gutter: CGFloat = 20
-    static func gutter(forWidth width: CGFloat) -> CGFloat { 20 }
+    /// Edge gutter: 12 on every side and size (Arjun, Dec 3 2026: more room for
+    /// content; was 20). Kept as a function of width for callers.
+    static var gutter: CGFloat = 12
+    static func gutter(forWidth width: CGFloat) -> CGFloat { 12 }
     /// Gap between grid cards — the web's masonry gap (24 above 768pt, else 12).
     static var cardGap: CGFloat = 12
     static func cardGap(forWidth width: CGFloat) -> CGFloat { width > 768 ? 24 : 12 }
@@ -45,20 +45,20 @@ enum StelloLayout {
     static let headerCountBaselineOffset: CGFloat = 14
     /// macOS: leading gutter inside accent header so wordmark clears native traffic lights.
     static let macTitleBarLeadingInset: CGFloat = 78
-    /// Calendar (time grid) on Mac: no frame line. Saves fill a box 20 from the sides
-    /// and 20 above the bottom bar; the top toolbar sits 20 from the window top (Arjun,
-    /// Dec 1 2026: 20 everywhere, was 24). The window buttons start 20 in, centred on
+    /// Calendar (time grid) on Mac: no frame line. Saves fill a box 12 from the sides
+    /// and 12 above the bottom bar; the top toolbar sits 12 from the window top (Arjun,
+    /// Dec 3 2026: 12 everywhere, was 20). The window buttons start 12 in, centred on
     /// the toolbar's pills; the time pill starts 17 after them (Safari's gap).
-    static let calendarFrameInset: CGFloat = 20
+    static let calendarFrameInset: CGFloat = 12
     static let calendarFrameRadius: CGFloat = 12
     /// Where the window buttons start: on the frame's left edge.
-    static let calendarButtonsX: CGFloat = 20
-    /// The bottom bar: 20 from the sides (in line with the frame), 20 from the bottom.
-    static let calendarBarBottom: CGFloat = 20
-    /// The top toolbar's top edge: 20, as the bottom bar sits 20 from the bottom.
-    static let calendarFrameTop: CGFloat = 20
+    static let calendarButtonsX: CGFloat = 12
+    /// The bottom bar: 12 from the sides (in line with the frame), 12 from the bottom.
+    static let calendarBarBottom: CGFloat = 12
+    /// The top toolbar's top edge: 12, as the bottom bar sits 12 from the bottom.
+    static let calendarFrameTop: CGFloat = 12
     /// The toolbar's middle line, from the window top: the window buttons centre on it.
-    static let calendarToolbarMidY: CGFloat = 20 + pillHeight / 2
+    static let calendarToolbarMidY: CGFloat = calendarFrameTop + pillHeight / 2
     /// Green button to the time pill (Safari's gap to its first toolbar control).
     static let calendarPillGap: CGFloat = 17
     /// Space the window buttons take (prototype: three 12pt dots, 8 apart). The Mac
@@ -66,20 +66,20 @@ enum StelloLayout {
     static let calendarButtonsWidth: CGFloat = 52
     /// Scroll distance (pt) over which the header transitions opaque → glass.
     static let headerScrollFadeDistance: CGFloat = 48
-    /// One pill size everywhere (Arjun, Dec 2026): every pill on Mac, iPad, iPhone and
-    /// the web (`--pill-h` / `--pill-font` / `--pill-pad`) is this tall, with this text
-    /// and side padding. No size hierarchy between pills unless he asks for one.
-    static let pillHeight: CGFloat = 44
+    /// One pill size everywhere (Arjun, Dec 3 2026: 36, Safari's toolbar size, compact
+    /// yet easy to tap; was 44): every pill on Mac, iPad and iPhone is this tall, with
+    /// this text and side padding. No size hierarchy between pills unless he asks for one.
+    static let pillHeight: CGFloat = 36
     static let pillFontSize: CGFloat = 14
-    static let pillPadding: CGFloat = 16
+    static let pillPadding: CGFloat = 14
     /// Floating Liquid Glass control bar — search field height, glass fill, and insets.
     static let floatingSearchBarHeight: CGFloat = pillHeight
     /// Bottom control bar icon buttons — round pills on Mac and iPad.
     static let controlBarButtonSize: CGFloat = pillHeight
-    /// iPhone: the same pill (44 is also Apple's minimum touch target).
+    /// iPhone: the same pill.
     static let compactControlBarHeight: CGFloat = pillHeight
     static let compactControlBarButtonSize: CGFloat = pillHeight
-    static let compactControlBarSymbolSize: CGFloat = 18
+    static let compactControlBarSymbolSize: CGFloat = 16
     /// iPhone: gap between Dynamic Island / notch and the sticky header card.
     /// The top is the one edge that adds gutter + safe area (as on the web).
     static var compactHeaderBelowSafeAreaGap: CGFloat { windowInset }

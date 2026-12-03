@@ -88,7 +88,7 @@ struct TimeGridView: View {
     #else
     static let shotSlow: Double = 1
     #endif
-    static let inset: CGFloat = 20   // 20 on every side (Arjun, Dec 1 2026)
+    static let inset: CGFloat = 12   // 12 on every side (Arjun, Dec 3 2026; was 20)
     static let radius: CGFloat = 14
     /// Mac: the frame sits 24 in on the sides, the top and above the bar (top line through the window buttons'
     /// centre, where macOS puts them in a short title bar) with a 12 smooth corner,
@@ -221,7 +221,7 @@ struct TimeGridView: View {
     }
     /// The top toolbar (window buttons, pills, back, older / newer): its top edge.
     private var toolbarTop: CGFloat { max(frameTop, topInset + 8) }
-    /// The one pill height (44 on every device, as on the web).
+    /// The one pill height (36 on every device).
     private var barHeight: CGFloat { StelloLayout.pillHeight }
     /// iPhone: its bar uses the phone symbol size and padding.
     private var isPhone: Bool {

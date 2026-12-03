@@ -325,7 +325,7 @@ struct MasonryGridView: View {
         #if os(macOS)
         StelloLayout.calendarFrameInset
         #else
-        20   // 20 above the bottom bar, as on every side (Arjun, Dec 1 2026)
+        12   // 12 above the bottom bar, as on every side (Arjun, Dec 3 2026)
         #endif
     }
 
