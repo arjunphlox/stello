@@ -6,7 +6,7 @@
  * show which folder holds it. The web shows nothing from Cloudflare (Dec 3 2026):
  * every item is read from its file (`parsed`, kept on this browser so a launch reads
  * only changed files) and every picture from the folder's media files (`pic`).
- * Cloudflare's copy still takes web edits and new saves until the copies retire:
+ * Saves and edits are written only to the folders (Dec 3 2026, folder web app step 1):
  *   - One folder takes new saves ("New saves go here"; the first added by default).
  *   - A new save or an edit writes the item's v2 file (src/lib/folder-write.js,
  *     served as /lib/folder-write.js). An item already in a folder is written to
@@ -697,8 +697,20 @@
       if (picUrls.has(path)) img.src = picUrls.get(path) || NONE;
     }
   }
+  // Pictures made on this browser (pasted, dropped, added in a panel, or read by the Chrome
+  // extension) before their item's file is written: the write copies them into media/.
+  const localPics = new Map();   // stored path → Blob
+  /** Holds a new picture's bytes under its stored path, and shows it at once. */
+  function putPicture(path, blob) {
+    if (!path || !blob) return;
+    localPics.set(path, blob);
+    const had = picUrls.get(path);
+    if (had) URL.revokeObjectURL(had);
+    picUrls.set(path, URL.createObjectURL(blob));
+  }
   /** A picture's file from the folder (a File, which is a Blob), or null when the folder has none. */
   async function picFile(path) {
+    if (path && localPics.has(path)) return localPics.get(path);
     const m = path && media.get(path);
     const folder = m && folders.find((f) => f.id === m.folderId);
     if (!folder || !folder.handle) return null;
@@ -984,6 +996,11 @@
   async function copyMedia(root, media) {
     for (const m of media) {
       if (await exists(root, m.file)) continue;
+      const held = localPics.get(m.remote);
+      if (held) {
+        try { await writeFile(root, m.file, held); localPics.delete(m.remote); } catch (e) { console.warn('[folders] picture write failed', m.file, e); }
+        continue;
+      }
       try {
         const url = /^https?:/i.test(m.remote) ? m.remote : new URL(m.remote, location.origin).href;
         const res = await fetch(url, { credentials: 'same-origin' });
@@ -1116,8 +1133,8 @@
     if (!folders.some(writable)) { if (folders.length) noteUnsaved(String(item.id), false); return Promise.resolve(null); }
     return serial(async () => {
       const W = await lib();
-      // Turned on by syncLibrary first; items just made from a folder's files are written anyway.
-      if (!(await get('meta', 'baseline')) && !origin.has(item.id)) return null;
+      // No baseline gate (Dec 3 2026): the library is the folders' files, each recorded as
+      // written when read, so a save or edit on a new browser is written at once.
       const fp = W.fingerprint(item);
       const last = await get('written', item.id);
       if (last && last.fp === fp) return null;
@@ -1504,6 +1521,6 @@
     readCanvasFiles, readCanvasFile, writeCanvasFile, trashCanvasFile, canWriteCanvases, itemPath,
     get supported() { return supported; }, get fromApp() { return fromApp; }, detect, appProblem: () => appProblem, load, list, add, replace, remove, reconnect, rescan: scan, foldersFor, agoLabel,
     setSavesFolder, itemChanged, itemDeleted, syncLibrary, setLibrary, setIngest,
-    holds, state, putBack, plainFiles, heldVersion: () => heldVersion, items, itemsVersion: () => itemsVersion, pic, picFile, unsaved: unsavedState, retryUnsaved,
+    holds, state, putBack, plainFiles, heldVersion: () => heldVersion, items, itemsVersion: () => itemsVersion, pic, picFile, putPicture, unsaved: unsavedState, retryUnsaved,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
