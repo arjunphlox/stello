@@ -9,7 +9,7 @@
   "host_permissions": ["<all_urls>"],
   "content_scripts": [
     {
-      "matches": ["https://stello.arjunphlox.workers.dev/*", "http://localhost:8787/*"],
+      "matches": ["https://stello.arjunphlox.workers.dev/*", "http://localhost/*"],
       "js": ["content.js"],
       "run_at": "document_start"
     },
