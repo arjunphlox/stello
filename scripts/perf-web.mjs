@@ -1,7 +1,10 @@
 #!/usr/bin/env node
-// Web perf check at library scale: loads index.html in headless Chromium with
-// a mocked API serving N synthetic items (cloned from a real export when one
-// is given), then measures launch, scroll and memory with the grid visible.
+// Web perf check at library scale: loads the built app (dist/, run `npm run build`
+// first) in headless Chromium with a folder of N synthetic item files (cloned from a
+// real export when one is given) in the browser's private file system, added as the
+// Stello folder. The web reads items only from folder files (Dec 3 2026), so this
+// times the first read of every file, then a launch from what that read kept, and
+// measures scroll and memory with the grid visible.
 //
 //   node scripts/perf-web.mjs [--n 10000] [--export path/to/stello-library.json]
 //
@@ -48,7 +51,7 @@ const ITEMS = Array.from({ length: N }, (_, i) => {
   const s = seed[i % seed.length];
   return {
     ...s,
-    id: `perf-${i}`,
+    id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
     slug: `perf-${i}`,
     user_id: 'perf-user',
     added_at: new Date(t0 - i * 3 * 3600 * 1000).toISOString(),
@@ -57,6 +60,14 @@ const ITEMS = Array.from({ length: N }, (_, i) => {
   };
 });
 
+const { itemFile } = await import('../src/lib/folder-write.js');
+const FILES = {};
+const MEDIA = [];
+for (const it of ITEMS) {
+  const f = itemFile(it, { paths: new Set(Object.keys(FILES).map((p) => p.toLowerCase())) });
+  FILES[f.path] = f.text;
+  for (const m of f.media) MEDIA.push(m.file);
+}
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 
@@ -72,16 +83,16 @@ async function main() {
     }
     const p = url.pathname;
     if (p === '/api/auth/me') return route.fulfill({ json: { user: { id: 'perf-user', email: 'perf@example.com' } } });
-    if (p === '/api/items') {
-      const off = +url.searchParams.get('offset') || 0, lim = +url.searchParams.get('limit') || 1000;
-      const body = JSON.stringify({ items: ITEMS.slice(off, off + lim) });
+    if (p === '/api/item-slugs') {
+      const body = JSON.stringify({ slugs: ITEMS.map((it) => [it.id, it.slug]) });
       apiBytes += body.length;
       return route.fulfill({ contentType: 'application/json', body });
     }
     if (p.startsWith('/api/')) return route.fulfill({ json: {} });
     if (p.startsWith('/img/')) return route.fulfill({ contentType: 'image/png', body: PNG });
-    const file = path.join(ROOT, p === '/' ? 'index.html' : p);
-    if (!file.startsWith(ROOT) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return route.fulfill({ status: 404, body: '' });
+    const DIST = path.join(ROOT, 'dist');
+    const file = path.join(DIST, p === '/' ? 'index.html' : p);
+    if (!file.startsWith(DIST) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return route.fulfill({ status: 404, body: '' });
     return route.fulfill({ contentType: MIME[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
   });
 
@@ -90,13 +101,61 @@ async function main() {
     window.__perf = { longTasks: [], firstCard: 0 };
     new PerformanceObserver((l) => l.getEntries().forEach(e => window.__perf.longTasks.push({ start: e.startTime, dur: e.duration }))).observe({ type: 'longtask', buffered: true });
     const mo = new MutationObserver(() => {
-      if (!window.__perf.firstCard && document.querySelector('#masonry-grid .card')) { window.__perf.firstCard = performance.now(); mo.disconnect(); }
+      if (!window.__perf.firstCard && document.querySelector('#masonry-grid .card, .tg-card')) { window.__perf.firstCard = performance.now(); mo.disconnect(); }
     });
     document.addEventListener('DOMContentLoaded', () => mo.observe(document.body, { childList: true, subtree: true }));
   });
 
+  // The folder: every item file plus a small picture per image, added as Stello's folder.
+  await page.goto('https://stello.test/index.html');
+  await page.waitForTimeout(1500);
+  const setup0 = Date.now();
+  const entries = Object.entries(FILES);
+  for (let i = 0; i < entries.length; i += 500) {
+    await page.evaluate(async (list) => {
+      const root = await navigator.storage.getDirectory();
+      const lib = await root.getDirectoryHandle('Stello Library', { create: true });
+      const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+      const dirs = new Map();
+      const dirOf = async (parts) => {
+        const k = parts.join('/'); if (dirs.has(k)) return dirs.get(k);
+        let d = lib; for (const seg of parts) d = await d.getDirectoryHandle(seg, { create: true });
+        dirs.set(k, d); return d;
+      };
+      await Promise.all(list.map(async ([p, text]) => {
+        const parts = p.split('/'); const name = parts.pop();
+        const w = await (await (await dirOf(parts)).getFileHandle(name, { create: true })).createWritable();
+        await w.write(text === null ? png : text); await w.close();
+      }));
+    }, entries.slice(i, i + 500));
+  }
+  for (let i = 0; i < MEDIA.length; i += 500) {
+    await page.evaluate(async (list) => {
+      const root = await navigator.storage.getDirectory();
+      const lib = await root.getDirectoryHandle('Stello Library', { create: true });
+      const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+      await Promise.all(list.map(async (p) => {
+        const parts = p.split('/'); const name = parts.pop();
+        let d = lib; for (const seg of parts) d = await d.getDirectoryHandle(seg, { create: true });
+        const w = await (await d.getFileHandle(name, { create: true })).createWritable(); await w.write(png); await w.close();
+      }));
+    }, MEDIA.slice(i, i + 500));
+  }
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const lib = await root.getDirectoryHandle('Stello Library');
+    await new Promise((res, rej) => { const r = indexedDB.open('stello-folders', 3); r.onsuccess = () => { const t = r.result.transaction('folders', 'readwrite'); t.objectStore('folders').put({ id: 'perf-folder', name: 'Stello Library', handle: lib, addedAt: 1, takesSaves: true }); t.oncomplete = res; t.onerror = rej; }; r.onerror = rej; });
+  });
+  const setupSec = ((Date.now() - setup0) / 1000).toFixed(1);
+
+  // First read: every file read into an item (once per browser; later launches read only changed files).
+  const read0 = Date.now();
+  await page.reload();
+  await page.waitForFunction((n) => window.StelloFolders && window.StelloFolders.items().length >= n && !window.StelloFolders.list().some((f) => f.reading), N, { timeout: 600000, polling: 500 });
+  const firstRead = { seconds: ((Date.now() - read0) / 1000).toFixed(1) };
+
   // --old: the scrolling grid (the calendar is the main screen since the time grid work).
-  await page.goto('http://stello.test/index.html' + (args.old ? '?grid=old' : ''));
+  await page.goto('https://stello.test/index.html' + (args.old ? '?grid=old' : ''));
   await page.waitForFunction(() => window.__perf.firstCard > 0, null, { timeout: 60000 });
   // Let background paging + idle work settle.
   await page.waitForTimeout(6000);
@@ -186,7 +245,7 @@ async function main() {
     searchRes.ms = Date.now() - s0;
   }
 
-  console.log(JSON.stringify({ N, apiMB: +(apiBytes / 1048576).toFixed(1), launch, scroll, selectAll, marquee, search: searchRes }, null, 2));
+  console.log(JSON.stringify({ N, apiMB: +(apiBytes / 1048576).toFixed(1), setupSec, firstRead, launch, scroll, selectAll, marquee, search: searchRes }, null, 2));
   await browser.close();
 }
 main().catch(e => { console.error(e); process.exit(1); });
