@@ -48,6 +48,7 @@ Moved out of `CLAUDE.md` on 2026-12-02 so it loads only when needed. The one-par
 ## Maintenance Scripts
 
 - `node scripts/export-folder.mjs --out <folder>` — read-only export of the library into the folder format v2 (pairs through /pair.html; a v1 folder must be converted first)
+- `node scripts/pictures-check.mjs --library <folder> --out <folder> [--apply] [--extras]` — before retiring the web: finds pictures held only in Cloudflare (D1 + R2, read-only, wrangler sign-in) and copies them into the library; `--extras` copies the profile photo and Enrich cover choices (`media/<item>/choices/`). Run once on Dec 3 2026
 - `node scripts/convert-folder-v2.mjs --dir <folder> [--apply]` — one-time v1 → v2 folder conversion (trial by default; `--apply` keeps v1 in `.stello-v1/`)
 
 ## Ideas
