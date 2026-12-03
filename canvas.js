@@ -1166,7 +1166,7 @@
       imgPending++;
       im.onload = () => { imgPending--; im._ok = true; schedule(); };
       im.onerror = () => { imgPending--; imgCache.set(it.slug, null); };
-      im.src = it.image_path;
+      im.src = App.pic(it.image_path);
       imgCache.set(it.slug, im);
       if (imgCache.size > 5000) imgCache.delete(imgCache.keys().next().value);
     }

@@ -3,8 +3,10 @@
  *
  * The person adds one or more Stello folders; each is indexed (item id → file
  * path) so the Settings panel can list the folders and every item's panel can
- * show which folder holds it. The grid still reads D1; the folders are kept
- * beside it (phase 2, part 2):
+ * show which folder holds it. The web shows nothing from Cloudflare (Dec 3 2026):
+ * every item is read from its file (`parsed`, kept on this browser so a launch reads
+ * only changed files) and every picture from the folder's media files (`pic`).
+ * Cloudflare's copy still takes web edits and new saves until the copies retire:
  *   - One folder takes new saves ("New saves go here"; the first added by default).
  *   - A new save or an edit writes the item's v2 file (src/lib/folder-write.js,
  *     served as /lib/folder-write.js). An item already in a folder is written to
@@ -155,12 +157,14 @@
   const DB_NAME = 'stello-folders';
   // v2 (part 2): `written` = per item what Stello last wrote ({ id, fp, folderId, path, mtime, size }),
   // `meta` = small flags ({ id: 'baseline', at }).
-  const STORES = ['folders', 'indexes', 'written', 'meta'];
+  // v3 (Dec 3 2026, nothing from Cloudflare): `parsed` = each item file read into an item
+  // ({ id: 'folderId|path', folderId, path, mtime, size, row }), so a reload reads only changed files.
+  const STORES = ['folders', 'indexes', 'written', 'meta', 'parsed'];
   let dbPromise = null;
   function db() {
     if (!dbPromise) {
       dbPromise = new Promise((resolve, reject) => {
-        const req = indexedDB.open(DB_NAME, 2);
+        const req = indexedDB.open(DB_NAME, 3);
         req.onupgradeneeded = () => {
           for (const s of STORES) if (!req.result.objectStoreNames.contains(s)) req.result.createObjectStore(s, { keyPath: 'id' });
         };
@@ -198,6 +202,10 @@
   // While a folder is being read: paths Stello wrote (entry) or moved away (null) meanwhile.
   const duringScan = new Map();
 
+  // Items read from their files (the web shows nothing from Cloudflare, Arjun Dec 3 2026).
+  let parsed = new Map();   // 'folderId|path' → { id, folderId, path, mtime, size, row }
+  let itemsVersion = 0;     // goes up whenever an item read from a file changes
+
   let held = new Set();
   let heldVersion = 0;   // goes up whenever the set of items the folders hold or can't read changes
   let brokenSig = '';
@@ -220,7 +228,11 @@
       ready = (async () => {
         try { await showLib(); } catch (e) { console.warn('[folders] could not load the show rule', e); }
         try {
-          const [f, ix] = await Promise.all([getAll('folders'), getAll('indexes')]);
+          // The newest items first (keys run by folder, then items/<year>/<month>/), so the
+          // first screen shows quickly; the rest follow a moment later (allParsed).
+          const [f, ix, pr] = await Promise.all([getAll('folders'), getAll('indexes'), newestParsed(FIRST_ITEMS)]);
+          parsed = new Map((pr || []).map((r) => [r.id, r]));
+          buildMedia();
           folders = f || [];
           indexes = Object.fromEntries((ix || []).map((x) => [x.id, x]));
           for (const folder of folders) {
@@ -232,11 +244,35 @@
           folders = []; indexes = {};
         }
         emit();
+        allParsed = (parsed.size < FIRST_ITEMS ? Promise.resolve() : getAll('parsed').then((all) => {
+          for (const r of all || []) if (!parsed.has(r.id)) parsed.set(r.id, r);
+          buildMedia();
+          itemsVersion++;
+          document.dispatchEvent(new CustomEvent('stello:folderschange'));
+        })).catch((e) => console.warn('[folders] could not read the saved items', e));
         // Re-read folders already allowed (Chrome keeps the grant for installed apps and "Allow on every visit").
         for (const folder of folders) if (folder.status === 'granted') scan(folder.id);
       })();
     }
     return ready;
+  }
+
+  const FIRST_ITEMS = 400;
+  let allParsed = Promise.resolve();
+  /** The last `n` items read, by key (newest month last in each folder). */
+  async function newestParsed(n) {
+    const d = await db();
+    return new Promise((resolve, reject) => {
+      const out = [];
+      const req = d.transaction('parsed', 'readonly').objectStore('parsed').openCursor(null, 'prev');
+      req.onsuccess = () => {
+        const c = req.result;
+        if (!c || out.length >= n) return resolve(out);
+        out.push(c.value);
+        c.continue();
+      };
+      req.onerror = () => reject(req.error);
+    });
   }
 
   // Read and write: Stello writes saves, edits and .trash moves (part 2). A folder
@@ -425,6 +461,7 @@
       folder.count = countItems(files);
       folder.scannedAt = Date.now();
       folder.status = 'granted';
+      retryPics();
       await put('indexes', indexes[folderId]);
       await saveFolder(folder);
     } catch (e) {
@@ -440,9 +477,205 @@
       clearTrash(folder).catch((e) => console.warn('[folders] trash clear-out failed', e));
       if (changed.size) mergeCopies(changed, folderId).catch((e) => console.warn('[folders] merge failed', e));
       if (folder.ingest) ingestFolder(folderId).catch((e) => console.warn('[folders] reading files failed', e));
-      readFiles(folderId).catch((e) => console.warn('[folders] reading changed files failed', e));
+      // The items the grid shows are read from the changed files (readFiles has nothing left).
+      parseFolder(folderId).catch((e) => console.warn('[folders] reading items failed', e));
       if (unsaved.size) retryUnsaved().catch((e) => console.warn('[folders] writing owed changes failed', e));
     }
+  }
+
+  // ---------------------------------------------------------- items read from their files
+
+  const parsing = new Set();
+  const parseAgain = new Set();
+  const pkey = (folderId, path) => `${folderId}|${path}`;
+
+  /**
+   * Reads every item file that changed since it was last read into an item (folder-read.js
+   * `itemFromFile`), kept on this browser so a reload reads only changed files. This is what
+   * the grid shows: nothing comes from Cloudflare.
+   */
+  async function parseFolder(folderId) {
+    const folder = folders.find((f) => f.id === folderId);
+    const ix = indexes[folderId];
+    if (!folder || !folder.handle || !ix) return 0;
+    if (parsing.has(folderId)) { parseAgain.add(folderId); return 0; }
+    parsing.add(folderId);
+    await allParsed;   // every item read before, so only changed files are read again
+    let changed = 0;
+    // For the app (it still sends these on to Cloudflare's copy, which takes web edits until
+    // the copies retire): edits made to a file outside Stello, and items new to Stello.
+    const edits = [];
+    const fresh = [];
+    try {
+      const [R, W] = await Promise.all([readLib(), lib()]);
+      const ctx = folderContext(folderId);
+      const live = new Set();
+      const todo = [];
+      for (const [path, e] of Object.entries(ix.files || {})) {
+        if (!e || !isLibraryId(e.id)) continue;
+        const key = pkey(folderId, path);
+        live.add(key);
+        const rec = parsed.get(key);
+        if (!rec || rec.mtime !== e.mtime || rec.size !== e.size) todo.push({ key, path, id: String(e.id).toLowerCase() });
+      }
+      const show = () => { buildMedia(); itemsVersion++; document.dispatchEvent(new CustomEvent('stello:folderschange')); };
+      for (let i = 0; i < todo.length; i += 48) {
+        const batch = todo.slice(i, i + 48);
+        const out = await Promise.all(batch.map(async ({ key, path, id }) => {
+          const r = await readText(folder.handle, path);
+          if (!r) return null;
+          let c = null;
+          try { c = R.itemFromFile(r.text, path, { entities: ctx.entities, modified: r.mtime }); } catch { c = null; }
+          if (!c) return null;
+          const before = parsed.get(key);
+          const last = before ? await get('written', id) : null;
+          const ours = last && last.folderId === folderId && last.path === path && last.mtime === r.mtime && last.size === r.size;
+          if (before && !ours) {
+            const e = R.fileEdits(before.row, r.text, { path, entities: ctx.entities, paths: [...ctx.paths] });
+            if (e) edits.push({ id, fields: e.fields, clock: r.mtime });
+          } else if (!before && host && host.known && !host.known(id)) {
+            fresh.push({ ...c, clock: r.mtime });
+          }
+          const row = { id: c.id, ...c.fields };
+          return {
+            rec: { id: key, folderId, path, mtime: r.mtime, size: r.size, row, media: mediaOf(W, r.text, path) },
+            // The file as read is the item: a later web edit overwrites it rather than merging.
+            written: { id, fp: W.fingerprint(row), folderId, path, mtime: r.mtime, size: r.size, extra: last ? last.extra || null : null },
+          };
+        }));
+        const recs = out.filter(Boolean);
+        for (const x of recs) parsed.set(x.rec.id, x.rec);
+        if (recs.length) {
+          await putMany('parsed', recs.map((x) => x.rec));
+          await putMany('written', recs.map((x) => x.written));
+        }
+        if (ix.unread) for (const t of batch) delete ix.unread[t.path];
+        changed += recs.length;
+        // A big first read shows its items as it goes, every ~500 files.
+        if (recs.length && (i / 48) % 10 === 9) show();
+      }
+      const gone = [...parsed.keys()].filter((k) => k.startsWith(`${folderId}|`) && !live.has(k));
+      if (gone.length) {
+        for (const k of gone) parsed.delete(k);
+        await tx('parsed', 'readwrite', (st) => { for (const k of gone) st.delete(k); });
+        changed += gone.length;
+      }
+      if (todo.length) await put('indexes', ix);
+      if (changed) show();
+    } finally {
+      parsing.delete(folderId);
+    }
+    if (host && edits.length) await host.update(edits).catch((e) => console.warn('[folders] passing edits on failed', e));
+    for (let i = 0; host && host.push && i < fresh.length; i += 100) {
+      try { await host.push(fresh.slice(i, i + 100)); } catch (e) { console.warn('[folders] sending new items failed', e); break; }
+    }
+    if (parseAgain.delete(folderId)) changed += await parseFolder(folderId);
+    return changed;
+  }
+
+  // ---------------------------------------------------------- pictures from the folder
+
+  /** A file's pictures: stored image path → the folder's own copy (`file`, from the folder's top). */
+  function mediaOf(W, text, path) {
+    const copy = W.readCopy(text);
+    const list = copy && Array.isArray(copy.header.images) ? copy.header.images : [];
+    const out = {};
+    const base = path.split('/').slice(0, -1);
+    for (const img of list) {
+      const key = img && (img.path || img.url);
+      if (!key || !img.file || /^[a-z]+:/i.test(img.file)) continue;
+      const parts = base.slice();
+      for (const seg of String(img.file).split('/')) {
+        if (seg === '..') parts.pop(); else if (seg && seg !== '.') parts.push(seg);
+      }
+      out[key] = parts.join('/');
+    }
+    return out;
+  }
+  let media = new Map();   // stored image path → { folderId, file }
+  function buildMedia() {
+    const next = new Map();
+    for (const rec of parsed.values()) {
+      for (const [k, file] of Object.entries(rec.media || {})) if (!next.has(k)) next.set(k, { folderId: rec.folderId, file });
+    }
+    media = next;
+  }
+
+  // Pictures show from the folder's media files, never from Cloudflare. Display code asks
+  // `pic(path)`: a picture read before comes back at once; otherwise a blank stand-in shows
+  // (the card keeps its size) and the picture swaps in as soon as the file is read. A
+  // picture the folder doesn't have shows the card's glyph.
+  const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const NONE = 'about:invalid#no-picture';
+  const picUrls = new Map();   // stored path → blob: URL, or '' when the folder has none
+  const picWant = new Set();
+  let picTimer = null;
+  function pic(path) {
+    if (!supported || !path || /^(data|blob|about):/.test(path)) return path;
+    const got = picUrls.get(path);
+    if (got !== undefined) return got || NONE;
+    if (!media.has(path)) return NONE;
+    picWant.add(path);
+    if (!picTimer) picTimer = setTimeout(readPics, 0);
+    return `${BLANK}#${encodeURIComponent(path)}`;
+  }
+  async function readPics() {
+    picTimer = null;
+    const list = [...picWant];
+    picWant.clear();
+    for (let i = 0; i < list.length; i += 24) {
+      await Promise.all(list.slice(i, i + 24).map(async (path) => {
+        const file = await picFile(path);
+        picUrls.set(path, file ? URL.createObjectURL(file) : '');
+      }));
+      swapPics();
+    }
+  }
+  function swapPics() {
+    const head = `${BLANK}#`;
+    for (const img of document.querySelectorAll('img')) {
+      const src = img.getAttribute('src');
+      if (!src || !src.startsWith(head)) continue;
+      const path = decodeURIComponent(src.slice(head.length));
+      if (picUrls.has(path)) img.src = picUrls.get(path) || NONE;
+    }
+  }
+  /** A picture's file from the folder (a File, which is a Blob), or null when the folder has none. */
+  async function picFile(path) {
+    const m = path && media.get(path);
+    const folder = m && folders.find((f) => f.id === m.folderId);
+    if (!folder || !folder.handle) return null;
+    try { return await (await fileAt(folder.handle, m.file)).getFile(); } catch { return null; }
+  }
+  /** Pictures that couldn't be read (no access yet) are tried again after a good read. */
+  function retryPics() {
+    for (const [k, v] of picUrls) if (!v) picUrls.delete(k);
+  }
+
+  // Stello's own writes: read the written files back in a moment (many writes, one read).
+  const parseSoon = new Map();
+  function queueParse(folderId) {
+    clearTimeout(parseSoon.get(folderId));
+    parseSoon.set(folderId, setTimeout(() => {
+      parseSoon.delete(folderId);
+      parseFolder(folderId).catch((e) => console.warn('[folders] reading items failed', e));
+    }, 800));
+  }
+
+  /**
+   * The items the folders hold, read from their main copies: [{ row, fresh }]. `fresh` is
+   * false while a file changed since it was read (the app keeps its own copy until then).
+   */
+  function items() {
+    if (!S) return [];
+    const out = [];
+    for (const it of S.shown(folders, indexes).items) {
+      const rec = parsed.get(pkey(it.folderId, it.path));
+      if (!rec) continue;
+      const e = (indexes[it.folderId].files || {})[it.path] || {};
+      out.push({ row: rec.row, fresh: rec.mtime === e.mtime && rec.size === e.size });
+    }
+    return out;
   }
 
   // ---------------------------------------------------------- changes made in the folder (grid part 1)
@@ -687,6 +920,7 @@
     ix.files[path] = { ...(ix.files[path] || {}), id, mtime: stat.mtime, size: stat.size };
     if (ix.broken) delete ix.broken[path];   // Stello just wrote a readable file there
     if (duringScan.has(folderId)) duringScan.get(folderId).set(path, ix.files[path]);
+    if (isLibraryId(id)) queueParse(folderId);
   }
 
   /** Copies an item's images into media/ (skipping ones already there). */
@@ -1026,7 +1260,10 @@
     const wasSaves = savesFolder(folders) && savesFolder(folders).id === folderId;
     folders = folders.filter((f) => f.id !== folderId);
     delete indexes[folderId];
-    await Promise.all([del('folders', folderId), del('indexes', folderId)]);
+    const gone = [...parsed.keys()].filter((k) => k.startsWith(`${folderId}|`));
+    for (const k of gone) parsed.delete(k);
+    await Promise.all([del('folders', folderId), del('indexes', folderId),
+      tx('parsed', 'readwrite', (st) => { for (const k of gone) st.delete(k); })]);
     // The next folder in the list takes new saves.
     if (wasSaves && folders.length) await setSavesFolder(savesFolder(folders.map((f) => ({ ...f, takesSaves: false }))).id);
     emit();
@@ -1207,6 +1444,6 @@
     readCanvasFiles, readCanvasFile, writeCanvasFile, trashCanvasFile, canWriteCanvases, itemPath,
     supported, load, list, add, replace, remove, reconnect, rescan: scan, foldersFor, agoLabel,
     setSavesFolder, itemChanged, itemDeleted, syncLibrary, setLibrary, setIngest,
-    holds, state, putBack, plainFiles, heldVersion: () => heldVersion, unsaved: unsavedState, retryUnsaved,
+    holds, state, putBack, plainFiles, heldVersion: () => heldVersion, items, itemsVersion: () => itemsVersion, pic, picFile, unsaved: unsavedState, retryUnsaved,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

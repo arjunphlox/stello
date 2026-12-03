@@ -3,6 +3,9 @@
  *
  *   GET  /api/items?offset=0&limit=1000   newest first, the signed-in user's items
  *   GET  /api/item?slug=…                 one item
+ *   GET  /api/item-slugs                  → { slugs: [[id, slug]] }  the web reads items from
+ *                                           folder files; this keeps their links, canvases and
+ *                                           saved views pointing at the same slugs
  *   POST /api/item-dims { slug, images }  image width/height backfill from the grid
  *
  *   POST /api/admin/login-link { email }  → one-time sign-in URL (30 min)
@@ -32,6 +35,14 @@ module.exports = function mountData(app) {
       .order('added_at', { ascending: false }).order('id', { ascending: true }).range(offset, offset + limit - 1);
     if (error) return c.json({ error: error.message }, 500);
     return c.json({ items: data });
+  });
+
+  app.get('/api/item-slugs', async (c) => {
+    const user = await signedIn(c);
+    if (!user) return c.json({ error: 'Not signed in' }, 401);
+    const { data, error } = await db.forUser(c.env, user.id).from('items').select('id, slug');
+    if (error) return c.json({ error: error.message }, 500);
+    return c.json({ slugs: (data || []).map((r) => [String(r.id).toLowerCase(), r.slug]) });
   });
 
   app.get('/api/item', async (c) => {
