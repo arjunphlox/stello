@@ -1,0 +1,32 @@
+/* Save to Stello: Stello's colours (theme.css) and typeface (Karst). One pill size, 20 px margins. */
+@font-face { font-family: 'Karst'; font-weight: 400; src: url('fonts/karst-regular.woff2') format('woff2'); }
+@font-face { font-family: 'Karst'; font-weight: 500; src: url('fonts/karst-medium.woff2') format('woff2'); }
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: 'Karst', -apple-system, system-ui, sans-serif;
+  background: var(--bg); color: var(--text);
+  font-size: 13px; line-height: 1.4;
+}
+.popup { width: 320px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.page { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.page-title { font-weight: 400; font-size: 14px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.page-site { color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn {
+  appearance: none; border: 0; border-radius: 999px; height: 40px; padding: 0 16px;
+  font: inherit; font-weight: 500; cursor: pointer;
+  background: var(--accent); color: var(--accent-contrast);
+}
+.btn:hover { background: var(--accent-hover); }
+.btn:disabled { opacity: 0.6; cursor: default; }
+.btn-plain { background: var(--card-bg); color: var(--text); }
+.btn-plain:hover { background: var(--card-hover); }
+.status { color: var(--text-secondary); min-height: 18px; }
+.status.is-error { color: var(--status-broken-fg); }
+.folder { color: var(--text-dim); }
+.folder a { color: var(--text-secondary); }
+.options { width: auto; max-width: 480px; margin: 40px auto; }
+.options h1 { font-size: 20px; font-weight: 400; margin: 0 0 4px; }
+.options p { margin: 0; color: var(--text-secondary); }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.folder-name { padding: 10px 16px; border-radius: 999px; background: var(--card-bg); }
