@@ -151,4 +151,42 @@ final class FolderWriterTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent(FolderWriter.trashPath(path)).path))
         XCTAssertTrue(sources.locations(for: item.id).isEmpty)
     }
+
+    /// First run: a save made before any folder exists is owed, and becomes a file (and a
+    /// card) as soon as the welcome adds the Stello Library folder.
+    @MainActor
+    func testSaveBeforeAnyFolderIsWrittenOnceTheFolderIsAdded() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("Stello Library \(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        let sources = FolderSources.shared
+        let owedBefore = sources.pendingWrites
+        defer { sources.pendingWrites = owedBefore; try? fm.removeItem(at: root) }
+
+        let schema = Schema([Item.self, ItemImage.self, Snippet.self, LocalAttachment.self])
+        let container = try ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)])
+        let context = container.mainContext
+        let item = Item(slug: "first-save", title: "First save", sourceURL: "https://example.com/first",
+                        addedAt: ISO8601DateFormatter().date(from: "2026-12-03T07:00:00Z")!, kind: "article")
+        context.insert(item)
+        try context.save()
+        // What the write observer does with a save while no folder can take it.
+        sources.pendingWrites = []
+        sources.owe(item.id)
+        XCTAssertFalse(sources.holds(item.id))
+
+        let before = Set(sources.folders.map(\.id))
+        guard case .added = sources.add(url: root) else { return XCTFail("add failed") }
+        let added = try XCTUnwrap(sources.folders.first { !before.contains($0.id) })
+        defer { sources.remove(added.id) }
+        let saves = sources.savesFolderID
+        sources.setSavesFolder(added.id)
+        defer { if let saves, saves != added.id { sources.setSavesFolder(saves) } }
+
+        let written = await sources.writePending(context: context)
+        XCTAssertEqual(written, 1)
+        XCTAssertTrue(sources.pendingWrites.isEmpty)
+        XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("items/2026/12/first-save.md").path))
+        XCTAssertTrue(sources.holds(item.id), "the save shows in the grid")
+    }
 }

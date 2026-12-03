@@ -1,0 +1,238 @@
+import SwiftUI
+import UniformTypeIdentifiers
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+/// First run (TestFlight readiness, Dec 3 2026): no folder added yet. A folder is required,
+/// so the whole window is the welcome (Arjun: full screen on the accent, nothing else to
+/// tap while there are no items) that makes "Stello Library" in iCloud Drive with Apple's
+/// own sheet, filled in (two taps). Anything saved before the folder exists (share sheet,
+/// Shortcuts) is owed a file (`FolderSources.pendingWrites`), written right after.
+/// On a second device, when the shared list already names a folder, the card offers
+/// "Allow access" to it instead.
+struct FirstRunWelcome: View {
+    @Environment(\.appTheme) private var theme
+    @State private var sources = FolderSources.shared
+    @State private var picking = false
+    @State private var message: String?
+
+    static let folderName = "Stello Library"
+
+    private var waiting: FolderSources.SharedFolder? { sources.sharedAwaitingAccess.first }
+    private var buttonHeight: CGFloat { StelloLayout.isPhone ? 44 : 36 }
+
+    /// Option B on Scratch picks (Arjun, Dec 3 2026), on the accent: the whole window is the
+    /// theme's accent, with one centred column (the Stello wordmark, the heading, the words,
+    /// the two buttons) in the accent's own ink, as the Cover's Stello card draws it.
+    var body: some View {
+        // No ScrollView: its soft top edge drew a lighter strip under the window buttons.
+        // The column is short enough for every window and phone.
+        // Color.clear takes the window's size without asking for more (a bare flexible frame
+        // let the Mac window grow to the screen's height).
+        Color.clear.overlay {
+            welcome
+                .frame(maxWidth: 400)
+                .padding(.horizontal, 24)
+        }
+        .background(theme.accentColor.ignoresSafeArea())
+        #if os(macOS)
+        // The app's own window chrome: no title bar, the window buttons over the accent.
+        .ignoresSafeArea(edges: .top)
+        .background(MacWindowConfigurator())
+        .onAppear { WindowChromeController.shared.calendarChrome = true }
+        #endif
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+            guard case .success(let url) = result else { return }
+            finish(url)
+        }
+        #if os(macOS)
+        .fileDialogDefaultDirectory(waiting.map { Self.iCloudDrive.appendingPathComponent(String($0.place.dropFirst("iCloud Drive/".count))) } ?? Self.iCloudDrive)
+        #endif
+    }
+
+    private var ink: Color { theme.accentContrast }
+    private var buttonWidth: CGFloat { StelloLayout.isPhone ? 300 : 280 }
+
+    private var welcome: some View {
+        VStack(spacing: 0) {
+            Text("Stello")
+                .font(.karst(size: StelloLayout.isPhone ? 56 : 64))
+                .tracking(-0.03 * 64)
+                .foregroundStyle(ink)
+                .padding(.bottom, 20)
+                .accessibilityAddTraits(.isHeader)
+            Text(waiting == nil ? "Welcome to Stello" : "Your library is in iCloud Drive")
+                .font(.karst(size: StelloLayout.isPhone ? 24 : 26, weight: .medium))
+                .foregroundStyle(ink)
+                .padding(.bottom, 10)
+            Text(waiting.map { "Your other device keeps it in \($0.place). Let this \(Self.deviceName) open it too." }
+                 ?? "Stello keeps every save as a file in one folder you own. We’ll make it in iCloud Drive so your Mac, iPad and iPhone share it.")
+                .font(.karst(size: StelloLayout.isPhone ? 17 : 15))
+                .foregroundStyle(ink.opacity(0.75))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 24)
+
+            Group {
+                Button(waiting == nil ? "Make “\(Self.folderName)”" : "Allow access") {
+                    if waiting == nil { make() } else { picking = true }
+                }
+                .buttonStyle(WelcomeButtonStyle(height: buttonHeight, filled: true))
+
+                Button(waiting == nil ? "Use a folder I already have…" : "Make a new one instead") {
+                    if waiting == nil { picking = true } else { make() }
+                }
+                .buttonStyle(WelcomeButtonStyle(height: buttonHeight, filled: false))
+                .padding(.top, 8)
+            }
+            .frame(maxWidth: buttonWidth)
+
+            if let message {
+                Text(message)
+                    .font(.karst(.callout))
+                    .foregroundStyle(ink.opacity(0.75))
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 14)
+            } else if sources.unsavedCount > 0 {
+                let n = sources.unsavedCount
+                Text("\(n) save\(n == 1 ? " is" : "s are") waiting. They go in as soon as the folder is made.")
+                    .font(.karst(.callout))
+                    .foregroundStyle(ink.opacity(0.75))
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 14)
+            }
+        }
+    }
+
+    private static var deviceName: String {
+        #if os(macOS)
+        return "Mac"
+        #else
+        return UIDevice.current.userInterfaceIdiom == .pad ? "iPad" : "iPhone"
+        #endif
+    }
+
+    /// Adds the folder, then writes the saves made before it existed.
+    @discardableResult
+    private func finish(_ url: URL) -> Bool {
+        let outcome = sources.add(url: url)
+        switch outcome {
+        case .added:
+            message = nil
+            FolderWriteObserver.shared.poke()
+        case .duplicate(let name): message = "\(name) is already added."
+        case .covered(let name): message = "Already covered by \(name)."
+        case .covers(let name): message = "That folder holds \(name), which is already added."
+        case .failed: message = "Couldn’t open that folder. Try “Use a folder I already have”."
+        }
+        if case .added = outcome { return true }
+        return false
+    }
+
+    // MARK: - Making the folder
+
+    #if os(macOS)
+    /// iCloud Drive in the real home (the app's own home is its sandbox container).
+    static var iCloudDrive: URL {
+        var home = NSHomeDirectory()
+        if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir { home = String(cString: dir) }
+        return URL(fileURLWithPath: home).appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
+    }
+
+    /// A save sheet already set to "Stello Library" in iCloud Drive: one more click makes it.
+    /// A folder of that name that already exists is used as it is, never replaced.
+    private func make() {
+        let panel = NSSavePanel()
+        panel.title = "Make your Stello Library"
+        panel.message = "Stello keeps every save here as a file."
+        panel.prompt = "Create"
+        panel.nameFieldLabel = "Name:"
+        panel.nameFieldStringValue = Self.folderName
+        panel.directoryURL = Self.iCloudDrive
+        panel.canCreateDirectories = true
+        panel.isExtensionHidden = true
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            Task { @MainActor in
+                do {
+                    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                } catch {
+                    message = "Couldn’t make the folder there. Try another place."
+                    return
+                }
+                finish(url)
+            }
+        }
+    }
+    #else
+    /// The Files sheet, exporting an empty "Stello Library" folder: pick iCloud Drive (it
+    /// opens there) and tap Move. If the folder Files returns can't be kept, the folder
+    /// picker opens on it so one tap gives Stello access.
+    private func make() {
+        let fm = FileManager.default
+        let staging = fm.temporaryDirectory.appendingPathComponent("first-run-\(UUID().uuidString)", isDirectory: true)
+        let folder = staging.appendingPathComponent(Self.folderName, isDirectory: true)
+        do { try fm.createDirectory(at: folder, withIntermediateDirectories: true) } catch {
+            picking = true
+            return
+        }
+        FolderExportPresenter.shared.present(folder) { url in
+            try? fm.removeItem(at: staging)
+            guard let url else { return }
+            _ = url.startAccessingSecurityScopedResource()
+            // Files couldn't hand over a folder Stello can keep: pick it once in the folder picker.
+            if !finish(url), sources.folders.isEmpty { message = nil; picking = true }
+        }
+    }
+    #endif
+}
+
+#if !os(macOS)
+/// Presents the Files export sheet from SwiftUI and hands back where the folder went.
+@MainActor
+final class FolderExportPresenter: NSObject, UIDocumentPickerDelegate {
+    static let shared = FolderExportPresenter()
+    private var done: ((URL?) -> Void)?
+
+    func present(_ folder: URL, done: @escaping (URL?) -> Void) {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive }
+        guard var top = scene?.windows.first(where: \.isKeyWindow)?.rootViewController else { done(nil); return }
+        while let next = top.presentedViewController { top = next }
+        let picker = UIDocumentPickerViewController(forExporting: [folder], asCopy: false)
+        picker.delegate = self
+        self.done = done
+        top.present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        done?(urls.first); done = nil
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        done?(nil); done = nil
+    }
+}
+#endif
+
+private struct WelcomeButtonStyle: ButtonStyle {
+    @Environment(\.appTheme) private var theme
+    let height: CGFloat
+    let filled: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        let ink = theme.accentContrast
+        configuration.label
+            .font(.karst(size: StelloLayout.isPhone ? 17 : 14, weight: .medium))
+            .foregroundStyle(filled ? theme.accentColor : ink)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, minHeight: height)
+            .background(filled ? ink : .clear, in: Capsule())
+            .overlay { if !filled { Capsule().stroke(ink.opacity(0.35), lineWidth: 1) } }
+            .contentShape(Capsule())
+            .opacity(configuration.isPressed ? 0.75 : 1)
+    }
+}
