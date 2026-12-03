@@ -1116,8 +1116,9 @@
     if (!folders.some(writable)) { if (folders.length) noteUnsaved(String(item.id), false); return Promise.resolve(null); }
     return serial(async () => {
       const W = await lib();
-      // Turned on by syncLibrary first; items just made from a folder's files are written anyway.
-      if (!(await get('meta', 'baseline')) && !origin.has(item.id)) return null;
+      // Items come only from the folders' files now (Dec 3 2026), so a save or an edit is always
+      // written, also on a browser that never ran syncLibrary (a new Chrome profile, the Chrome
+      // extension). writeItem leaves a file alone when its text wouldn't change.
       const fp = W.fingerprint(item);
       const last = await get('written', item.id);
       if (last && last.fp === fp) return null;

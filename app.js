@@ -262,6 +262,9 @@
 
   // --- Version ---
   const APP_VERSION = '2026.001';
+  // The Chrome extension's own page (chrome-extension/): no server, no account. The folders
+  // are the whole library; saving, edits and Enrich run in the page (chrome-extension/local-api.js).
+  const LOCAL = !!window.STELLO_LOCAL;
 
   // --- Boot ---
   async function init() {
@@ -532,6 +535,7 @@
 
   /** New items from a folder's own files (folders.js), sent like an Apple sync push. */
   async function pushNewItems(changes) {
+    if (LOCAL) return { ok: true };   // the Chrome extension has no server copy to send to
     const res = await apiFetch('/api/sync/push', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -1128,11 +1132,24 @@
     const glyphName = glyph ? glyph.icon : (isNote ? 'file-text' : (KIND_GLYPH[item.kind] || 'link'));
     if (item.has_image && item.image_path) {
       const dims = (item.image_width && item.image_height) ? ` width="${item.image_width}" height="${item.image_height}"` : '';
-      return `<img class="card-thumb" src="${escHtml(pic(item.image_path))}" alt=""${dims} loading="lazy" draggable="false" onerror="this.outerHTML=window.stelloGlyphHTML('${glyphName}')">`;
+      return `<img class="card-thumb" src="${escHtml(pic(item.image_path))}" alt=""${dims} loading="lazy" draggable="false" data-onerr="glyph" data-glyph="${glyphName}">`;
     }
     return glyphTileHTML(glyphName, 'none');
   }
   window.stelloGlyphHTML = (name) => glyphTileHTML(name, 'none');
+  // Picture fallbacks and the link pill's click, without inline handlers (the Chrome
+  // extension page refuses inline code): one listener each for the whole page.
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!img || img.tagName !== 'IMG' || !img.dataset.onerr) return;
+    const how = img.dataset.onerr;
+    if (how === 'hide') img.style.visibility = 'hidden';
+    else if (how === 'cover') window.stelloCoverFailed(img);
+    else if (how === 'glyph') img.outerHTML = window.stelloGlyphHTML(img.dataset.glyph);
+  }, true);
+  document.addEventListener('click', (e) => {
+    if (e.target && e.target.closest && e.target.closest('[data-stop-click]')) e.stopPropagation();
+  }, true);
 
   function renderCard(item, idx) {
     let thumbHtml;
@@ -1152,7 +1169,7 @@
       // capture.
       const dims = (item.image_width && item.image_height)
         ? ` width="${item.image_width}" height="${item.image_height}"` : '';
-      thumbHtml = `<img class="card-thumb" src="${escHtml(pic(item.image_path))}" alt=""${dims} loading="lazy" style="view-transition-name:${vtName}" data-glyph="${glyphName}" onerror="window.stelloCoverFailed && window.stelloCoverFailed(this)">`;
+      thumbHtml = `<img class="card-thumb" src="${escHtml(pic(item.image_path))}" alt=""${dims} loading="lazy" style="view-transition-name:${vtName}" data-glyph="${glyphName}" data-onerr="cover">`;
     } else {
       // Every imageless card, text-only ones included (Arjun, 11 Nov 2026): one neutral
       // tile with its dominant category glyph. Link-less notes get a note glyph.
@@ -1190,7 +1207,7 @@
     const pillColorHover = hasColorTag ? pillColor : '#1a1a17';
     const linkLabel = window.StelloPanel.displayLink(item);
     const urlPill = linkLabel
-      ? `<a class="card-url-pill"${item.source_url ? ` href="${escHtml(item.source_url).replace(/"/g, '&quot;')}" target="_blank" rel="noopener"` : ''} style="--pill-bg:${pillBg};--pill-bg-hover:${pillBgHover};--pill-color-hover:${pillColorHover}" onclick="event.stopPropagation()">${escHtml(linkLabel)}</a>`
+      ? `<a class="card-url-pill"${item.source_url ? ` href="${escHtml(item.source_url).replace(/"/g, '&quot;')}" target="_blank" rel="noopener"` : ''} style="--pill-bg:${pillBg};--pill-bg-hover:${pillBgHover};--pill-color-hover:${pillColorHover}" data-stop-click>${escHtml(linkLabel)}</a>`
       : '';
     const reviewBadge = isAwaitingReview(item)
       ? `<span class="card-review-badge" style="--pill-bg:${pillBg}" title="Awaiting review" aria-label="Awaiting review">${icon('eye')}<span class="card-review-label">Review</span></span>`
@@ -1271,9 +1288,9 @@
   function galleryBodyHTML(item, images, height, showThumbs, key) {
     const shown = (panelPreview.slug === item.slug && images.find(i => i.path === panelPreview.path)) || images[0];
     return `<div class="sub-gallery" data-gallery="${escAttr(key)}">
-      <div class="sub-gallery-main" style="height:${height}px"><img src="${escAttr(pic(shown.path))}" onerror="this.style.visibility='hidden'" alt="${escAttr(shown.label || '')}"></div>
+      <div class="sub-gallery-main" style="height:${height}px"><img src="${escAttr(pic(shown.path))}" data-onerr="hide" alt="${escAttr(shown.label || '')}"></div>
       ${showThumbs && images.length > 1 ? `<div class="sub-thumbs">${images.map(img =>
-        `<button type="button" class="sub-thumb js-preview${img.path === shown.path ? ' is-active' : ''}" data-path="${escAttr(img.path)}"><img src="${escAttr(pic(img.path))}" onerror="this.style.visibility='hidden'" alt=""></button>`
+        `<button type="button" class="sub-thumb js-preview${img.path === shown.path ? ' is-active' : ''}" data-path="${escAttr(img.path)}"><img src="${escAttr(pic(img.path))}" data-onerr="hide" alt=""></button>`
       ).join('')}</div>` : ''}
     </div>`;
   }
@@ -1290,12 +1307,12 @@
     let h = 0; for (const ch of item.slug || '') h = (h * 31 + ch.charCodeAt(0)) | 0;
     const hue = hues[Math.abs(h) % hues.length];
     const main = shown
-      ? `<img src="${escAttr(pic(shown.path))}" onerror="this.style.visibility='hidden'" alt="">`
+      ? `<img src="${escAttr(pic(shown.path))}" data-onerr="hide" alt="">`
       : `<div class="sub-strip-placeholder" style="--hue:${hue}"></div>`;
     const setCover = shown && cover && shown.path !== cover.path
       ? `<button type="button" class="sub-set-cover js-set-cover" data-path="${escAttr(shown.path)}">${icon('crosshair')}Set as cover</button>` : '';
     const thumbs = seeded.map(img => `<button type="button" class="sub-thumb js-preview${shown && img.path === shown.path ? ' is-active' : ''}" data-path="${escAttr(img.path)}" aria-label="${img === cover ? 'Cover image' : 'Image thumbnail'}">
-        <img src="${escAttr(pic(img.path))}" onerror="this.style.visibility='hidden'" alt="">${img === cover ? '<span class="sub-cover-dot"></span>' : ''}
+        <img src="${escAttr(pic(img.path))}" data-onerr="hide" alt="">${img === cover ? '<span class="sub-cover-dot"></span>' : ''}
       </button>`).join('');
     return `<div class="sub-strip">
       <div class="sub-strip-main${shown ? '' : ' is-empty'}">${main}${setCover}</div>
@@ -1322,7 +1339,7 @@
     const sp = shownPicturePath(item);
     const shown = (sp && seeded.find(i => i.path === sp)) || cover;
     const thumbs = seeded.map(img => `<button type="button" class="sub-thumb js-preview${shown && img.path === shown.path ? ' is-active' : ''}" data-path="${escAttr(img.path)}" aria-label="${img === cover ? 'Cover picture' : 'Picture'}">
-        <img src="${escAttr(pic(img.path))}" onerror="this.style.visibility='hidden'" alt="">${img === cover ? '<span class="sub-cover-dot"></span>' : ''}
+        <img src="${escAttr(pic(img.path))}" data-onerr="hide" alt="">${img === cover ? '<span class="sub-cover-dot"></span>' : ''}
       </button>`).join('');
     const setCover = shown && cover && shown.path !== cover.path
       ? `<button type="button" class="sub-pics-cover js-set-cover" data-path="${escAttr(shown.path)}">${icon('crosshair')}Set as cover</button>` : '';
@@ -3284,6 +3301,7 @@
       $review.addEventListener('click', () => setNeedsReview(!needsReviewOnly));
     }
     const $offline = document.getElementById('filter-offline');
+    if ($offline && !window.StelloOffline) $offline.hidden = true;   // no offline copies (Chrome extension)
     if ($offline) $offline.addEventListener('click', () => setOfflineOnly(!offlineOnly));
     const $search = document.getElementById('filter-search');
     if (!$search) return;
@@ -3691,8 +3709,12 @@
     const $keyInput = $panel.querySelector('.settings-key');
     const $profileInput = $panel.querySelector('.settings-profile');
     const $status = $panel.querySelector('.settings-status');
+    // No server: no API key, account, bookmarklet, log out or update check.
+    if (LOCAL) {
+      $panel.querySelectorAll('.settings-card, .settings-account, .settings-bookmarklet, .settings-footer').forEach(n => n.remove());
+    }
 
-    try {
+    if (!LOCAL) try {
       const res = await apiFetch('/api/config');
       const config = await res.json();
       if (config.active_profile && config.profiles[config.active_profile]) {
@@ -3703,7 +3725,7 @@
       $status.textContent = config.active_profile ? `Active: ${config.active_profile}` : 'No API key configured';
     } catch { /* silent */ }
 
-    const $save = $panel.querySelector('.settings-save');
+    const $save = LOCAL ? null : $panel.querySelector('.settings-save');
     if ($save) {
       $save.addEventListener('click', async () => {
         const key = $keyInput.value;
@@ -3768,7 +3790,7 @@
     document.addEventListener('stello:themechange', onThemeChange);
 
     // Account: which sign-in methods are linked, link Apple ID.
-    (async () => {
+    if (!LOCAL) (async () => {
       const session = await Stello.getSession();
       const cfg = await Stello.getAuthConfig();
       if (!session) return;
@@ -3804,7 +3826,7 @@
     }
 
     // Version check
-    if (window.Stello && Stello.checkForUpdate) {
+    if (!LOCAL && window.Stello && Stello.checkForUpdate) {
       const update = await Stello.checkForUpdate(APP_VERSION);
       if (update && update.available) {
         const banner = document.createElement('div');

@@ -18,6 +18,7 @@ const DIST = path.join(ROOT, 'dist');
 
 const FILES = [
   'index.html',
+  'boot.js',
   'detail.html',
   'login.html',
   'reset-password.html',

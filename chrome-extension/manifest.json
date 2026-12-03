@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Stello",
+  "version": "0.1.0",
+  "description": "Your Stello library in Chrome, read straight from your Stello folder. No account, no server.",
+  "icons": { "192": "icons/app/icon-192.png", "512": "icons/app/icon-512.png" },
+  "action": { "default_title": "Open Stello", "default_icon": { "192": "icons/app/icon-192.png" } },
+  "background": { "service_worker": "background.js" },
+  "host_permissions": ["<all_urls>"],
+  "content_security_policy": { "extension_pages": "script-src 'self'; object-src 'self'" }
+}
