@@ -12,7 +12,7 @@
  * adds its "file" to that one image line in the item's header. Nothing else in the
  * file changes. It never deletes anything and never writes to Cloudflare.
  */
-import { readFile, writeFile, readdir, mkdir, stat } from 'node:fs/promises';
+import { readFile, writeFile, readdir, mkdir, stat, rename } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import https from 'node:https';
@@ -24,7 +24,7 @@ const args = Object.fromEntries(process.argv.slice(2).reduce((a, x, i, all) => {
   if (x.startsWith('--')) a.push([x.slice(2), all[i + 1] && !all[i + 1].startsWith('--') ? all[i + 1] : true]);
   return a;
 }, []));
-const LIB = args.library, OUT = args.out, APPLY = !!args.apply;
+const LIB = args.library, OUT = args.out, APPLY = !!args.apply, EXTRAS = !!args.extras;
 if (!LIB || !OUT) { console.error('Usage: --library <folder> --out <folder> [--apply]'); process.exit(1); }
 const BASE = (args.base || 'https://stello.arjunphlox.workers.dev').replace(/\/$/, '');
 const wrangler = (...a) => execFileSync('npx', ['wrangler', ...a], { encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -71,6 +71,28 @@ function download(key, file) {
     req.on('error', reject);
   });
 }
+
+// What the downloaded bytes really are (R2 holds a few web pages saved under og-image keys).
+async function sniff(file) {
+  const b = (await readFile(file)).subarray(0, 512);
+  const head = b.toString('latin1');
+  if (b[0] === 0xff && b[1] === 0xd8) return '.jpg';
+  if (head.startsWith('\x89PNG')) return '.png';
+  if (head.startsWith('GIF8')) return '.gif';
+  if (head.startsWith('RIFF') && head.slice(8, 12) === 'WEBP') return '.webp';
+  if (head.slice(4, 12).startsWith('ftypavif')) return '.avif';
+  if (/<svg[\s>]/i.test(b.toString('utf8'))) return '.svg';
+  return null; // not a picture
+}
+async function fixType(target) {
+  const real = await sniff(target);
+  if (!real) { await rename(target, `${target}.not-a-picture`); return { ok: false }; }
+  if (real === extname(target).toLowerCase()) return { ok: true, target };
+  const fixed = target.slice(0, -extname(target).length) + real;
+  if (existsSync(fixed)) return { ok: true, target };
+  await rename(target, fixed);
+  return { ok: true, target: fixed };
+}
 await mkdir(OUT, { recursive: true });
 
 const keyOf = (p) => {
@@ -109,7 +131,7 @@ for (const f of files) {
 
 const r2List = await listR2();
 const r2 = new Map(r2List.map((o) => [o.key, o]));
-const d1Items = await sqlAll('items', 'id, title, images, og_image_path, enrichment_candidates, deleted_at, purged_at');
+const d1Items = await sqlAll('items', 'id, slug, title, images, og_image_path, enrichment_candidates, deleted_at, purged_at');
 const d1Projects = await sqlAll('projects', 'id, name, deleted_at').catch(() => []);
 const d1Settings = await sqlAll('user_settings', 'setting_key').catch(() => []);
 const tables = sql("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'").map((r) => ({ name: r.name, rows: sql(`SELECT COUNT(*) AS n FROM "${r.name}"`)[0].n }));
@@ -170,7 +192,7 @@ const settingsKeys = [...new Set(d1Settings.map((s) => s.setting_key))];
 
 // 5. Fill in: download picture, add "file" to that one header line.
 const applied = [], cantFill = [];
-if (APPLY) {
+if (APPLY && !EXTRAS) {
   const byFile = new Map();
   for (const m of missing) (byFile.get(m.file) || byFile.set(m.file, []).get(m.file)).push(m);
   for (const [rel, list] of byFile) {
@@ -194,6 +216,9 @@ if (APPLY) {
       await mkdir(dirname(target), { recursive: true });
       try { await download(m.key, target); } catch (e) { cantFill.push({ ...m, why: e.message }); continue; }
       if ((await stat(target)).size !== r2.get(m.key).size) { cantFill.push({ ...m, why: 'size mismatch' }); continue; }
+      const t = await fixType(target);
+      if (!t.ok) { cantFill.push({ ...m, why: 'not a picture (web page)' }); continue; }
+      target = t.target;
       const { file: _old, ...rest } = img;
       lines[at] = `  - ${JSON.stringify({ file: relative(dirname(it.path), target), ...rest })}${line.endsWith('\r') ? '\r' : ''}`;
       changed = true;
@@ -216,6 +241,9 @@ if (APPLY) {
     await mkdir(dirname(target), { recursive: true });
     try { await download(m.key, target); } catch (e) { cantFill.push({ ...m, why: e.message }); continue; }
     if ((await stat(target)).size !== r2.get(m.key).size) { cantFill.push({ ...m, why: 'size mismatch' }); continue; }
+    const t = await fixType(target);
+    if (!t.ok) { cantFill.push({ ...m, why: 'not a picture (web page)' }); continue; }
+    target = t.target;
     let listed = false;
     if (!(it.header.images || []).length) {
       const lines = text.split('\n');
@@ -232,17 +260,54 @@ if (APPLY) {
   }
 }
 
+// 6. --extras (Arjun, Dec 3): also keep the profile photo and the unused cover choices.
+//    profile photo → <library>/profile.<ext>; cover choices → media/<item file name>/choices/.
+const extras = { profile: null, choices: 0, choices_no_item: 0, not_pictures: 0, failed: [] };
+if (APPLY && EXTRAS) {
+  const fileBySlug = new Map();
+  for (const r of d1Items) { const it = byId.get(r.id); if (it && r.slug) fileBySlug.set(r.slug, basename(it.path, '.md')); }
+  const jobs = [];
+  for (const o of r2List) {
+    if (/^profile\/avatar/.test(o.key) || /\/profile\/avatar/.test(o.key)) {
+      jobs.push({ o, target: join(LIB, `profile${(extname(o.key) || '.webp').toLowerCase()}`), kind: 'profile' });
+      continue;
+    }
+    const m = /^[^/]+\/([^/]+)\/(candidate-\d+\.[a-z0-9]+)$/i.exec(o.key);
+    if (!m) continue;
+    const name = fileBySlug.get(m[1]);
+    jobs.push({ o, target: name ? join(LIB, 'media', name, 'choices', m[2]) : join(LIB, 'media', '_choices-without-item', m[1], m[2]), kind: name ? 'choice' : 'orphan' });
+  }
+  let next = 0;
+  await Promise.all(Array.from({ length: 12 }, async () => {
+    while (next < jobs.length) {
+      const j = jobs[next++];
+      try {
+        const base = j.target.slice(0, -extname(j.target).length);
+        if (['.webp', '.jpg', '.png', '.svg', '.gif', '.avif'].some((x) => existsSync(base + x))) continue;
+        await mkdir(dirname(j.target), { recursive: true });
+        await download(j.o.key, j.target);
+        if ((await stat(j.target)).size !== j.o.size) throw new Error('size mismatch');
+        const t = await fixType(j.target);
+        if (!t.ok) { extras.not_pictures++; continue; }
+        if (j.kind === 'profile') extras.profile = relative(LIB, t.target);
+        else if (j.kind === 'choice') extras.choices++;
+        else extras.choices_no_item++;
+      } catch (e) { extras.failed.push({ key: j.o.key, error: e.message }); }
+    }
+  }));
+}
+
 const report = {
   at: new Date().toISOString(), library: LIB, applied: APPLY,
   folder: { item_files: byId.size, trash_files: trashIds.size, canvases: canvasIds.size, image_lines: imageLines, image_lines_with_file: withFile, parse_errors: parseErrors },
   missing_pictures: { count: missing.length, in_r2: missing.filter((m) => m.in_r2).length, list: missing },
   r2: { objects: r2List.length, bytes: r2List.reduce((a, o) => a + o.size, 0), not_in_folder: groups },
   d1: { tables, live_items: live.length, no_file: noFile, pictures_not_listed: { count: notListed.length, list: notListed }, projects_live: liveProjects.length, projects_missing: projectsMissing, settings_keys: settingsKeys },
-  filled: applied.length, cant_fill: cantFill,
+  filled: applied.length, filled_list: applied, cant_fill: cantFill, extras,
 };
 await writeFile(join(OUT, `pictures-check-${APPLY ? 'applied' : 'report'}.json`), JSON.stringify(report, null, 2) + '\n');
 console.log(JSON.stringify({
   item_files: byId.size, image_lines: imageLines, with_file: withFile, missing: missing.length, missing_in_r2: report.missing_pictures.in_r2,
   d1_live: live.length, d1_no_file: noFile.length, d1_pictures_not_listed: notListed.length, projects_live: liveProjects.length,
-  projects_missing: projectsMissing.length, r2_objects: r2List.length, r2_not_in_folder: Object.fromEntries(Object.entries(groups).map(([k, g]) => [k, `${g.count} (${(g.bytes / 1e6).toFixed(1)} MB)`])), tables, settings_keys: settingsKeys, parse_errors: parseErrors.length, filled: applied.length, cant_fill: cantFill.length,
+  projects_missing: projectsMissing.length, r2_objects: r2List.length, r2_not_in_folder: Object.fromEntries(Object.entries(groups).map(([k, g]) => [k, `${g.count} (${(g.bytes / 1e6).toFixed(1)} MB)`])), tables, settings_keys: settingsKeys, parse_errors: parseErrors.length, filled: applied.length, cant_fill: cantFill.length, extras: { ...extras, failed: extras.failed.length },
 }, null, 2));
