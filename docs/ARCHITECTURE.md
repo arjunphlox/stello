@@ -47,6 +47,7 @@ Moved out of `CLAUDE.md` on 2026-12-02 so it loads only when needed. The one-par
 | `apple/Stello/StelloShareMac/` | "Stello" in the Mac Share menu: leaves a request in the App Group inbox (`SafariSaveInbox`, with `text` and `picture` entries) and tells the app, which saves and writes the folder file. The extension never opens the folders itself |
 | `apple/Stello/StelloWidgets/OpenStelloLockWidget.swift` | Lock Screen "Stello" widget (a tap opens the app), in the shared StelloWidgets bundle |
 | `apple/Stello/Stello/AppIdentity.swift` + `apple/Stello/Dev/` | Two app identities. **Release** builds are the real Stello (`com.arjunphlox.Stello`, App Group `group.com.arjunphlox.Stello`, iCloud). **Debug** builds are **Stello Dev** (`com.arjunphlox.Stello.dev`, extensions under it, App Group `group.com.arjunphlox.Stello.dev`, `stello-dev://` links, amber icon, no iCloud and no web sync) with their own settings and folder list. Debug-only build settings point at the `Dev/` entitlements and icon. Install on devices only from Release; Debug is for compile checks, tests, simulator and test copies |
+| `apple/Stello/*/PrivacyInfo.xcprivacy` | Apple privacy manifests, one per target (app, StelloShare, StelloShareMac, StelloSafari, StelloWidgets): no tracking, no collected data; declares UserDefaults (CA92.1, 1C8F.1) and file dates (C617.1, 3B52.1). Update when code starts using another required-reason API. `ITSAppUsesNonExemptEncryption` = NO lives in `Stello/Info.plist` |
 
 ## Maintenance Scripts
 
