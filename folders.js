@@ -195,9 +195,17 @@
 
   // Safari has no folder picker: the Stello Safari extension opens the folders added in the
   // Stello app instead (folder-bridge.js), and they read and write the same way.
-  const bridge = window.StelloFolderBridge && window.StelloFolderBridge.present ? window.StelloFolderBridge : null;
-  const fromApp = typeof window.showDirectoryPicker !== 'function' && !!bridge;
-  const supported = typeof window.showDirectoryPicker === 'function' || fromApp;
+  const picker = typeof window.showDirectoryPicker === 'function';
+  const findBridge = () => (window.StelloFolderBridge && window.StelloFolderBridge.present ? window.StelloFolderBridge : null);
+  let bridge = picker ? null : findBridge();
+  let fromApp = !!bridge;
+  let supported = picker || fromApp;
+  /** Safari: waits up to `ms` for the extension to mark the page (it can come late on iPhone/iPad). */
+  async function detect(ms) {
+    if (supported || !window.StelloFolderBridge) return supported;
+    if (await window.StelloFolderBridge.wait(ms)) { bridge = findBridge(); fromApp = !!bridge; supported = fromApp; }
+    return supported;
+  }
   let appProblem = null;
   let folders = [];          // [{ id, name, handle, addedAt, takesSaves, count, scannedAt, status, error }]
   let indexes = {};          // folderId → { id, files: { path: { id, mtime, size, ent? } } }
@@ -1483,7 +1491,7 @@
 
   root.StelloFolders = {
     readCanvasFiles, readCanvasFile, writeCanvasFile, trashCanvasFile, canWriteCanvases, itemPath,
-    supported, fromApp, appProblem: () => appProblem, load, list, add, replace, remove, reconnect, rescan: scan, foldersFor, agoLabel,
+    get supported() { return supported; }, get fromApp() { return fromApp; }, detect, appProblem: () => appProblem, load, list, add, replace, remove, reconnect, rescan: scan, foldersFor, agoLabel,
     setSavesFolder, itemChanged, itemDeleted, syncLibrary, setLibrary, setIngest,
     holds, state, putBack, plainFiles, heldVersion: () => heldVersion, items, itemsVersion: () => itemsVersion, pic, picFile, unsaved: unsavedState, retryUnsaved,
   };

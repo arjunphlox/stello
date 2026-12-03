@@ -16,16 +16,29 @@
  *   - A file iCloud hasn't downloaded to this device is never waited on: reading it fails
  *     with `stelloNotDownloaded`, and the extension asks iCloud for it meanwhile.
  *
- * Browser only: `window.StelloFolderBridge` = { present, folders(), handle(id, name) }.
- * `present` is false when the extension isn't installed or isn't allowed on this site.
+ * Browser only: `window.StelloFolderBridge` = { present, wait(ms), folders(), handle(id, name) }.
+ * `present` is false when the extension isn't installed or isn't allowed on this site (yet).
  */
 (function () {
   'use strict';
   if (typeof window === 'undefined') return;
 
-  const tag = document.documentElement.dataset.stelloExtension;
-  // 0.2 and up answer folder listing, batch reads and writes.
-  const present = !!tag && parseFloat(tag) >= 0.2;
+  // The extension's page script marks the page (0.2 and up answer folder listing, batch reads
+  // and writes). On iPhone and iPad, Safari can add the script after this file has run (seen
+  // on a reload, Dec 3 2026), so the mark is read each time and `wait` gives it a moment.
+  const isPresent = () => {
+    const tag = document.documentElement.dataset.stelloExtension;
+    return !!tag && parseFloat(tag) >= 0.2;
+  };
+  function wait(ms) {
+    if (isPresent()) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      const obs = new MutationObserver(() => { if (isPresent()) done(true); });
+      const timer = setTimeout(() => done(isPresent()), ms);
+      function done(v) { obs.disconnect(); clearTimeout(timer); resolve(v); }
+      obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-stello-extension'] });
+    });
+  }
 
   // ---------------------------------------------------------- messages to the extension
 
@@ -370,7 +383,13 @@
 
   /** The folders added in the Stello app: [{ id, name }] in the app's order, or { error }. */
   async function folders() {
-    const r = await ask({ cmd: 'folders' }, 15000);
+    // The extension's background part may still be starting (iPhone, iPad): ask up to 3 times.
+    let r = {};
+    for (let i = 0; i < 3; i++) {
+      r = await ask({ cmd: 'folders' }, 15000);
+      if (!r.error) break;
+      await new Promise((ok) => setTimeout(ok, 600));
+    }
     if (r.error) return { error: r.error };
     return (r.folders || []).map((f) => ({ id: String(f.id).toLowerCase(), appId: f.id, name: f.name }));
   }
@@ -382,5 +401,5 @@
     return open.get(key);
   }
 
-  window.StelloFolderBridge = { present, folders, handle, ask };
+  window.StelloFolderBridge = { get present() { return isPresent(); }, wait, folders, handle, ask };
 })();
