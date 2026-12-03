@@ -23,14 +23,14 @@ struct ContentView: View {
     }
 
     /// The header count is the whole library, even while only the newest weeks are loaded.
-    /// On the Mac it is the cards the one rule shows (`FolderShow`): items with a file in
+    /// With folders it is the cards the one rule shows (`FolderShow`): items with a file in
     /// the added folders, read in or not, plus files Stello can't read.
     private var libraryCount: Int {
         if FolderSources.showsOnlyFolders { return folderSources.shownCount }
         return libraryWindow?.count(loaded: allItems.count) ?? allItems.count
     }
 
-    /// Stello shows only what's in the added folders (grid part 1, Mac). SwiftData stays as
+    /// Stello shows only what's in the added folders (Mac, iPad, iPhone). SwiftData stays as
     /// the safety copy for now; Settings › Folders lists anything in it no folder holds.
     @State private var folderSources = FolderSources.shared
     private var shownItems: [Item] {
@@ -55,12 +55,14 @@ struct ContentView: View {
         return true
     }
 
-    /// Why the grid is empty when the folders hold nothing (Mac).
+    /// Why the grid is empty when the folders hold nothing.
     @ViewBuilder private var folderEmptyNote: some View {
         if FolderSources.showsOnlyFolders, shownItems.isEmpty {
-            Text(folderSources.folders.isEmpty
-                 ? "Stello shows the items in your folders. Add a folder in Settings › Folders."
-                 : "Your folders hold no Stello items yet.")
+            let waiting = folderSources.sharedAwaitingAccess.first
+            Text(waiting.map { "Your other device uses \($0.place). Allow access to it in Settings › Folders." }
+                 ?? (folderSources.folders.isEmpty
+                     ? "Stello shows the items in your folders. Add a folder in Settings › Folders."
+                     : "Your folders hold no Stello items yet."))
                 .font(.karst(.body))
                 .foregroundStyle(theme.textSecondary)
                 .multilineTextAlignment(.center)

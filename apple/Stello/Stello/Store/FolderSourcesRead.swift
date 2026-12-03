@@ -131,6 +131,11 @@ extension FolderSources {
     /// Ids (lowercased) of every item this device holds.
     func haveIDs() -> Set<String> {
         guard let container = modelContainer else { return [] }
+        return Self.libraryIDs(container)
+    }
+
+    /// The ids (lowercased) of every item the library holds. Safe off the main thread.
+    nonisolated static func libraryIDs(_ container: ModelContainer) -> Set<String> {
         var d = FetchDescriptor<Item>()
         d.propertiesToFetch = [\.id]
         return Set(((try? ModelContext(container).fetch(d)) ?? []).map { $0.id.uuidString.lowercased() })

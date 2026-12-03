@@ -220,6 +220,23 @@ struct FolderSourcesSection: View {
                     .foregroundStyle(theme.textSecondary)
                 }
             }
+            // Added on another Mac, iPad or iPhone: this device needs access once.
+            ForEach(sources.sharedAwaitingAccess) { shared in
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(shared.name)
+                            .font(.karst(.body))
+                            .foregroundStyle(theme.textPrimary)
+                        Text("Added on another device · \(shared.place)")
+                            .font(.karst(.caption))
+                            .foregroundStyle(theme.textSecondary)
+                    }
+                    Spacer(minLength: 8)
+                    Button("Allow access") { replacing = nil; picking = true }
+                        .buttonStyle(.borderless)
+                        .foregroundStyle(theme.accentColor)
+                }
+            }
             Button("Add folder") { replacing = nil; picking = true }
             if let message {
                 Text(message).font(.karst(.caption)).foregroundStyle(theme.textSecondary)

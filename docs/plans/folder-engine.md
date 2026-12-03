@@ -97,3 +97,10 @@ The library is every folder the person adds, merged into one grid. Settings list
 - Stello never moves or trashes the person's own files; new items are written as Stello files like any save.
 - Written notes (Arjun, Nov 28): a Markdown note with about 50 words or more of its own writing (links, headings and code not counted) shows as an item itself. Stello adds its header at the top of that same file; the note's text and its own front-matter keys (Obsidian `aliases`, `created`, …) are kept, and its `tags` become subject tags. Front matter Stello can't keep safely (nested maps, multi-line values, a key Stello uses for something else) leaves the file untouched. The note's web addresses still become items, also when it changes later. Mostly-link notes, text files, sheets and exports stay hidden. The id comes from the note's path (SHA-256), the same on web and Mac. Any header key Stello doesn't write is now kept on every later write.
 - Next (chunk 2): images and PDFs, once the PDF and cover questions are answered.
+
+## Folder-only finish, step 4: iPad and iPhone (Dec 3 2026)
+
+- iPad and iPhone show only items with a file in an added folder, like the Mac (`FolderSources.showsOnlyFolders` is on for every Apple device). Items that exist only in a library copy (from the web or the sync bridge) no longer show; Settings › Folders lists them with "Add them to <folder>".
+- The iCloud Drive folders in each device's list are shared through iCloud's key-value store (`stello.folders.shared`, names and places only). A folder added on one device shows on the others as "Added on another device · Allow access" (Apple needs a pick on each device). Removing it on one device forgets it on the others; files are never touched. Folders outside iCloud Drive stay on their own device.
+- Files iCloud hasn't downloaded keep their last known entry and are asked for (scanner, PR #178); the index is kept in Application Support and shows at launch before any read. The library-id check behind "not read yet" cards now runs off the main thread.
+- Only the device that made a change writes it (`FolderWriteObserver`, PR #178).

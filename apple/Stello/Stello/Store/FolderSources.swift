@@ -26,8 +26,9 @@ import UIKit
 /// The same item in two folders shows once and lists both (Arjun, Nov 28 2026).
 /// Removing a folder only forgets it: the folder and its files are never touched.
 ///
-/// The folder list is kept on this device for now; sharing it between Mac, iPad and
-/// iPhone through iCloud (Arjun's pick) comes with the next part.
+/// Each device keeps its own folder list (each needs its own access), and the iCloud
+/// Drive folders in it are shared between Mac, iPad and iPhone (`shared`, Arjun's pick):
+/// a folder added on one device shows on the others as "Allow access".
 @Observable
 @MainActor
 final class FolderSources {
@@ -111,6 +112,8 @@ final class FolderSources {
     /// Set at launch (FolderWriteObserver.start): where items made from files are saved.
     @ObservationIgnored var modelContainer: ModelContainer?
     private(set) var roots: [UUID: URL] = [:]
+    /// Bumped when the shared folder list changes, so Folders and the empty grid redraw.
+    var sharedRevision = 0
     private static let defaultsKey = "stello.folderSources"
 
     private init() {
@@ -129,6 +132,7 @@ final class FolderSources {
         }
         rebuildLookup()
         unsavedCount = pendingWrites.count
+        startSharing()
     }
 
     // MARK: - Reads
@@ -186,6 +190,7 @@ final class FolderSources {
         folders.append(folder)
         roots[folder.id] = picked(url, for: folder.id)
         persist()
+        share(folder)
         SafariBridge.publishBookmarks()  // the Safari extension reads the same folders
         rescan(folder.id)
         return .added
@@ -203,6 +208,7 @@ final class FolderSources {
         folders[i].writable = true
         roots[id] = picked(url, for: id)
         persist()
+        share(folders[i])
         SafariBridge.publishBookmarks()  // the Safari extension reads the same folders
         rescan(id)
         return .added
@@ -210,6 +216,12 @@ final class FolderSources {
 
     /// Forgets a folder. Its files stay exactly as they are.
     func remove(_ id: UUID) {
+        if let folder = folders.first(where: { $0.id == id }) { unshare(folder) }
+        forget(id)
+    }
+
+    /// Forgets a folder on this device only (also when another device removed it).
+    func forget(_ id: UUID) {
         let wasSaves = savesFolderID == id
         folders.removeAll { $0.id == id }
         // The next folder in the list takes new saves.
@@ -368,6 +380,7 @@ final class FolderSources {
     @ObservationIgnored private var plainCache: [UUID: Item] = [:]
     @ObservationIgnored private var haveCache: Set<String>?
     @ObservationIgnored var haveStale = true
+    @ObservationIgnored private var fetchingHave = false
 
     /// The plain card for an item id, when the item is one (ItemCardView, ContentView).
     func plain(for itemID: UUID) -> PlainFile? { plainByID[itemID] }
@@ -377,7 +390,20 @@ final class FolderSources {
         guard Self.showsOnlyFolders else { if !plainItems.isEmpty { plainItems = [] }; return }
         // The library's ids are fetched again only after a folder read (not after each write:
         // a new save is in the grid's own items, which ContentView checks).
-        if haveStale || haveCache == nil, modelContainer != nil { haveCache = haveIDs(); haveStale = false }
+        // Fetched off the main thread (iPhone, Dec 3 2026): until it's back, the last list is
+        // used (none yet: only files that can't be read show as plain cards).
+        if haveStale || haveCache == nil, let container = modelContainer, !fetchingHave {
+            fetchingHave = true
+            haveStale = false
+            Task.detached(priority: .utility) {
+                let ids = Self.libraryIDs(container)
+                await MainActor.run {
+                    self.haveCache = ids
+                    self.fetchingHave = false
+                    self.refreshPlain()
+                }
+            }
+        }
         let have = haveCache
         var byID: [UUID: PlainFile] = [:]
         var items: [Item] = []
@@ -458,18 +484,14 @@ final class FolderSources {
     /// True when an added folder holds a Stello file for the item: only those show (grid part 1).
     func holds(_ itemID: UUID) -> Bool { held.contains(itemID.uuidString.lowercased()) }
 
-    /// Stello shows only what's in the added folders. On the Mac for now (part 1); iPad and
-    /// iPhone follow in part 2 and still show the whole library.
+    /// Stello shows only what's in the added folders, on Mac, iPad and iPhone (folder-only
+    /// plan step 4, Dec 3 2026). The library copy stays as the safety copy until step 6.
     static var showsOnlyFolders: Bool {
-        #if os(macOS)
         #if DEBUG
         // Screenshot runs use a throwaway store with sample items and no folders.
         if ProcessInfo.processInfo.arguments.contains("-screenshotCleanStore") { return false }
         #endif
         return true
-        #else
-        return false
-        #endif
     }
 
     // MARK: - Helpers
@@ -878,5 +900,104 @@ nonisolated enum FolderScanner {
             }
         }
         return (.success(out, changed), found, waiting, broken)
+    }
+}
+
+// MARK: - The folder list shared between Mac, iPad and iPhone
+
+/// iCloud Drive folders added on any Apple device show on the others (decided Nov 28 2026,
+/// built Dec 3 2026 with plan step 4). Only names and iCloud Drive places are shared, through
+/// iCloud's small key-value store: each device still asks for access once (Apple requires
+/// the person to pick a folder on each device). Removing a folder on one device forgets it
+/// on the others too; its files are never touched. Folders outside iCloud Drive (a Mac-only
+/// folder, Dropbox) stay on the device that added them: the other devices can't reach them
+/// at the same place.
+extension FolderSources {
+    /// One shared folder, keyed by its place ("iCloud Drive/Stello Library").
+    struct SharedFolder: Codable, Equatable, Identifiable {
+        var id: String { place }
+        var place: String
+        var name: String
+        /// When it was last added or removed on any device.
+        var changedAt: Date
+        var removed: Bool?
+    }
+
+    nonisolated static let sharedKey = "stello.folders.shared"
+
+    /// Only iCloud Drive folders: the same place on every Apple device.
+    nonisolated static func isShareable(_ place: String) -> Bool {
+        place == "iCloud Drive" || place.hasPrefix("iCloud Drive/")
+    }
+
+    /// The shared list as iCloud holds it now.
+    var sharedFolders: [SharedFolder] {
+        guard let data = NSUbiquitousKeyValueStore.default.data(forKey: Self.sharedKey),
+              let list = try? JSONDecoder().decode([SharedFolder].self, from: data) else { return [] }
+        return list
+    }
+
+    /// Shared folders this device hasn't been given access to yet ("Allow access" in Folders).
+    var sharedAwaitingAccess: [SharedFolder] {
+        _ = sharedRevision  // redraws when the list changes
+        let here = Set(folders.map(\.displayPath))
+        return sharedFolders.filter { $0.removed != true && !here.contains($0.place) }
+    }
+
+    private func saveShared(_ list: [SharedFolder]) {
+        guard let data = try? JSONEncoder().encode(list) else { return }
+        NSUbiquitousKeyValueStore.default.set(data, forKey: Self.sharedKey)
+        NSUbiquitousKeyValueStore.default.synchronize()
+        sharedRevision += 1
+    }
+
+    func share(_ folder: Folder) {
+        guard Self.isShareable(folder.displayPath) else { return }
+        var list = sharedFolders.filter { $0.place != folder.displayPath }
+        list.append(.init(place: folder.displayPath, name: folder.name, changedAt: Date()))
+        saveShared(list)
+    }
+
+    func unshare(_ folder: Folder) {
+        guard Self.isShareable(folder.displayPath) else { return }
+        var list = sharedFolders.filter { $0.place != folder.displayPath }
+        list.append(.init(place: folder.displayPath, name: folder.name, changedAt: Date(), removed: true))
+        saveShared(list)
+    }
+
+    /// At launch: listen for changes from the other devices and bring both lists in step.
+    func startSharing() {
+        NotificationCenter.default.addObserver(
+            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+            object: NSUbiquitousKeyValueStore.default, queue: .main
+        ) { _ in
+            Task { @MainActor in FolderSources.shared.mergeShared() }
+        }
+        NSUbiquitousKeyValueStore.default.synchronize()
+        mergeShared()
+    }
+
+    /// A folder removed on another device after it was added here is forgotten here too.
+    /// A folder this device has that the list doesn't (added before sharing existed, or
+    /// added again here after an older removal) joins the list.
+    func mergeShared() {
+        var list = sharedFolders
+        var changed = false
+        for folder in folders where Self.isShareable(folder.displayPath) {
+            if let entry = list.first(where: { $0.place == folder.displayPath }) {
+                if entry.removed == true, entry.changedAt > folder.addedAt {
+                    folderLog.notice("folder \(folder.name, privacy: .public) was removed on another device")
+                    forget(folder.id)
+                } else if entry.removed == true {
+                    list.removeAll { $0.place == folder.displayPath }
+                    list.append(.init(place: folder.displayPath, name: folder.name, changedAt: folder.addedAt))
+                    changed = true
+                }
+            } else {
+                list.append(.init(place: folder.displayPath, name: folder.name, changedAt: folder.addedAt))
+                changed = true
+            }
+        }
+        if changed { saveShared(list) } else { sharedRevision += 1 }
     }
 }
