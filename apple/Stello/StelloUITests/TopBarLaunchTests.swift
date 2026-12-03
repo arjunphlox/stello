@@ -3,8 +3,9 @@ import XCTest
 /// Folders and the View pill must be on screen however Stello opens (Arjun, Dec 3 2026:
 /// a launch into a saved view filled the Stello card and hid both on iPhone, PR #192).
 /// Run on the iPhone simulator before merging Apple changes to the top bar:
-/// `xcodebuild test -scheme StelloUITests -destination 'platform=iOS Simulator,id=<iPhone simulator id>'`
-/// (`xcrun simctl list devices`; a name alone can miss when the simulator's iOS isn't the latest).
+/// `xcodebuild test -scheme StelloUITests -destination 'platform=iOS Simulator,name=iPhone 18 Pro,OS=27.3'`
+/// (~2 min with the build). Use a simulator on the SDK's iOS: on iOS 27.0 the widget extension
+/// crashes at launch (missing AppIntents symbol) and fails the run.
 /// Not part of the Stello scheme, so builds, installs and unit test runs don't include it.
 final class TopBarLaunchTests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
