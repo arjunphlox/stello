@@ -969,7 +969,19 @@ struct TimeGridView: View {
             guard w >= 44 else { continue }
             let size: CGFloat = g.kind == .day ? 11 : g.kind == .week ? 12 : 13
             let color = g.kind == .day ? theme.textDim.opacity(0.5) : theme.textPrimary.opacity(0.5)
-            let text = ctx.resolve(Text(g.text).font(.karst(size: size)).foregroundStyle(color))
+            var text = ctx.resolve(Text(g.text).font(.karst(size: size)).foregroundStyle(color))
+            // a label may wrap between words, never inside one: when a word is wider than the box, months shorten ("October" -> "Oct")
+            if g.kind != .day {
+                let aw = max(1, w - 18)
+                func fits(_ t: String) -> Bool {
+                    t.split(separator: " ").allSatisfy { ctx.resolve(Text(String($0)).font(.karst(size: size))).measure(in: CGSize(width: .infinity, height: .infinity)).width <= aw }
+                }
+                if text.measure(in: CGSize(width: .infinity, height: .infinity)).width > aw, !fits(g.text) {
+                    var short = g.text
+                    for (i, m) in TimeGridDates.months.enumerated() { short = short.replacingOccurrences(of: m, with: TimeGridDates.months3[i]) }
+                    if short != g.text { text = ctx.resolve(Text(short).font(.karst(size: size)).foregroundStyle(color)) }
+                }
+            }
             let topIn = y0 - 18 >= f.minY && y0 <= f.maxY
             let botIn = y1 >= f.minY && y1 + 18 <= f.maxY
             let at: CGPoint?
