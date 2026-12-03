@@ -27,7 +27,7 @@ case "$MODE" in
   *) echo "mode must be archive or upload" >&2; exit 1 ;;
 esac
 
-VERSION="$(xcodebuild -version | head -1)"
+VERSION="$(xcodebuild -version | sed -n 1p)"
 case "$VERSION" in
   *beta*|*Beta*) echo "Refusing: $XCODE_APP is a beta ($VERSION)." >&2; exit 1 ;;
 esac
