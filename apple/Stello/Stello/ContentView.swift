@@ -55,6 +55,15 @@ struct ContentView: View {
         return true
     }
 
+    /// Screenshot runs: `-screenshotFirstRun` shows the welcome whatever folders are added.
+    private static var firstRunShot: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("-screenshotFirstRun")
+        #else
+        return false
+        #endif
+    }
+
     /// Why the grid is empty when the folders hold nothing. (No folder at all shows the
     /// full-screen `FirstRunWelcome` instead of the grid.)
     @ViewBuilder private var folderEmptyNote: some View {
@@ -94,7 +103,7 @@ struct ContentView: View {
     var body: some View {
         Group {
             // No folder yet: a folder is required, so the welcome is all there is (first run).
-            if FolderSources.showsOnlyFolders, folderSources.folders.isEmpty {
+            if FolderSources.showsOnlyFolders && folderSources.folders.isEmpty || Self.firstRunShot {
                 FirstRunWelcome()
             } else if isRegular {
                 regularLayout

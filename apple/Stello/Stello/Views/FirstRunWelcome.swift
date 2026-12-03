@@ -24,19 +24,68 @@ struct FirstRunWelcome: View {
     private var waiting: FolderSources.SharedFolder? { sources.sharedAwaitingAccess.first }
     private var buttonHeight: CGFloat { StelloLayout.isPhone ? 44 : 36 }
 
+    #if os(macOS)
+    private let inset = StelloLayout.calendarFrameInset
+    private let radius = StelloLayout.calendarFrameRadius
+    /// As on the Cover: the window buttons sit in the top bar's row, the card starts below it.
+    private let top = StelloLayout.calendarFrameTop + StelloLayout.pillHeight + StelloLayout.calendarFrameInset
+    #else
+    private let inset = TimeGridView.inset
+    private let radius = TimeGridView.radius
+    private let top = TimeGridView.inset
+    #endif
+
+    /// The Cover's Stello card (TimeGridView `drawStelloTitle`), filling the window: accent
+    /// fill, "Stello" in its card units at the bottom left, a tagline at the bottom right.
+    /// The welcome's words and buttons sit at the top left, in the card's ink.
     var body: some View {
-        ZStack {
-            theme.background.ignoresSafeArea()
-            ScrollView {
-                card
-                    .frame(maxWidth: 440)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 32)
-                    .frame(maxWidth: .infinity)
-                    .containerRelativeFrame(.vertical, alignment: .center) { h, _ in h }
+        GeometryReader { geo in
+            let card = CGSize(width: max(0, geo.size.width - 2 * inset), height: max(0, geo.size.height - top - inset))
+            // Card units, as on the Cover: 200 across the longer side, title 11, padding 4.
+            let u = max(card.width, card.height) / 200
+            let pad = max(20, 4 * u)
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: radius, style: .continuous).fill(theme.accentColor)
+                ScrollView {
+                    welcome
+                        .frame(maxWidth: 440, alignment: .leading)
+                        .padding(.horizontal, pad)
+                        .padding(.top, pad)
+                        .padding(.bottom, 11 * u + 2 * pad)   // clear of the Stello title
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicators(.hidden)
+                VStack {
+                    Spacer()
+                    HStack(alignment: .lastTextBaseline) {
+                        Text("Stello")
+                            .font(.karst(size: 11 * u))
+                            .tracking(-0.03 * 11 * u)
+                            .foregroundStyle(ink)
+                        Spacer(minLength: 12)
+                        if 11 * u >= 30 {
+                            Text("Saved, not forgotten")
+                                .font(.karst(size: max(11, 3 * u)))
+                                .foregroundStyle(ink.opacity(0.55))
+                        }
+                    }
+                    .padding(.horizontal, pad)
+                    .padding(.bottom, max(12, 3 * u))
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
-            .scrollBounceBehavior(.basedOnSize)
+            .frame(width: card.width, height: card.height)
+            .offset(x: inset, y: top)
         }
+        .background(theme.background.ignoresSafeArea())
+        #if os(macOS)
+        // The app's own window chrome: no title bar, the window buttons in the card's corner.
+        .ignoresSafeArea(edges: .top)
+        .background(MacWindowConfigurator())
+        .onAppear { WindowChromeController.shared.calendarChrome = true }
+        #endif
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
             finish(url)
@@ -46,97 +95,48 @@ struct FirstRunWelcome: View {
         #endif
     }
 
-    /// One Stello card: the imageless cover (neutral surface, glyph, title on the dark top
-    /// fade, place pill bottom right), then the words and the two buttons.
-    private var card: some View {
+    private var ink: Color { theme.accentContrast }
+
+    private var welcome: some View {
         VStack(alignment: .leading, spacing: 0) {
-            cover
-            VStack(alignment: .leading, spacing: 0) {
-                Text(waiting.map { "Your other device keeps your library in \($0.place). Let this \(Self.deviceName) open it too." }
-                     ?? "Stello keeps every save as a file in one folder you own. Make it in iCloud Drive and your Mac, iPad and iPhone share it.")
-                    .font(.karst(.body))
-                    .foregroundStyle(theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 16)
+            Text(waiting == nil ? "Make your Stello Library" : "Your library is in iCloud Drive")
+                .font(.karst(size: StelloLayout.isPhone ? 28 : 32, weight: .medium))
+                .tracking(-0.4)
+                .foregroundStyle(ink)
+                .padding(.bottom, 10)
+            Text(waiting.map { "Your other device keeps it in \($0.place). Let this \(Self.deviceName) open it too." }
+                 ?? "Stello keeps every save as a file in one folder you own. Make it in iCloud Drive and your Mac, iPad and iPhone share it.")
+                .font(.karst(size: StelloLayout.isPhone ? 17 : 15))
+                .foregroundStyle(ink.opacity(0.75))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 20)
 
-                Button(waiting == nil ? "Make “\(Self.folderName)”" : "Allow access") {
-                    if waiting == nil { make() } else { picking = true }
-                }
-                .buttonStyle(WelcomeButtonStyle(height: buttonHeight, filled: true))
-
-                Button(waiting == nil ? "Use a folder I already have…" : "Make a new one instead") {
-                    if waiting == nil { picking = true } else { make() }
-                }
-                .buttonStyle(WelcomeButtonStyle(height: buttonHeight, filled: false))
-                .padding(.top, 6)
-
-                if let message {
-                    Text(message)
-                        .font(.karst(.callout))
-                        .foregroundStyle(theme.textSecondary)
-                        .padding(.top, 10)
-                } else if sources.unsavedCount > 0 {
-                    let n = sources.unsavedCount
-                    Label("\(n) save\(n == 1 ? " is" : "s are") waiting. They go in as soon as the folder is made.",
-                          systemImage: "circle.fill")
-                        .labelStyle(WaitingLabelStyle(dot: theme.accentColor))
-                        .font(.karst(.callout))
-                        .foregroundStyle(theme.textSecondary)
-                        .padding(.top, 10)
-                }
+            Button(waiting == nil ? "Make “\(Self.folderName)”" : "Allow access") {
+                if waiting == nil { make() } else { picking = true }
             }
-            .padding(16)
-        }
-        .background(theme.backgroundSubtle)
-        .clipShape(RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous).stroke(theme.borderSubtle, lineWidth: 1))
-    }
+            .buttonStyle(WelcomeButtonStyle(height: buttonHeight, filled: true))
 
-    /// The item card's imageless cover (`ItemCardView.glyphSurface` + title fade + pill).
-    private var cover: some View {
-        ZStack {
-            theme.mode == .light ? theme.borderSubtle : theme.surfaceRaised
-            Image(systemName: "folder")
-                .font(.system(size: 40, weight: .regular))
-                .foregroundStyle(theme.textDim)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: StelloLayout.isPhone ? 200 : 240)
-        .overlay(alignment: .top) {
-            ZStack(alignment: .topLeading) {
-                LinearGradient(colors: [.black.opacity(0.82), .black.opacity(0.45), .black.opacity(0)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: 110)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(waiting == nil ? "Make your Stello Library" : "Your library is in iCloud Drive")
-                        .font(.karst(.title, weight: .medium))
-                        .foregroundStyle(Color(white: 0.93))
-                    Text("Welcome to Stello")
-                        .font(.karst(.footnote, weight: .medium))
-                        .foregroundStyle(Color(white: 0.93).opacity(0.65))
-                }
-                .shadow(color: .black.opacity(0.4), radius: 2)
-                .padding(14)
+            Button(waiting == nil ? "Use a folder I already have…" : "Make a new one instead") {
+                if waiting == nil { picking = true } else { make() }
             }
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-            .allowsHitTesting(false)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            Text(waiting?.place ?? "iCloud Drive/\(Self.folderName)")
-                .font(.karst(size: 12, weight: .medium))
-                .lineLimit(1)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 3)
-                .background(Color.white.opacity(0.22))
-                .background { Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
-                .foregroundStyle(.white)
-                .clipShape(Capsule())
-                .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 0.5))
-                .padding(10)
-        }
-    }
+            .buttonStyle(WelcomeButtonStyle(height: buttonHeight, filled: false))
+            .padding(.top, 8)
 
-    private static let cardRadius: CGFloat = 4
+            if let message {
+                Text(message)
+                    .font(.karst(.callout))
+                    .foregroundStyle(ink.opacity(0.75))
+                    .padding(.top, 12)
+            } else if sources.unsavedCount > 0 {
+                let n = sources.unsavedCount
+                Text("\(n) save\(n == 1 ? " is" : "s are") waiting. They go in as soon as the folder is made.")
+                    .font(.karst(.callout))
+                    .foregroundStyle(ink.opacity(0.75))
+                    .padding(.top, 12)
+            }
+        }
+        .frame(maxWidth: 360, alignment: .leading)
+    }
 
     private static var deviceName: String {
         #if os(macOS)
@@ -255,22 +255,15 @@ private struct WelcomeButtonStyle: ButtonStyle {
     let filled: Bool
 
     func makeBody(configuration: Configuration) -> some View {
+        let ink = theme.accentContrast
         configuration.label
             .font(.karst(size: StelloLayout.isPhone ? 17 : 14, weight: .medium))
-            .foregroundStyle(filled ? theme.accentContrast : theme.accentColor)
+            .foregroundStyle(filled ? theme.accentColor : ink)
+            .padding(.horizontal, 16)
             .frame(maxWidth: .infinity, minHeight: height)
-            .background(filled ? theme.accentColor : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(Rectangle())
+            .background(filled ? ink : .clear, in: Capsule())
+            .overlay { if !filled { Capsule().stroke(ink.opacity(0.35), lineWidth: 1) } }
+            .contentShape(Capsule())
             .opacity(configuration.isPressed ? 0.75 : 1)
-    }
-}
-
-private struct WaitingLabelStyle: LabelStyle {
-    let dot: Color
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Circle().fill(dot).frame(width: 7, height: 7).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
-            configuration.title
-        }
     }
 }
