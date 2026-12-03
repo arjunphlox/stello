@@ -68,8 +68,8 @@ enum StelloLayout {
     static let headerScrollFadeDistance: CGFloat = 48
     /// Pill sizes (Arjun, Dec 3 2026). Mac and iPad: 36, Safari's toolbar size, 14 text,
     /// 14 side padding. iPhone: iA Writer's iPhone sizes, measured from his iPhone 16 Pro
-    /// screenshot, because 36 was too small for fingers: top pills 44 tall with 17 text
-    /// and 16 side padding, bottom bar buttons 48.
+    /// screenshot, because 36 was too small for fingers: 44 tall with 17 text and 16
+    /// side padding. Every iPhone pill is 44, the bottom bar too (Arjun: one size, 44).
     #if os(iOS)
     static let isPhone = UIDevice.current.userInterfaceIdiom == .phone
     #else
@@ -82,9 +82,9 @@ enum StelloLayout {
     static let floatingSearchBarHeight: CGFloat = pillHeight
     /// Bottom control bar icon buttons — round pills on Mac and iPad.
     static let controlBarButtonSize: CGFloat = pillHeight
-    /// iPhone: iA Writer's bottom buttons, 48, with 19pt symbols (measured glyphs: search 19, plus 16).
-    static let compactControlBarHeight: CGFloat = isPhone ? 48 : pillHeight
-    static let compactControlBarButtonSize: CGFloat = isPhone ? 48 : pillHeight
+    /// iPhone: the same 44 pill, with iA Writer's 19pt symbols (measured glyphs: search 19, plus 16).
+    static let compactControlBarHeight: CGFloat = pillHeight
+    static let compactControlBarButtonSize: CGFloat = pillHeight
     static let compactControlBarSymbolSize: CGFloat = isPhone ? 19 : 16
     /// iPhone: gap between Dynamic Island / notch and the sticky header card.
     /// The top is the one edge that adds gutter + safe area (as on the web).
