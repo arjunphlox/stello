@@ -93,7 +93,22 @@ nonisolated enum FolderFiles {
             // bringing in a copy from another device. Ask iCloud for a turn, then write again.
             guard FileManager.default.fileExists(atPath: url.path) else { throw error }
             folderLog.notice("write refused, trying again with iCloud's turn: \(url.lastPathComponent, privacy: .public) [\(iCloudState(url), privacy: .public)]: \(error.localizedDescription, privacy: .public)")
-            try coordinatedWrite(data, to: url)
+            do {
+                try coordinatedWrite(data, to: url)
+            } catch {
+                // Dec 1 2026 on the Mac: replacing an existing file (a safe write puts a new
+                // file over the old one) was refused while creating files still worked.
+                // Try writing into the existing file itself, then a swap: new copy first,
+                // old file removed, new copy given its name. Each step is logged, so the
+                // Mac log shows which way works.
+                do {
+                    try inPlaceWrite(data, to: url)
+                    folderLog.notice("wrote in place: \(url.lastPathComponent, privacy: .public)")
+                } catch {
+                    try swapWrite(data, to: url)
+                    folderLog.notice("wrote by swap: \(url.lastPathComponent, privacy: .public)")
+                }
+            }
         }
         return stat(url) ?? Stat(modified: Date().timeIntervalSince1970, size: data.count)
     }
@@ -104,6 +119,42 @@ nonisolated enum FolderFiles {
                                          .ubiquitousItemIsDownloadingKey, .ubiquitousItemHasUnresolvedConflictsKey, .isWritableKey]
         guard let v = try? url.resourceValues(forKeys: keys) else { return "no info" }
         return "icloud \(v.isUbiquitousItem ?? false), status \(v.ubiquitousItemDownloadingStatus?.rawValue ?? "-"), uploading \(v.ubiquitousItemIsUploading ?? false), downloading \(v.ubiquitousItemIsDownloading ?? false), conflicts \(v.ubiquitousItemHasUnresolvedConflicts ?? false), writable \(v.isWritable ?? false)"
+    }
+
+    /// Overwrites the file's own bytes (no new file put over it), coordinated with iCloud.
+    static func inPlaceWrite(_ data: Data, to url: URL) throws {
+        var coordError: NSError?
+        var writeError: Error?
+        NSFileCoordinator(filePresenter: nil).coordinate(writingItemAt: url, options: [], error: &coordError) { target in
+            do {
+                let handle = try FileHandle(forWritingTo: target)
+                defer { try? handle.close() }
+                try handle.truncate(atOffset: 0)
+                try handle.write(contentsOf: data)
+                try handle.synchronize()
+            } catch { writeError = error }
+        }
+        if let e = coordError ?? writeError {
+            folderLog.notice("in-place write refused too: \(url.lastPathComponent, privacy: .public): \(e.localizedDescription, privacy: .public)")
+            throw e
+        }
+    }
+
+    /// Writes a new copy beside the file, removes the old file, then names the copy. If the
+    /// old file can't be removed, the copy is removed and the old file stays as it was.
+    static func swapWrite(_ data: Data, to url: URL) throws {
+        let fm = FileManager.default
+        let temp = url.deletingLastPathComponent().appendingPathComponent(".\(url.lastPathComponent).stello-new")
+        try? fm.removeItem(at: temp)
+        try data.write(to: temp, options: .withoutOverwriting)
+        do {
+            try fm.removeItem(at: url)
+        } catch {
+            try? fm.removeItem(at: temp)
+            folderLog.notice("swap refused (old file can't be removed): \(url.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)")
+            throw error
+        }
+        try fm.moveItem(at: temp, to: url)
     }
 
     /// A write coordinated with iCloud Drive (and anything else presenting the file).

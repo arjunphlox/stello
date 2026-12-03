@@ -125,10 +125,11 @@ extension FolderSources {
         }
         unread[id] = list
         Self.saveUnread(id, list)
+        if added > 0 { haveStale = true; refreshPlain() }   // files read in: their plain cards become items
     }
 
     /// Ids (lowercased) of every item this device holds.
-    private func haveIDs() -> Set<String> {
+    func haveIDs() -> Set<String> {
         guard let container = modelContainer else { return [] }
         var d = FetchDescriptor<Item>()
         d.propertiesToFetch = [\.id]

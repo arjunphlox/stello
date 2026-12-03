@@ -92,6 +92,10 @@ nonisolated struct TimeGridLayout {
 
     private(set) var year = 0
     private(set) var hasStello = false
+    /// A saved view (Arjun, Dec 2 2026): every year that holds its saves, one row each,
+    /// newest on top. Empty for All (one year on the stage).
+    private(set) var yearRows: [YearRow] = []
+    struct YearRow: Equatable { let year: Int; let top: CGFloat; let bottom: CGFloat }
     private(set) var header = CGSize(width: column, height: column)
     private(set) var cards: [Card] = []
     private(set) var groups: [Group] = []
@@ -226,18 +230,28 @@ nonisolated struct TimeGridLayout {
         hash = Self.buildHash(self.cards.map(\.rect))
     }
 
+    /// The year whose row is nearest world y (a saved view), else the year on show.
+    func year(atY y: CGFloat) -> Int {
+        yearRows.min { max(0, $0.top - y, y - $0.bottom) < max(0, $1.top - y, y - $1.bottom) }?.year ?? year
+    }
+
     /// The kind box at a world x (the nearest one), for the pill.
     func band(at x: CGFloat) -> Band? {
         bands.min { abs(($0.x0 + $0.x1) / 2 - x) - ($0.x1 - $0.x0) / 2 < abs(($1.x0 + $1.x1) / 2 - x) - ($1.x1 - $1.x0) / 2 }
     }
 
     /// `frameSize`: the inside of the screen frame, so the Stello card has its shape.
-    init(entries: [Entry], year: Int, now: Date, frameSize: CGSize) {
+    /// `allYears`: a saved view lays out every year its entries fall in, one row each,
+    /// newest on top, left edges lined up, without the Stello card.
+    init(entries: [Entry], year: Int, now: Date, frameSize: CGSize, allYears: Bool = false) {
         typealias D = TimeGridDates
         let col = Self.column, gap = Self.gap
         self.year = year
         let home = D.homeWeek(now)
-        let isHome = year == home.year
+        let isHome = year == home.year && !allYears
+        let years: [Int] = allYears
+            ? Array(Set(entries.map { D.isoWeek($0.date).year })).sorted(by: >)
+            : [year]
         let hw = col
         let hh = hw * max(0.3, frameSize.height / max(1, frameSize.width))   // not rounded: it fills its box exactly
         header = CGSize(width: hw, height: hh)
@@ -262,14 +276,14 @@ nonisolated struct TimeGridLayout {
             var down: CGFloat = 0
         }
         struct Week { let w: Int; let mon: Date; let sun: Date; var x0: CGFloat; var x1: CGFloat; let c0: Int; let c1: Int }
-        struct Row { var cols: [Col] = []; var weeks: [Week] = []; var width: CGFloat = 0; var up: CGFloat = 0; var down: CGFloat = 0; var y: CGFloat = 0 }
+        struct Row { var year = 0; var cols: [Col] = []; var weeks: [Week] = []; var width: CGFloat = 0; var up: CGFloat = 0; var down: CGFloat = 0; var y: CGFloat = 0 }
 
         // One row for the whole year (Arjun, Dec 1 2026, web), so it reads left to right
         // like a timeline. Only days with saves get a column; empty days and weeks take
         // no room. The Stello day (this week's Thursday) keeps its column.
-        var rows = [Row()]
-        var xs: [CGFloat] = [0]
-        var cur: [(w: Int, mon: Date, x0: CGFloat, c0: Int)?] = [nil]
+        var rows = (years.isEmpty ? [year] : years).map { var r = Row(); r.year = $0; return r }
+        var xs: [CGFloat] = Array(repeating: 0, count: rows.count)
+        var cur: [(w: Int, mon: Date, x0: CGFloat, c0: Int)?] = Array(repeating: nil, count: rows.count)
         var stello: (r: Int, c: Int)?
         func closeWeek(_ r: Int) {
             guard let k = cur[r] else { return }
@@ -277,15 +291,16 @@ nonisolated struct TimeGridLayout {
             xs[r] += Self.weekGap - gap   // room for each week's box
             cur[r] = nil
         }
-        let n = D.weeks(in: year)
-        for w in 1...max(1, n) {
-            let mon = D.monday(year: year, week: w)
+        for r in rows.indices {
+          let ry = rows[r].year
+          let n = D.weeks(in: ry)
+          for w in 1...max(1, n) {
+            let mon = D.monday(year: ry, week: w)
             for d in 0..<7 {
                 let day = D.add(days: d, to: mon)
                 let list = byDay[D.dayKey(day)] ?? []
                 let isStelloDay = isHome && w == home.week && d == 3
                 guard !list.isEmpty || isStelloDay else { continue }
-                let r = 0
                 if let k = cur[r], k.w != w { closeWeek(r) }
                 if cur[r] == nil { cur[r] = (w, mon, xs[r], rows[r].cols.count) }
                 if let k = cur[r], rows[r].cols.count > k.c0, let prev = rows[r].cols.last, D.month(prev.day) != D.month(day) { xs[r] += Self.weekGap - gap }   // a new month mid-week: room for both months' boxes
@@ -294,15 +309,18 @@ nonisolated struct TimeGridLayout {
                 rows[r].cols.append(cl)
                 xs[r] += col + gap
             }
+          }
         }
         for r in rows.indices { closeWeek(r); rows[r].width = max(0, xs[r] - Self.weekGap) }
         let rc = 0
         hasStello = stello != nil
 
-        // Horizontal: the Stello column (or each row's middle) on x = 0.
+        // Horizontal: the Stello column (or each row's middle) on x = 0. A saved view's
+        // years share one left edge, so they read as a timeline.
+        let widest = rows.map(\.width).max() ?? 0
         for r in rows.indices {
             let dx: CGFloat
-            if let stello, stello.r == r { dx = -(rows[r].cols[stello.c].x + rows[r].cols[stello.c].width / 2) } else { dx = -rows[r].width / 2 }
+            if let stello, stello.r == r { dx = -(rows[r].cols[stello.c].x + rows[r].cols[stello.c].width / 2) } else { dx = -(allYears ? widest : rows[r].width) / 2 }
             for c in rows[r].cols.indices { rows[r].cols[c].x += dx }
             for w in rows[r].weeks.indices { rows[r].weeks[w].x0 += dx; rows[r].weeks[w].x1 += dx }
         }
@@ -331,13 +349,16 @@ nonisolated struct TimeGridLayout {
             rows[r].up = up
             rows[r].down = down
         }
+        // years far enough apart for their month names when zoomed out
+        let rowGap = allYears ? Self.rowGap * 2.5 : Self.rowGap
         rows[rc].y = 0
         for r in stride(from: rc - 1, through: 0, by: -1) {
-            rows[r].y = rows[r + 1].y - rows[r + 1].up - Self.rowGap - rows[r].down
+            rows[r].y = rows[r + 1].y - rows[r + 1].up - rowGap - rows[r].down
         }
         for r in stride(from: rc + 1, to: rows.count, by: 1) {
-            rows[r].y = rows[r - 1].y + rows[r - 1].down + Self.rowGap + rows[r].up
+            rows[r].y = rows[r - 1].y + rows[r - 1].down + rowGap + rows[r].up
         }
+        if allYears { yearRows = rows.map { YearRow(year: $0.year, top: $0.y - $0.up, bottom: $0.y + $0.down) } }
 
         var cards: [Card] = [], groups: [Group] = []
         var minX = CGFloat.infinity, maxX = -CGFloat.infinity, minY = CGFloat.infinity, maxY = -CGFloat.infinity
@@ -379,7 +400,7 @@ nonisolated struct TimeGridLayout {
             func close() {
                 if let r = run, runHasSaves {
                     groups.append(Group(kind: .month, x: r.x0, width: r.x1 - r.x0, top: r.top, bottom: r.bot,
-                                        text: D.months[r.m], short: D.months[r.m], start: r.start))
+                                        text: D.months[r.m] + (allYears ? " \(row.year)" : ""), short: D.months[r.m], start: r.start))
                 }
                 run = nil
             }
@@ -448,6 +469,13 @@ nonisolated struct TimeGridLayout {
     func card(at p: CGPoint) -> Int? {
         cards(in: CGRect(x: p.x - 1, y: p.y - 1, width: 2, height: 2)).first { cards[$0].rect.contains(p) }
     }
+}
+
+/// One save as the jump menu and the view counts need it (id lowercased).
+nonisolated struct TimeGridSave: Sendable, Equatable {
+    let slug: String
+    let id: String
+    let date: Date
 }
 
 /// A month in the jump menu: how many saves, and the newest one to fly to.

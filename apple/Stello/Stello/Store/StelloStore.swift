@@ -2,8 +2,12 @@ import Foundation
 import SwiftData
 
 enum StelloStore {
-    static let appGroupID = "group.com.arjunphlox.Stello"
-    static let cloudKitContainerID = "iCloud.com.arjunphlox.Stello"
+    static let appGroupID = AppIdentity.appGroup
+    static let cloudKitContainerID = AppIdentity.cloudKitContainer
+    /// Stello Dev keeps its library on this device only: no CloudKit (see AppIdentity).
+    private static var cloudKit: ModelConfiguration.CloudKitDatabase {
+        AppIdentity.isDev ? .none : .private(cloudKitContainerID)
+    }
 
     /// The app's own container, set at launch, for work that runs without a window
     /// (App Intents: Shortcuts, Siri, Spotlight).
@@ -57,7 +61,7 @@ enum StelloStore {
         let config = ModelConfiguration(
             schema: schema,
             groupContainer: .identifier(appGroupID),
-            cloudKitDatabase: .private(cloudKitContainerID)
+            cloudKitDatabase: cloudKit
         )
         return try ModelContainer(for: schema, configurations: [config])
     }
@@ -79,7 +83,7 @@ enum StelloStore {
     static func makeLocalContainer() throws -> ModelContainer {
         _ = coverAspectTracking
         let schema = Schema([Item.self, ItemImage.self, Snippet.self, LocalAttachment.self])
-        let config = ModelConfiguration(schema: schema, cloudKitDatabase: .private(cloudKitContainerID))
+        let config = ModelConfiguration(schema: schema, cloudKitDatabase: cloudKit)
         return try ModelContainer(for: schema, configurations: [config])
     }
 

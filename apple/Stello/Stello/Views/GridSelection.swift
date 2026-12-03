@@ -53,6 +53,7 @@ final class GridSelection {
     }
 
     func toggle(_ item: Item) {
+        guard item.modelContext != nil else { return }   // a plain card (FolderShow) isn't an item
         wantsAll = false
         if ids.contains(item.id) { ids.remove(item.id) } else { ids.insert(item.id); Feel.tap(.tick) }
         anchor = item.id
@@ -87,7 +88,8 @@ final class GridSelection {
 
     /// The grid's items changed (filters, search, more loaded, deletes).
     func gridChanged(_ items: [Item]) {
-        shownItems = items
+        // Plain cards (folder files Stello can't read yet) are never selected or acted on.
+        shownItems = items.filter { $0.modelContext != nil }
         if wantsAll, isActive { set(Set(items.map(\.id))) } else { prune() }
     }
 

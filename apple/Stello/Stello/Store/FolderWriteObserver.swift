@@ -63,6 +63,11 @@ final class FolderWriteObserver {
         defer { running = false }
         // Share-sheet saves already wrote their file: take those first, so they aren't written twice.
         FolderSources.shared.adoptExtensionWrites()
+        // Once a day: can every folder still be written to? (plan step 2)
+        FolderSources.shared.dailyWriteCheck()
+        // Writes a folder refused earlier (or that had nowhere to go): try them again.
+        FolderSources.shared.oweCatchUpOnce(context: container.mainContext)
+        await FolderSources.shared.writePending(context: container.mainContext)
         repeat {
             again = false
             let tokenData = UserDefaults.standard.data(forKey: Self.tokenKey)
@@ -71,7 +76,7 @@ final class FolderWriteObserver {
                 UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: Self.sinceKey)
                 return
             }
-            let scanned: ([(UUID, Change)], Data?)
+            let scanned: ([(UUID, Change)], Set<UUID>, Data?)
             do {
                 scanned = try await Task.detached(priority: .utility, operation: {
                     try Self.scan(container: container, after: tokenData, since: Date(timeIntervalSince1970: since))
@@ -80,15 +85,33 @@ final class FolderWriteObserver {
                 folderLog.error("history read failed: \(String(describing: error), privacy: .public)")
                 return
             }
-            let (changes, last) = scanned
+            let (all, imported, last) = scanned
+            // Changes that only arrived through iCloud from another Apple device: that device
+            // wrote its own file (the folders are shared through iCloud Drive), so writing it
+            // again here doubles the work. On Dec 2 2026 the Mac's image pass changed ~7,900
+            // items and the iPhone rewrote every file on its main thread, which made it crawl.
+            // Kept: a new item no folder here has a file for yet (made on a device with no
+            // folder added), so it still becomes a file.
+            let changes = all.filter { change in
+                guard imported.contains(change.0) else { return true }
+                return change.1 == .changed && FolderSources.shared.canWrite && !Self.hasFile(change.0)
+            }
+            if all.count != changes.count {
+                folderLog.info("history: \(all.count - changes.count) change(s) from other devices left to them")
+            }
             if !changes.isEmpty {
                 folderLog.info("history: \(changes.count) item change(s), can write: \(FolderSources.shared.canWrite)")
             }
             if let last { UserDefaults.standard.set(last, forKey: Self.tokenKey) }
-            // Nothing to write to: just move the history position on.
-            guard FolderSources.shared.canWrite, !changes.isEmpty else { continue }
+            // Nothing to write to: remember what is owed, then move the history position on.
+            guard FolderSources.shared.canWrite, !changes.isEmpty else {
+                FolderSources.shared.owe(changes.filter { $0.1 == .changed }.map(\.0))
+                continue
+            }
             let sources = FolderSources.shared
             let context = container.mainContext
+            sources.beginWriteBatch()
+            defer { sources.endWriteBatch() }
             for (id, kind) in changes {
                 switch kind {
                 case .deleted:
@@ -105,8 +128,16 @@ final class FolderWriteObserver {
 
     nonisolated enum Change: Sendable, Equatable { case changed, deleted }
 
-    /// Item changes after `tokenData` (latest wins per item) and the newest history token.
-    nonisolated private static func scan(container: ModelContainer, after tokenData: Data?, since: Date) throws -> ([(UUID, Change)], Data?) {
+    /// A folder here already holds this item's file (known from the folder index or a
+    /// past write; no disk read, so it stays cheap for thousands of items).
+    private static func hasFile(_ id: UUID) -> Bool {
+        let sources = FolderSources.shared
+        return !sources.locations(for: id).isEmpty || sources.written[id.uuidString.lowercased()] != nil
+    }
+
+    /// Item changes after `tokenData` (latest wins per item), the items whose every change
+    /// came through iCloud from another Apple device, and the newest history token.
+    nonisolated private static func scan(container: ModelContainer, after tokenData: Data?, since: Date) throws -> ([(UUID, Change)], Set<UUID>, Data?) {
         let context = ModelContext(container)
         context.autosaveEnabled = false
         var descriptor = HistoryDescriptor<DefaultHistoryTransaction>()
@@ -128,12 +159,17 @@ final class FolderWriteObserver {
             idFor[pid] = .some(id)
             return id
         }
+        var local = Set<UUID>()
+        var isImport = false
         func note(_ id: UUID, _ c: Change) {
             if latest[id] == nil { order.append(id) }
             latest[id] = c
+            if !isImport { local.insert(id) }
         }
         for transaction in transactions {
             last = transaction.token
+            // CloudKit's own author, as SyncBridge reads it.
+            isImport = transaction.author?.hasPrefix("NSCloudKitMirroringDelegate") == true
             for change in transaction.changes {
                 switch change {
                 case .insert(let insert as DefaultHistoryInsert<Item>):
@@ -149,6 +185,8 @@ final class FolderWriteObserver {
                 }
             }
         }
-        return (order.compactMap { id in latest[id].map { (id, $0) } }, last.flatMap { try? JSONEncoder().encode($0) })
+        return (order.compactMap { id in latest[id].map { (id, $0) } },
+                Set(order).subtracting(local),
+                last.flatMap { try? JSONEncoder().encode($0) })
     }
 }

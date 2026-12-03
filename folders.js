@@ -199,19 +199,26 @@
   const duringScan = new Map();
 
   let held = new Set();
-  let heldVersion = 0;   // goes up whenever the set of items the folders hold changes
+  let heldVersion = 0;   // goes up whenever the set of items the folders hold or can't read changes
+  let brokenSig = '';
   function emit() {
     lookup = buildLookup(folders, indexes);
+    // The one rule (folder-show.js): an item shows when a readable Stello file for it is in
+    // an added folder; a Stello file that can't be read shows as a plain card.
     const next = new Set();
-    for (const [id, locs] of lookup) if (locs.some((l) => !l.found)) next.add(String(id).toLowerCase());
-    if (next.size !== held.size || [...next].some((id) => !held.has(id))) heldVersion++;
+    if (S) for (const it of S.shown(folders, indexes).items) next.add(it.id);
+    else for (const [id, locs] of lookup) if (isLibraryId(id) && locs.some((l) => !l.found)) next.add(String(id).toLowerCase());
+    const bsig = Object.values(indexes).map((ix) => Object.keys((ix && ix.broken) || {}).sort().join('|')).join('/');
+    if (next.size !== held.size || [...next].some((id) => !held.has(id)) || bsig !== brokenSig) heldVersion++;
     held = next;
+    brokenSig = bsig;
     document.dispatchEvent(new CustomEvent('stello:folderschange'));
   }
 
   function load() {
     if (!ready) {
       ready = (async () => {
+        try { await showLib(); } catch (e) { console.warn('[folders] could not load the show rule', e); }
         try {
           const [f, ix] = await Promise.all([getAll('folders'), getAll('indexes')]);
           folders = f || [];
@@ -304,6 +311,13 @@
     if (!reader) reader = import(new URL('lib/folder-read.js', document.baseURI).href);
     return reader;
   }
+  let shower = null;
+  let S = null;   // the loaded rule, once ready
+  /** The one rule for what shows (src/lib/folder-show.js), shared with the Apple apps. */
+  function showLib() {
+    if (!shower) shower = import(new URL('lib/folder-show.js', document.baseURI).href).then((m) => (S = m));
+    return shower;
+  }
   let ingester = null;
   /** The shared reader of the person's own files (src/lib/folder-ingest.js). */
   function ingestLib() {
@@ -329,8 +343,13 @@
     // On a folder's first read only new items are taken, never edits.
     const unread = { ...((indexes[folderId] && indexes[folderId].unread) || {}) };
     const prevFound = (indexes[folderId] && indexes[folderId].found) || {};
+    const prevBroken = (indexes[folderId] && indexes[folderId].broken) || {};
     const ingest = !!folder.ingest;
     const files = {};
+    // Stello files that can't be read: they show as plain cards (the one rule, folder-show.js).
+    const broken = {};
+    let R = null;
+    try { R = await showLib(); } catch (e) { console.warn('[folders] could not load the show rule', e); }
     // The person's own files (part 3, when the folder reads them): unchanged ones keep
     // their links; changed ones are marked stale and read in full by ingestFolder.
     const found = {};
@@ -348,7 +367,7 @@
       await Promise.all(batch.map(async ({ path, handle }) => {
         try {
           const file = await handle.getFile();
-          if (!path.endsWith('.md')) { maybeFound(path, file); return; }
+          if (!/\.md$/i.test(path)) { maybeFound(path, file); return; }
           const old = prev[path];
           const isEntity = /^(people|places)\//.test(path);
           // A written note Stello made into an item: still read for the links it lists.
@@ -360,8 +379,15 @@
           }
           const kept = prevFound[path];
           if (kept && kept.mtime === file.lastModified && kept.size === file.size && !kept.stale) { if (ingest) found[path] = kept; return; }
+          const was = prevBroken[path];
+          if (was && was.mtime === file.lastModified && was.size === file.size) { broken[path] = was; return; }
           const head = await file.slice(0, 4096).text();
-          const id = headerId(head);
+          const kind = R ? R.fileKind(path, head) : (headerId(head) ? { item: headerId(head) } : null);
+          if (kind && kind.broken) {
+            broken[path] = { reason: kind.broken, modified: file.lastModified, mtime: file.lastModified, size: file.size };
+            return;
+          }
+          const id = kind && (kind.item || kind.entity);
           if (!id) { maybeFound(path, file); return; }
           const entry = { id, mtime: file.lastModified, size: file.size };
           if (isEntity) entry.ent = headerEntity(head);
@@ -369,14 +395,18 @@
           changed.add(id);
           if (isLibraryId(id)) unread[path] = unread[path] || (firstRead ? 0 : 1);
           if (self && self === id) maybeFound(path, file);
-        } catch { /* unreadable file: skip */ }
+        } catch {
+          // A Stello file that can't be opened still shows, as a plain card.
+          const kind = R && R.fileKind(path, null);
+          if (kind && kind.broken) broken[path] = { reason: kind.broken, modified: 0 };
+        }
       }));
     };
     const walk = async (dir, prefix) => {
       for await (const [name, handle] of dir.entries()) {
         if (handle.kind === 'directory') {
           if (!skipDir(name)) await walk(handle, `${prefix}${name}/`);
-        } else if ((name.endsWith('.md') && !name.startsWith('.')) || (ingest && ingestFile(name))) {
+        } else if ((/\.md$/i.test(name) && !name.startsWith('.')) || (ingest && ingestFile(name))) {
           pending.push({ path: `${prefix}${name}`, handle });
           if (pending.length >= 48) await flush();
         }
@@ -386,9 +416,12 @@
       await walk(folder.handle, '');
       await flush();
       // Writes and .trash moves Stello made while the read ran win over what it saw.
-      for (const [path, entry] of duringScan.get(folderId) || []) { if (entry) files[path] = entry; else delete files[path]; }
+      for (const [path, entry] of duringScan.get(folderId) || []) {
+        if (entry) files[path] = entry; else delete files[path];
+        delete broken[path];
+      }
       for (const path of Object.keys(unread)) if (!files[path]) delete unread[path];
-      indexes[folderId] = { id: folderId, files, found, unread };
+      indexes[folderId] = { id: folderId, files, found, unread, broken };
       folder.count = countItems(files);
       folder.scannedAt = Date.now();
       folder.status = 'granted';
@@ -408,6 +441,7 @@
       if (changed.size) mergeCopies(changed, folderId).catch((e) => console.warn('[folders] merge failed', e));
       if (folder.ingest) ingestFolder(folderId).catch((e) => console.warn('[folders] reading files failed', e));
       readFiles(folderId).catch((e) => console.warn('[folders] reading changed files failed', e));
+      if (unsaved.size) retryUnsaved().catch((e) => console.warn('[folders] writing owed changes failed', e));
     }
   }
 
@@ -492,6 +526,7 @@
     host = h;
     for (const f of folders) if (f.ingest && indexes[f.id]) ingestFolder(f.id).catch((e) => console.warn('[folders] reading files failed', e));
     for (const f of folders) if (indexes[f.id]) readFiles(f.id).catch((e) => console.warn('[folders] reading changed files failed', e));
+    if (unsaved.size) retryUnsaved().catch((e) => console.warn('[folders] writing owed changes failed', e));
   }
 
   /**
@@ -650,6 +685,7 @@
   function noteIndexed(folderId, path, id, stat) {
     const ix = indexes[folderId] || (indexes[folderId] = { id: folderId, files: {} });
     ix.files[path] = { ...(ix.files[path] || {}), id, mtime: stat.mtime, size: stat.size };
+    if (ix.broken) delete ix.broken[path];   // Stello just wrote a readable file there
     if (duringScan.has(folderId)) duringScan.get(folderId).set(path, ix.files[path]);
   }
 
@@ -722,9 +758,71 @@
     return { folderId: target.id, path: out.path };
   }
 
+  // ---------------------------------------------------------- changes not saved (plan step 2)
+
+  // Items whose change isn't in a folder file yet: a write failed, or no folder could take
+  // it (Chrome wants access again). The bottom bar shows a "not saved" pill while any are
+  // owed; they're written as soon as a folder can take them. Kept across reloads.
+  const UNSAVED_KEY = 'stello.folders.unsaved';
+  const unsaved = new Set((() => { try { return JSON.parse(localStorage.getItem(UNSAVED_KEY)) || []; } catch { return []; } })());
+  let lastWriteError = null;   // the last write error's name, e.g. NotAllowedError
+  function noteUnsaved(id, ok, err) {
+    const had = unsaved.has(id);
+    if (ok) unsaved.delete(id); else unsaved.add(id);
+    if (err) lastWriteError = err.name || 'Error';
+    if (!unsaved.size) lastWriteError = null;
+    if (had !== unsaved.has(id) || err) {
+      try { localStorage.setItem(UNSAVED_KEY, JSON.stringify([...unsaved])); } catch { /* storage full: kept in memory */ }
+      document.dispatchEvent(new CustomEvent('stello:folderschange'));
+    }
+  }
+
+  /** Writes every owed change again (the pill's "Try again", and after access comes back). */
+  function retryUnsaved() {
+    // Needs the library in memory (setLibrary) to know what each owed item holds now.
+    if (!unsaved.size || !host || !folders.some(writable)) return Promise.resolve(0);
+    return serial(async () => {
+      const W = await lib();
+      const byId = new Map();
+      if (host) for (const it of host.items()) if (it && it.id) byId.set(String(it.id), it);
+      let wrote = 0;
+      for (const id of [...unsaved]) {
+        const item = byId.get(id);
+        if (!item) { noteUnsaved(id, true); continue; }   // deleted since
+        try {
+          const r = await writeItem(item, W.fingerprint(item));
+          noteUnsaved(id, !!r);
+          if (r) wrote++;
+        } catch (e) { console.warn('[folders] write failed', id, e); noteUnsaved(id, false, e); }
+      }
+      if (wrote) emit();
+      return wrote;
+    });
+  }
+
+  /**
+   * The "not saved" pill: how many changes are owed, why, and the folder to fix.
+   * reason: 'needs-access' (allow access again), 'refused' (pick the folder again),
+   * 'unreachable' (moved or gone), 'error' (try again), 'waiting' (the library is still
+   * loading; they're written once it has).
+   */
+  function unsavedState() {
+    if (!unsaved.size || !folders.length) return { count: 0 };
+    const ordered = folders.slice().sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
+    const blocked = ordered.find((f) => f.status === 'needs-access') || ordered.find((f) => f.status === 'error');
+    const saves = savesFolder(folders);
+    const folder = blocked || saves || ordered[0];
+    const reason = blocked ? (blocked.status === 'needs-access' ? 'needs-access' : 'unreachable')
+      : lastWriteError === 'NotAllowedError' || lastWriteError === 'NoModificationAllowedError' ? 'refused'
+      : lastWriteError ? 'error' : 'waiting';
+    return { count: unsaved.size, reason, folderId: folder.id, folderName: folders.length > 1 && !blocked ? null : folder.name };
+  }
+
   /** An item was saved or edited in Stello. Writes it when what a file holds changed. */
   function itemChanged(item) {
-    if (!item || !item.id || !folders.some(writable)) return Promise.resolve(null);
+    if (!item || !item.id) return Promise.resolve(null);
+    // A folder is added but none can take writes right now: owe the change.
+    if (!folders.some(writable)) { if (folders.length) noteUnsaved(String(item.id), false); return Promise.resolve(null); }
     return serial(async () => {
       const W = await lib();
       // Turned on by syncLibrary first; items just made from a folder's files are written anyway.
@@ -734,10 +832,12 @@
       if (last && last.fp === fp) return null;
       try {
         const r = await writeItem(item, fp);
+        noteUnsaved(String(item.id), !!r);
         if (r) emit();
         return r;
       } catch (e) {
         console.warn('[folders] write failed', item.id, e);
+        noteUnsaved(String(item.id), false, e);
         return null;
       }
     });
@@ -767,7 +867,11 @@
         const fp = W.fingerprint(item);
         const last = known.get(item.id);
         if (last && last.fp === fp) continue;
-        try { if (await writeItem(item, fp)) wrote++; } catch (e) { console.warn('[folders] write failed', item.id, e); }
+        try {
+          const r = await writeItem(item, fp);
+          if (r) wrote++;
+          if (r || unsaved.has(String(item.id))) noteUnsaved(String(item.id), !!r);
+        } catch (e) { console.warn('[folders] write failed', item.id, e); noteUnsaved(String(item.id), false, e); }
         if (i % 200 === 199) await new Promise((r) => setTimeout(r, 0)); // stay out of the way of scrolling
       }
       if (wrote) emit();
@@ -976,6 +1080,27 @@
     return folders.some((f) => indexes[f.id]) ? 'ready' : 'reading';
   }
 
+  /**
+   * Plain cards (the one rule, folder-show.js): Stello files that can't be read, and, when
+   * `have` (the ids this browser's library holds) is given, item files whose item it doesn't
+   * hold yet. [{ folderId, folderName, path, title, reason, note, modified, id? }]
+   */
+  function plainFiles(have) {
+    if (!S) return [];
+    const out = S.shown(folders, indexes, have ? [...have] : []);
+    const named = (id) => (folders.find((f) => f.id === id) || {}).name || '';
+    const list = out.broken.map((b) => ({ ...b, folderName: named(b.folderId), title: S.plainTitle(b.path) }));
+    if (have) {
+      for (const it of out.items) {
+        if (it.have) continue;
+        const e = (indexes[it.folderId].files || {})[it.path] || {};
+        list.push({ id: it.id, folderId: it.folderId, folderName: named(it.folderId), path: it.path,
+          title: S.plainTitle(it.path), reason: 'not-read', note: 'Not read yet', modified: e.mtime || 0 });
+      }
+    }
+    return list;
+  }
+
   /** Writes items Stello's copy holds but no folder has into the new-saves folder. */
   function putBack(items) {
     return serial(async () => {
@@ -1008,6 +1133,6 @@
   root.StelloFolders = {
     supported, load, list, add, replace, remove, reconnect, rescan: scan, foldersFor, agoLabel,
     setSavesFolder, itemChanged, itemDeleted, syncLibrary, setLibrary, setIngest,
-    holds, state, putBack, heldVersion: () => heldVersion,
+    holds, state, putBack, plainFiles, heldVersion: () => heldVersion, unsaved: unsavedState, retryUnsaved,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

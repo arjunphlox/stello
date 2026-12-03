@@ -97,6 +97,20 @@
     }
     return out;
   }
+  // A saved view's years (ISO week years, newest first), or null for All.
+  function viewYears() {
+    if (!SHOWSET) return null;
+    const ys = new Set();
+    for (const it of App.items()) { if (!it.added_at || !SHOWSET.has(it.slug)) continue; const d = new Date(it.added_at); if (!isNaN(d)) ys.add(isoWeekYear(d)[0]); }
+    return ys.size ? [...ys].sort((a, b) => b - a) : null;
+  }
+  // The year under the camera: in a saved view, the row nearest the middle of the screen.
+  function yearInView() {
+    if (!L || !L.rows) return YEAR;
+    let best = L.rows[0], bd = Infinity;
+    for (const r of L.rows) { const d = Math.max(0, r.top - cam.y, cam.y - r.bot); if (d < bd) { bd = d; best = r; } }
+    return best.year;
+  }
   function yearsWithItems() {   // calendar months, newest first; each remembers its newest save
     const m = new Map();
     for (const it of App.items()) {
@@ -110,23 +124,27 @@
     const [hy, pw] = homeWeek(), isHome = YEAR === hy, now = today();
     const fw = VW - 2 * INSET, fh = VH - (TOP + BAR_H + INSET) - botGap();   // the Stello card's shape: the box it fills
     const HW = COL, HH = HW * Math.max(.3, fh / Math.max(1, fw));   // not rounded: it fills its box exactly
-    const byDay = new Map();
-    for (const e of itemsOfYear(YEAR)) { const k = dayKey(e.d); let l = byDay.get(k); if (!l) byDay.set(k, l = []); l.push(e); }
-    for (const l of byDay.values()) l.sort((a, b) => b.d - a.d);
     const stackH = list => list.reduce((s, e) => s + hOf(e.it), 0) + GAP * (list.length - 1);
     // One row for the whole year (Arjun, Dec 1 2026): days run left to right, oldest to
     // newest. Only days with saves get a column; empty days and weeks take no room.
     // The Stello day (this week's Thursday) keeps its column.
+    // A saved view shows every year that holds its saves, one row each, newest on top
+    // (Arjun, Dec 2 2026); All shows the year on show.
+    const multi = viewYears();
+    const years = multi || [YEAR];
     let sc = null;
-    let rows = [{ cols: [], weeks: [], x: 0, cur: null }];
+    let rows = years.map(y => ({ year: y, cols: [], weeks: [], x: 0, cur: null }));
     const closeWeek = R => { const k = R.cur; if (!k) return; const sun = new Date(k.mon); sun.setDate(k.mon.getDate() + 6); R.weeks.push({ w: k.w, mon: k.mon, sun, x0: k.x0, x1: R.x - GAP, c0: k.c0, c1: R.cols.length }); R.x += WEEK_GAP - GAP; R.cur = null; };
-    for (let w = 1, n = weeksIn(YEAR); w <= n; w++) {
-      const mon = mondayOf(YEAR, w);
+    for (const R of rows) {
+     const Y = R.year, byDay = new Map();
+     for (const e of itemsOfYear(Y)) { const k = dayKey(e.d); let l = byDay.get(k); if (!l) byDay.set(k, l = []); l.push(e); }
+     for (const l of byDay.values()) l.sort((a, b) => b.d - a.d);
+     for (let w = 1, n = weeksIn(Y); w <= n; w++) {
+      const mon = mondayOf(Y, w);
       for (let d = 0; d < 7; d++) {
         const day = new Date(mon); day.setDate(mon.getDate() + d);
-        const list = byDay.get(dayKey(day)) || null, home = isHome && w === pw && d === 3;
+        const list = byDay.get(dayKey(day)) || null, home = !multi && isHome && w === pw && d === 3;   // a saved view shows only its saves
         if (!list && !home) continue;
-        const R = rows[0];
         if (R.cur && R.cur.w !== w) closeWeek(R);
         if (!R.cur) R.cur = { w, mon, x0: R.x, c0: R.cols.length };
         const prev = R.cols.length > R.cur.c0 ? R.cols[R.cols.length - 1] : null;
@@ -135,12 +153,15 @@
         if (home) { c.stello = true; sc = c; R.home = true; }
         R.cols.push(c); R.x += COL + GAP;
       }
+     }
     }
     rows.forEach(R => { closeWeek(R); R.width = Math.max(0, R.x - WEEK_GAP); });
     rows = rows.filter(r => r.cols.length);
-    if (!rows.length) rows = [{ cols: [], weeks: [], width: 0 }];
-    const rc = sc ? rows.findIndex(r => r.home) : Math.floor((rows.length - 1) / 2);
-    rows.forEach((row, r) => { const dx = r === rc && sc ? -(sc.x + sc.w / 2) : -row.width / 2; row.cols.forEach(c => c.x += dx); row.weeks.forEach(w => { w.x0 += dx; w.x1 += dx; }); });
+    if (!rows.length) rows = [{ year: YEAR, cols: [], weeks: [], width: 0 }];
+    const rc = sc ? rows.findIndex(r => r.home) : multi ? 0 : Math.floor((rows.length - 1) / 2);
+    // A saved view's years start at the same left edge, so they read as a timeline.
+    const wMax = Math.max(...rows.map(r => r.width));
+    rows.forEach((row, r) => { const dx = r === rc && sc ? -(sc.x + sc.w / 2) : multi ? -wMax / 2 : -row.width / 2; row.cols.forEach(c => c.x += dx); row.weeks.forEach(w => { w.x0 += dx; w.x1 += dx; }); });
     // vertical: each column centred on its row's line; a row is as tall as its busiest day
     rows.forEach(row => {
       row.up = 0; row.down = 0;
@@ -155,8 +176,9 @@
       });
     });
     rows[rc].y = 0;
-    for (let r = rc - 1; r >= 0; r--) rows[r].y = rows[r + 1].y - rows[r + 1].up - ROWGAP - rows[r].down;
-    for (let r = rc + 1; r < rows.length; r++) rows[r].y = rows[r - 1].y + rows[r - 1].down + ROWGAP + rows[r].up;
+    const rg = multi ? ROWGAP * 2.5 : ROWGAP;   // years far enough apart for their month names when zoomed out
+    for (let r = rc - 1; r >= 0; r--) rows[r].y = rows[r + 1].y - rows[r + 1].up - rg - rows[r].down;
+    for (let r = rc + 1; r < rows.length; r++) rows[r].y = rows[r - 1].y + rows[r - 1].down + rg + rows[r].up;
 
     const cards = [], groups = [];
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -176,7 +198,7 @@
         groups.push({ k: 'wk', x: wk.x0, w: wk.x1 - wk.x0, top, bot, t: `${range} • Week ${wk.w}` });
       });
       let run = null;
-      const close = () => { if (run && run.any) groups.push({ k: 'mo', x: run.x0, w: run.x1 - run.x0, top: run.top, bot: run.bot, t: MONTHS[run.m] }); run = null; };
+      const close = () => { if (run && run.any) groups.push({ k: 'mo', x: run.x0, w: run.x1 - run.x0, top: run.top, bot: run.bot, t: MONTHS[run.m] + (multi ? ' ' + row.year : '') }); run = null; };
       row.cols.forEach(c => {
         const m = c.day.getMonth();
         if (!run || run.m !== m) { close(); run = { m, x0: c.x, x1: c.x + c.w, top: c.top, bot: c.bot, any: !!(c.list || c.stello) }; }
@@ -190,7 +212,8 @@
     const hdr = world.querySelector('.tg-hdr');
     hdr.style.cssText = sc ? `left:${-HW / 2}px;top:${-HH / 2}px;width:${HW}px;height:${HH}px` : 'display:none';
     hdr.setAttribute('aria-label', `Stello, ${App.items().length} saves`);
-    L = { HW, HH, stello: !!sc, cards, groups, hash, bySlug, bounds: { minX, maxX, minY, maxY }, count: App.items().length };
+    L = { HW, HH, stello: !!sc, cards, groups, hash, bySlug, bounds: { minX, maxX, minY, maxY }, count: App.items().length,
+      rows: multi ? rows.map(r => ({ year: r.year, y: r.y, top: r.y - r.up, bot: r.y + r.down })) : null };
     Lcal = L;
     if (VIEW === 'con') L = conLayout();
     else if (VIEW === 'kind') L = kindLayout();
@@ -278,7 +301,7 @@
       <div id="tg-ov"><div class="tg-oh">Stello<sup></sup></div><div class="tg-otg">${TAGS[0]}</div><div class="tg-ot"></div><div class="tg-groups"></div><div class="tg-pills"></div><div class="tg-cgs"></div></div>
       <div id="tg-top"><button id="tg-back" class="tg-tb" type="button" aria-label="Back to all saves" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="tg-label" type="button" aria-haspopup="menu" aria-expanded="false" title="Change view"><span class="ph"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="tg-yr" type="button" aria-haspopup="menu" aria-expanded="false" hidden><span class="ph"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
       <div id="tg-nav"><button id="tg-prev" class="tg-tb" type="button" aria-label="Older save" title="Older (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><button id="tg-next" class="tg-tb" type="button" aria-label="Newer save" title="Newer (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div>
-      <div id="tg-tr"><button id="tg-exp" type="button" aria-label="Export what the canvas shows" title="Export" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M8 8l4-4 4 4M6 13v5a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-5"/></svg></button></div>
+      <div id="tg-tr"><button id="tg-exp" type="button" aria-label="Export what the canvas shows" title="Export" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14.5V3M8.5 6.5 12 3l3.5 3.5M8.5 9.5h-1A2.5 2.5 0 0 0 5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12a2.5 2.5 0 0 0-2.5-2.5h-1"/></svg></button></div>
       <div id="tg-xmenu" role="menu" aria-label="Export"></div>
       <div id="tg-menu" role="menu" aria-label="Go to a time"></div>
       <div id="tg-a11y" class="sr-only" aria-live="polite"></div>
@@ -526,7 +549,7 @@
     if (VIEW === 'con') { main = CON.name; week = 'Free' + (CON.edited && !CON.id ? ' · not saved' : ''); }
     else { main = showName(); week = ARR_NAME[arr()]; }
     let sub = '';
-    if (VIEW === 'cal') sub = String(YEAR);
+    if (VIEW === 'cal') sub = String(yearInView());
     else if (VIEW === 'kind') { const bd = (L.bands || []).find(b => cam.x >= b.x0 - WEEK_GAP * 2 && cam.x <= b.x1 + WEEK_GAP * 2) || (L.bands || [])[0]; sub = bd ? bd.name : ''; }
     subPill.hidden = !sub;
     if (sub !== subShown) { subShown = sub; subPh.textContent = sub; subPill.title = VIEW === 'kind' ? 'Go to a kind' : 'Go to a time'; }
@@ -1090,8 +1113,13 @@
     // The view pill (Dec 2 2026): Cover, then Show (All or a saved view), then Arrange
     // (Time, Kind, Free; Free needs a view). Where to go lives on the pill after it.
     let h = `<button type="button" role="menuitemradio" aria-checked="${cover}" data-cover="1">Cover<span>${cover ? CHECK : ''}</span></button>`;
-    h += `<div class="yr">Show</div><button type="button" role="menuitemradio" aria-checked="${!cover && SHOW === 'all'}" data-show="all">All<span>${!cover && SHOW === 'all' ? CHECK : App.items().length}</span></button>`;
-    h += views.map(c => `<button type="button" role="menuitemradio" aria-checked="${c.id === SHOW}" data-show="${esc(c.id)}">${esc(c.name)}<span>${c.id === SHOW ? CHECK : ''}</span></button>`).join('');
+    // Each view's count is what it shows: its saves that are in the library on show
+    // (Arjun, Dec 2 2026). Unknown until the list has loaded once: left blank.
+    const shownSlugs = new Set(App.items().map(it => it.slug));
+    const countOf = c => { const l = S && S.slugsOf ? S.slugsOf(c.id) : null; if (!l) return ''; let n = 0; for (const s of l) if (shownSlugs.has(s)) n++; return String(n); };
+    const allOn = !cover && SHOW === 'all';
+    h += `<div class="yr">Show</div><button type="button" role="menuitemradio" aria-checked="${allOn}" data-show="all">All<span>${shownSlugs.size}${allOn ? CHECK : ''}</span></button>`;
+    h += views.map(c => `<button type="button" role="menuitemradio" aria-checked="${c.id === SHOW}" data-show="${esc(c.id)}">${esc(c.name)}<span>${countOf(c)}${c.id === SHOW ? CHECK : ''}</span></button>`).join('');
     h += `<form class="tg-save"><input type="text" maxlength="80" placeholder="New view" aria-label="New view name"><button type="submit">Add</button></form>`;
     h += `<div class="yr">Arrange</div>` + [['time', 'Time'], ['kind', 'Kind'], ['free', 'Free']].map(([k, t]) => {
       const off = k === 'free' && SHOW === 'all', on = !cover && arr() === k;
@@ -1111,7 +1139,12 @@
       App.toast && App.toast(`Added the view “${name}”`);
     });
     f.addEventListener('keydown', e => e.stopPropagation());
-    if (S && !buildMenu.asked) { buildMenu.asked = true; S.list().then(() => { if (menu.classList.contains('open') && S.known().length !== views.length) buildMenu(); }).catch(() => {}); }
+    // Once per opening: refresh the list (names and counts), then redraw if still open.
+    if (S && !buildMenu.asked) { buildMenu.asked = true; S.list().then(() => { const a = document.activeElement;
+      if (!menu.classList.contains('open') || !menu.querySelector('[data-show]') || (a && a.tagName === 'INPUT' && menu.contains(a))) return;   // closed, the other pill's menu, or typing a name
+      const key = a && menu.contains(a) ? a.dataset.show || a.dataset.arr || a.dataset.cover : null;
+      buildMenu();
+      const b = key && menu.querySelector(`[data-show="${CSS.escape(key)}"], [data-arr="${CSS.escape(key)}"], [data-cover="${CSS.escape(key)}"]`); if (b) b.focus({ preventScroll: true }); }).catch(() => {}); }
   }
   // The pill after the view pill: Time = Resume, Recent and the years (each a sub-menu
   // of its months, Arjun Nov 30 2026); Kind = the kinds.
@@ -1124,7 +1157,7 @@
       const years = new Map();
       for (const g of yearsWithItems()) { let y = years.get(g.y); if (!y) years.set(g.y, y = { n: 0, months: [] }); y.n += g.n; y.months.push(g); }
       menuYears = years;
-      for (const [y, v] of years) h += `<button type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-yr="${y}"${y === YEAR ? ' aria-current="true"' : ''}>${y === thisYear ? 'This year' : y}<span>${v.n}${ARROW}</span></button>`;
+      for (const [y, v] of years) h += `<button type="button" role="menuitem" aria-haspopup="menu" aria-expanded="false" data-yr="${y}"${y === yearInView() ? ' aria-current="true"' : ''}>${y === thisYear ? 'This year' : y}<span>${v.n}${ARROW}</span></button>`;
     } else if (VIEW === 'kind') {
       h += (L.bands || []).map((b, i) => `<button type="button" role="menuitem" data-band="${i}"${b.name === subShown ? ' aria-current="true"' : ''}>${esc(b.name)}<span>${b.list.length}</span></button>`).join('');
     }
@@ -1134,11 +1167,14 @@
   function showName() { if (SHOW === 'all') return 'All'; const S = store(), c = S && S.known().find(c => c.id === SHOW); return c ? c.name : (S && S.id() === SHOW ? S.name() : 'View'); }
   function refreshShow() {
     const S = store();
-    SHOWSET = SHOW !== 'all' && S && S.id() === SHOW ? new Set(S.cards().map(c => c.slug)) : SHOW !== 'all' ? new Set() : null;
+    // Every save in the view counts, placed or not (Free needs a spot; Time and Kind don't).
+    SHOWSET = SHOW !== 'all' && S && S.id() === SHOW ? new Set(S.slugs ? S.slugs() : S.cards().map(c => c.slug)) : SHOW !== 'all' ? new Set() : null;
   }
   // Show All or a saved view: the same cards, filtered where they stand.
   async function setShow(id) {
     const S = store();
+    // Leaving Cover (the filled Stello card) or an open save: the view shows, and its name on the pill.
+    if (zoomed && id !== 'all') { if (zoomed.i >= 0) leaveItem(); else unfill(); }
     if (id !== 'all' && S && S.id() !== id) { conSig = ''; await S.open(id); }
     SHOW = id; localStorage.setItem(SHOW_KEY, id);
     if (id === 'all' && VIEW === 'con') { setArrange('time'); return; }
@@ -1232,6 +1268,7 @@
     const r = hdrRect(); flyTo(0, 0, Math.min(cam.s, outS(r)) || outS(r), 700);
   }
   function setYear(y) {
+    if (L && L.rows && L.rows.some(r => r.year === y)) { YEAR = y; return; }   // a saved view: every year is already on the stage
     YEAR = y; clearCards();
     layout(); renderGroups();
     const [hy] = homeWeek();
@@ -1339,6 +1376,7 @@
     for (let i = 0; i < all.length; i++) { const d = all[i].added_at || ''; for (let j = 0; j < d.length; j++) { h ^= d.charCodeAt(j); h = Math.imul(h, 16777619); } }
     return all.length + ':' + (all[0] && all[0].slug) + ':' + (h >>> 0);
   }
+  const keep0 = () => zoomed && zoomed.i >= 0;
   function relayout(keepCam) {
     if (!active) return;
     const sig = itemsSig();
@@ -1348,6 +1386,8 @@
     if (VIEW === 'con' && sig === lastSig && keepCam && !(zoomed && zoomed.i >= 0)) { clearCards(); L = conLayout(); render(); drawOverlay(); return; }   // search: ghosts come and go
     if (sig === lastSig && keepCam) { rendered.forEach((r, i) => r.el.classList.toggle('miss', !!matchSet && !matchSet.has(L.cards[i].it.slug))); render(); shown = ''; scheduleLabel(); return; }
     lastSig = sig;
+    // Older saves streamed in: a view still showing an empty year moves to its newest save's.
+    if (SHOWSET && !keep0()) pickYear();
     // a filled save stays filled when more saves stream in (or a new one lands)
     const keep = zoomed && zoomed.i >= 0 ? zoomed.slug : null, keepFull = !!(zoomed && zoomed.full);
     if (keep) { setFull(false); zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); }
@@ -1809,7 +1849,8 @@
       if (VIEW === 'con') { reloadCon(); return; }
       if (SHOW === 'all') return;
       const before = SHOWSET ? SHOWSET.size : -1; refreshShow();
-      if (SHOWSET && SHOWSET.size !== before) { clearCards(); layout(); renderGroups(); apply(); shown = ''; scheduleLabel(); }
+      // The view's saves arrived (or changed): open on a year that holds them.
+      if (SHOWSET && SHOWSET.size !== before) { pickYear(); clearCards(); layout(); renderGroups(); apply(); shown = ''; scheduleLabel(); }
     });
     document.addEventListener('stello:canvas-focus', e => { const slug = e.detail && e.detail.slug; if (!slug) return; const go = () => { const i = L.bySlug.get(slug); if (i != null) { const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); } }; if (VIEW !== 'con') { html.classList.add('view-con'); setTimeout(go, 760); } else go(); });
     document.addEventListener('stello:results', () => { clearTimeout(relayT); relayT = setTimeout(() => relayout(true), 120); });

@@ -2,7 +2,37 @@ import Foundation
 import SwiftData
 #if os(macOS)
 import CoreGraphics
+#else
+import UIKit
 #endif
+
+/// When the long background passes (cover colours and words, AI summaries) may run on
+/// this device (Dec 2 2026). On iPhone they ran all the time the app was open, 1 item a
+/// second, with the main thread reading each cover and the on-device model warming the
+/// phone, while the Mac does the same work and iCloud brings its results over anyway.
+/// So the iPhone only does it while charging; any iPhone or iPad holds off in Low Power
+/// Mode or when hot. The Mac always may. What you save or open is still handled at once.
+@MainActor
+enum BackgroundBudget {
+    static var allowsLongWork: Bool {
+        #if os(macOS)
+        return true
+        #else
+        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil { return true }
+        let info = ProcessInfo.processInfo
+        if info.isLowPowerModeEnabled { return false }
+        if info.thermalState == .serious || info.thermalState == .critical { return false }
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return true }
+        let device = UIDevice.current
+        if !device.isBatteryMonitoringEnabled { device.isBatteryMonitoringEnabled = true }
+        switch device.batteryState {
+        case .charging, .full: return true
+        case .unknown: return true   // the simulator
+        default: return false
+        }
+        #endif
+    }
+}
 
 /// The background pass that reads every item's cover once with `ImageInsights` (Dec 1
 /// 2026, Apple apps only). Never part of an import or a save: it starts after launch,
@@ -27,6 +57,10 @@ enum ImageInsightsPass {
         let context = ModelContext(container)
         context.autosaveEnabled = false
         while !Task.isCancelled {
+            guard BackgroundBudget.allowsLongWork else {
+                try? await Task.sleep(for: idleCheck)
+                continue
+            }
             let worked = await drain(context: context)
             if !worked { try? await Task.sleep(for: idleCheck) }
         }
@@ -56,7 +90,7 @@ enum ImageInsightsPass {
             lastSave = .now
         }
         for id in ids {
-            if Task.isCancelled { break }
+            if Task.isCancelled || !BackgroundBudget.allowsLongWork { break }
             guard let item = context.model(for: id) as? Item, item.imageInsightsVersion < current else { continue }
             switch cover(of: item) {
             case .waiting:

@@ -17,6 +17,8 @@ nonisolated struct CanvasAPI: Sendable {
         let name: String?
         let rev: Int
         let cards: Int?
+        /// The view's saves (Dec 2 2026), so the view menu can count them without opening it.
+        let slugs: [String]?
     }
 
     private struct ProjectBody: Decodable { let project: CanvasProject }

@@ -7,7 +7,7 @@ import SafariServices
 ///   Stello app leaves in the shared App Group defaults.
 /// - "relay": the request goes to the running Stello app over its local message port.
 final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
-    static let groupID = "group.com.arjunphlox.Stello"
+    static let groupID = AppIdentity.appGroup
     static let portName = groupID + ".safari-bridge"
     static let bookmarksKey = "stello.safariBridge.bookmarks"
 

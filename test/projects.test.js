@@ -146,3 +146,11 @@ test('normalizeDoc keeps a group sum-up and drops a non-string one', () => {
   assert.equal(doc.groups[0].summary, 'Old-pharmacy labels.');
   assert.equal('summary' in doc.groups[1], false);
 });
+
+test('projects: the list carries each view\'s saves, so the apps can count them', async () => {
+  const db = freshDb();
+  await createProject(db, U, { name: 'Huegrid', cards: [{ slug: 'a', x: 0, y: 0 }, { slug: 'b', x: 280, y: 0 }] });
+  const [p] = await listProjects(db, U);
+  assert.equal(p.cards, 2);
+  assert.deepEqual(p.slugs, ['a', 'b']);
+});

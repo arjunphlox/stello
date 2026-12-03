@@ -1,7 +1,7 @@
 /**
  * /api/projects — canvas docs (see src/lib/projects.js for the shape).
  *
- *   GET    /api/projects             → { projects: [{ id, name, rev, updated_at, cards }] }
+ *   GET    /api/projects             → { projects: [{ id, name, rev, updated_at, cards, slugs }] }
  *   POST   /api/projects  { doc }    → 201 { project }
  *   GET    /api/projects/:id         → { project }   ('library' = the library canvas, always there)
  *   PUT    /api/projects/:id  { rev, doc }          → { project } | 409 { error, project }
