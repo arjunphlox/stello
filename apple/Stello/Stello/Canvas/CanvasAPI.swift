@@ -1,6 +1,7 @@
 import Foundation
 
-/// `/api/projects` — canvas docs on the Worker, shared with the web canvas,
+/// `/api/projects` — the old copy of canvas docs on the Worker. The apps read canvases from
+/// the folder now (`CanvasFile`); only `FolderMoveIn` reads this, once. Shared with
 /// the Figma plugin and the MCP connector. A PUT carries the rev it last read;
 /// a stale rev gets 409 with the server's current copy.
 nonisolated struct CanvasAPI: Sendable {

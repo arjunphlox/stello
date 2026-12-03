@@ -27,7 +27,9 @@ Moved out of `CLAUDE.md` on 2026-12-02 so it loads only when needed. The one-par
 | `migrations/0001_init.sql` | D1 schema (applied by the Worker on first request) |
 | `config.json` | Legacy API key config (gitignored) — per-user keys now live in `user_settings` |
 | `figma-plugin/` | Stello for Figma + FigJam (dev plugin, no build): library panel, context cards, related saves, Save to Stello, FigJam Board sync. See its README |
-| `src/lib/projects.js` + `src/routes/projects.js` | Canvas docs on D1 (`projects` table, migration 0002): the library canvas (id `library`) and named projects; whole-doc saves with a rev check; `mergeBoard` for FigJam sync |
+| `src/lib/projects.js` + `src/routes/projects.js` | The canvas doc shape (`normalizeDoc`, shared with the folder files) and the old D1 copy (`projects` table): the web and Apple apps no longer read it (Dec 3 2026); still used by the Figma plugin and MCP until they move to the folder |
+| `src/lib/folder-canvas.js` + `apple/.../Canvas/CanvasFile.swift` | Canvases and saved views as files: `projects/<name>.canvas` (JSON Canvas, the full canvas doc under `stello` with its id and a save counter `rev`). Web reads and writes them through `folders.js` (`readCanvasFiles`, `writeCanvasFile`), Apple through `Store/FolderSourcesCanvas.swift`. Shared cases: `test/fixtures/folder-canvas.json` |
+| `apple/.../Store/FolderMoveIn.swift` | Mac, once: writes every Cloudflare canvas and saved view, and every item with no file (except ones deleted into a folder's `.trash/`), into the folder. Deletes nothing |
 | `src/lib/library.js` + `src/routes/library.js` | Slim library reads, search and Layer 1 "related" rules (same colour/style/idea/place/kind/source) for the plugin and MCP |
 | `src/routes/mcp.js` | Stello MCP server at `POST /api/mcp` (bearer device token): search, related, projects, add/link/note |
 | `src/lib/folder-show.js` + `apple/.../Store/FolderShow.swift` | The one rule for what shows: which folder files are items, which are Stello files that can't be read (plain cards), and the count. Same cases for both: `test/fixtures/folder-show.json` (`node scripts/make-folder-show-fixtures.mjs`) |

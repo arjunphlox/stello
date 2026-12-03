@@ -1130,7 +1130,81 @@
     return foldersFor(itemId).filter((l) => !l.found);
   }
 
+  // ---------------------------------------------------------- canvases (projects/*.canvas)
+  // Canvases and saved views are JSON Canvas files in each folder's projects/ (format:
+  // src/lib/folder-canvas.js; canvas.js reads and writes them through these).
+
+  /** Every canvas file in the readable folders: [{ folderId, file, text, mtime }]. */
+  async function readCanvasFiles() {
+    const out = [];
+    for (const f of folders) {
+      if (!writable(f)) continue;
+      let dir;
+      try { dir = await dirAt(f.handle, 'projects', false); } catch { continue; }
+      try {
+        for await (const [name, h] of dir.entries()) {
+          if (h.kind !== 'file' || !/\.canvas$/i.test(name) || name.startsWith('.')) continue;
+          try { const file = await h.getFile(); out.push({ folderId: f.id, file: 'projects/' + name, text: await file.text(), mtime: file.lastModified }); }
+          catch { /* not downloaded or unreadable: skip */ }
+        }
+      } catch { /* folder went away */ }
+    }
+    return out;
+  }
+
+  /** One canvas file's text, or null. */
+  async function readCanvasFile(folderId, file) {
+    const f = folders.find((x) => x.id === folderId);
+    if (!writable(f)) return null;
+    const r = await readText(f.handle, file);
+    return r ? r.text : null;
+  }
+
+  /**
+   * Writes a canvas file into `folderId` (else the new-saves folder). A renamed canvas
+   * passes its old file, which is moved to .trash/. Returns { folderId, file } or null.
+   */
+  function writeCanvasFile(folderId, file, text, oldFile) {
+    return serial(async () => {
+      const f = folders.find((x) => x.id === folderId && writable(x)) || (writable(savesFolder(folders)) ? savesFolder(folders) : null);
+      if (!f) return null;
+      try {
+        await writeFile(f.handle, file, text);
+        if (oldFile && oldFile !== file && f.id === folderId) {
+          const W = await lib();
+          try { await moveFile(f.handle, oldFile, W.trashPath(oldFile)); } catch { /* already gone */ }
+        }
+        return { folderId: f.id, file };
+      } catch (e) {
+        console.warn('[folders] canvas write failed', file, e);
+        return null;
+      }
+    });
+  }
+
+  /** Deleting a canvas moves its file to that folder's .trash/<day>/. */
+  function trashCanvasFile(folderId, file) {
+    return serial(async () => {
+      const f = folders.find((x) => x.id === folderId);
+      if (!writable(f)) return false;
+      const W = await lib();
+      try { await moveFile(f.handle, file, W.trashPath(file)); return true; } catch { return false; }
+    });
+  }
+
+  /** Can canvases be written here (a readable folder that takes new saves)? */
+  function canWriteCanvases() {
+    return supported && writable(savesFolder(folders));
+  }
+
+  /** Folder-root path of an item's main Stello file, or null (for JSON Canvas file nodes). */
+  function itemPath(itemId) {
+    const l = copiesOf(itemId)[0];
+    return l ? l.path : null;
+  }
+
   root.StelloFolders = {
+    readCanvasFiles, readCanvasFile, writeCanvasFile, trashCanvasFile, canWriteCanvases, itemPath,
     supported, load, list, add, replace, remove, reconnect, rescan: scan, foldersFor, agoLabel,
     setSavesFolder, itemChanged, itemDeleted, syncLibrary, setLibrary, setIngest,
     holds, state, putBack, plainFiles, heldVersion: () => heldVersion, unsaved: unsavedState, retryUnsaved,

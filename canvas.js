@@ -25,13 +25,11 @@
   'use strict';
 
   // Several canvases: `library` (the first one, kept under its old keys) and
-  // named ones, each a project on the server (/api/projects/:id).
+  // named ones (saved views), each a file in the folder's projects/.
   const CUR_KEY = 'stello.canvas.current';
   let curId = localStorage.getItem(CUR_KEY) || 'library';
   const docKey = () => curId === 'library' ? 'stello.canvas.v1' : 'stello.canvas.doc.' + curId;
   const revKey = () => curId === 'library' ? 'stello.canvas.rev' : 'stello.canvas.rev.' + curId;
-  const apiPath = () => '/api/projects/' + encodeURIComponent(curId);
-  const isLocalId = () => curId.startsWith('local-');
   const VIEW_KEY = 'stello.view';           // 'grid' | 'canvas'
   const W = 274;                            // card width (world px)
   const COL_GAP = 28, ROW_GAP = 28, CL_GAP_X = 200, CL_GAP_Y = 220;
@@ -135,6 +133,8 @@
 
   const esc = (s) => App.esc(String(s == null ? '' : s));
   const uid = () => Math.random().toString(36).slice(2, 10);
+  // Canvas ids: 16 hex characters, as the Apple apps make them.
+  const newCanvasId = () => (crypto.randomUUID ? crypto.randomUUID() : uid() + uid() + uid()).replace(/-/g, '').slice(0, 16);
   const cap = (s) => String(s || '').replace(/[-_]+/g, ' ').replace(/^\w/, c => c.toUpperCase());
   function hashOf(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0) / 4294967295; }
 
@@ -169,13 +169,37 @@
     clearTimeout(changedT); changedT = setTimeout(() => document.dispatchEvent(new CustomEvent('stello:canvas')), 60);   // Constellation follows
   }
 
-  // ---------- Sync with D1 (/api/projects/library) ----------
-  // The server keeps marks, links, notes and the grouping; this device keeps
-  // its own hand-placed positions (`by`) and layer toggles. Positions from
-  // other clients (FigJam, MCP) use other coordinates, so they never move
-  // cards here. A stale rev gets 409 and we adopt the server copy.
+  // ---------- Saved in the folder (projects/<name>.canvas) ----------
+  // Every canvas and saved view is a JSON Canvas file in the Stello folder
+  // (src/lib/folder-canvas.js), the same file the Apple apps read. This browser
+  // keeps a copy in localStorage so the canvas opens before the folder is read.
+  // Each save adds one to the file's `rev`; a file saved meanwhile by another
+  // device (a higher rev) is adopted instead of overwritten.
   let rev = +(localStorage.getItem(revKey()) || 0), pushTimer = 0, pushing = false, dirty = false;
-  const canSync = () => !isLocalId() && !!(window.Stello && Stello.apiFetch && Stello.getUserId && Stello.getUserId());
+  const F = () => window.StelloFolders;
+  const canSync = () => !!(F() && F().canWriteCanvases && F().canWriteCanvases());
+  let fileLib = null;
+  const fileFmt = () => (fileLib || (fileLib = import(new URL('lib/folder-canvas.js', document.baseURI).href)));
+  const fileKey = (id) => 'stello.canvas.file.' + id;
+  const fileOf = (id) => { try { return JSON.parse(localStorage.getItem(fileKey(id))) || null; } catch { return null; } };
+  const setFileOf = (id, ref) => { if (ref) localStorage.setItem(fileKey(id), JSON.stringify(ref)); else localStorage.removeItem(fileKey(id)); };
+  // Canvas files as last read: id -> { folderId, file, project }.
+  let onDisk = new Map(), diskRead = false;
+  const slugForPath = (path) => { const stem = String(path).split('/').pop().replace(/\.md$/i, ''); return App && App.item(stem) ? stem : null; };
+  async function readDisk() {
+    if (!canSync()) return onDisk;
+    const fmt = await fileFmt();
+    const next = new Map();
+    for (const f of await F().readCanvasFiles()) {
+      const p = fmt.fromFileText(f.text, f.file, slugForPath);
+      if (!p) continue;
+      const had = next.get(p.id);
+      if (!had || fmt.newer(had.project, p) === p) next.set(p.id, { folderId: f.folderId, file: f.file, project: p });
+    }
+    onDisk = next; diskRead = true;
+    for (const [id, e] of next) setFileOf(id, { folderId: e.folderId, file: e.file });
+    return next;
+  }
   function toServer(d) {
     return {
       v: DOC_V, name: d.name, groupBy: d.groupBy,
@@ -217,13 +241,18 @@
   async function pullDoc() {
     if (!canSync()) return;
     try {
-      const body = await Stello.apiGet(apiPath());
-      const p = body && body.project;
-      if (!p) return;
+      await readDisk();
+      const e = onDisk.get(curId);
+      if (!e) {
+        // No file yet: this browser's copy is written out (also moves an older canvas in).
+        if (doc.cards.length || doc.links.length || doc.notes.length || curId !== 'library') queuePush();
+        return;
+      }
+      const p = e.project;
       if (p.rev > rev && !dirty) { adopt(p); markLayout(); afterLoad(); }
       else if (p.rev === rev && p.doc && p.doc.v !== DOC_V) { adopt(p); markLayout(); afterLoad(); }
-      else if (p.rev < rev || (p.rev === 0 && (doc.cards.length || doc.links.length || doc.notes.length))) { rev = p.rev; queuePush(); }
-    } catch { /* offline: keep the local copy */ }
+      else if (p.rev < rev) { queuePush(); }
+    } catch { /* folder not readable: keep the local copy */ }
   }
   // A doc cleared by the v2 upgrade is written back once, so every device agrees.
   function afterLoad() {
@@ -237,21 +266,37 @@
     clearTimeout(pushTimer);
     pushTimer = setTimeout(pushDoc, 1200);
   }
+  /** Writes canvas `id` (doc `d`, last read at `base`) to its file. Returns the new rev, or { conflict }. */
+  async function writeCanvas(id, d, base) {
+    const fmt = await fileFmt();
+    if (!diskRead) await readDisk();
+    const ref = fileOf(id);
+    if (ref) {
+      const text = await F().readCanvasFile(ref.folderId, ref.file);
+      const there = text && fmt.fromFileText(text, ref.file, slugForPath);
+      if (there && there.id === id && there.rev > base) return { conflict: there };
+    }
+    const taken = new Set([...onDisk.values()].filter(e => e.project.id !== id).map(e => e.file.split('/').pop().toLowerCase()));
+    const file = 'projects/' + fmt.fileName(d.name, id, taken);
+    const next = Math.max(base, (ref && onDisk.get(id) ? onDisk.get(id).project.rev : 0)) + 1;
+    const project = { id, name: d.name, rev: next, updated_at: new Date().toISOString(), doc: toServer(d) };
+    const text = fmt.toFileText(project, (slug) => { const it = App.item(slug); return it && it.id ? F().itemPath(it.id) : null; });
+    const out = await F().writeCanvasFile(ref ? ref.folderId : null, file, text, ref ? ref.file : null);
+    if (!out) throw new Error('not saved');
+    setFileOf(id, out);
+    onDisk.set(id, { ...out, project });
+    return { rev: next };
+  }
   async function pushDoc() {
     if (pushing) { queuePush(); return; }
     pushing = true; dirty = false;
     try {
-      const res = await Stello.apiFetch(apiPath(), {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rev, doc: toServer(doc) }),
-      });
-      const body = await res.json().catch(() => null);
-      if (res.ok && body && body.project) { rev = body.project.rev; localStorage.setItem(revKey(), String(rev)); }
-      else if (res.status === 409 && body && body.project) {
-        adopt(body.project); markLayout(); afterLoad();
+      const r = await writeCanvas(curId, doc, rev);
+      if (r.conflict) {
+        adopt(r.conflict); markLayout(); afterLoad();
         App.toast('Canvas changed on another device; showing the latest copy');
-      }
-    } catch { dirty = true; /* offline: retry on the next change */ }
+      } else { rev = r.rev; localStorage.setItem(revKey(), String(rev)); }
+    } catch { dirty = true; /* folder not writable now: retry on the next change */ }
     pushing = false;
   }
   function change(fn, opts) {
@@ -1428,7 +1473,7 @@
   let gridScroll = 0;
   const mainEl = () => document.querySelector('.main-content');
   // Constellation is drawn by the calendar (timegrid.js) on its own stage; this
-  // file keeps the canvases (D1 /api/projects + local copies) and their docs.
+  // file keeps the canvases (projects/*.canvas in the folder + local copies) and their docs.
   // The old canvas screen, its layer menus and its bar pills no longer show.
   function setMode(m) {
     mode = m === 'split' || m === 'canvas' ? 'canvas' : 'grid';   // an old saved Split opens Constellation
@@ -1543,17 +1588,18 @@
   }
   async function listCanvases() {
     let list = knownCanvases();
-    if (window.Stello && Stello.getUserId && Stello.getUserId()) {
+    if (canSync()) {
       try {
-        const body = await Stello.apiGet('/api/projects');
-        if (body && body.projects) {
-          const local = list.filter(c => c.id.startsWith('local-'));
-          list = body.projects.map(p => ({ id: p.id, name: p.name || (p.id === 'library' ? 'Library canvas' : 'Untitled canvas'), cards: p.cards, slugs: Array.isArray(p.slugs) ? p.slugs : undefined }));
-          list = list.concat(local);
-          // Each view's saves are kept too, so the view menu can count them offline.
-          localStorage.setItem(LIST_KEY, JSON.stringify(list.map(({ id, name, slugs }) => (slugs ? { id, name, slugs } : { id, name }))));
-        }
-      } catch { /* offline: the device list */ }
+        const disk = await readDisk();
+        // Canvases only this browser has (made before a folder was added) are written out once opened.
+        const mine = list.filter(c => !disk.has(c.id) && (c.id.startsWith('local-') || c.id === curId));
+        list = [...disk.values()]
+          .sort((a, b) => String(b.project.updated_at || '').localeCompare(String(a.project.updated_at || '')))
+          .map(({ project: p }) => ({ id: p.id, name: p.name || (p.id === 'library' ? 'Library canvas' : 'Untitled canvas'), cards: p.doc.cards.length, slugs: p.doc.cards.map(c => c.slug) }))
+          .concat(mine);
+        // Each view's saves are kept too, so the view menu can count them offline.
+        localStorage.setItem(LIST_KEY, JSON.stringify(list.map(({ id, name, slugs }) => (slugs ? { id, name, slugs } : { id, name }))));
+      } catch { /* folder not readable: the device list */ }
     }
     if (!list.some(c => c.id === 'library')) list.push({ id: 'library', name: curId === 'library' ? doc.name : 'Library canvas' });
     if (!list.some(c => c.id === curId)) list.unshift({ id: curId, name: doc.name });
@@ -1584,14 +1630,9 @@
     const fresh = blankDoc();
     fresh.name = copy ? `${doc.name || 'Canvas'} copy` : 'Untitled canvas';
     if (copy) { const d = JSON.parse(JSON.stringify(doc)); Object.assign(fresh, d, { name: fresh.name, v: DOC_V }); }
-    let id = 'local-' + uid();
-    if (window.Stello && Stello.getUserId && Stello.getUserId()) {
-      try {
-        const res = await Stello.apiFetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc: toServer(fresh) }) });
-        const body = await res.json().catch(() => null);
-        if (res.ok && body && body.project) { id = body.project.id; localStorage.setItem('stello.canvas.rev.' + id, String(body.project.rev || 0)); }
-      } catch { /* offline: a device-only canvas */ }
-    }
+    // A new canvas file in the folder; without a folder, a canvas on this browser only.
+    let id = (canSync() ? '' : 'local-') + newCanvasId();
+    if (canSync()) { try { const r = await writeCanvas(id, fresh, 0); if (r.rev) localStorage.setItem('stello.canvas.rev.' + id, String(r.rev)); } catch { /* written on the next change */ } }
     localStorage.setItem(id === 'library' ? 'stello.canvas.v1' : 'stello.canvas.doc.' + id, JSON.stringify(fresh));
     rememberCanvas(id, fresh.name);
     await switchCanvas(id);
@@ -1602,7 +1643,10 @@
   async function deleteCanvas() {
     if (curId === 'library') return;
     const id = curId;
-    if (canSync()) { try { await Stello.apiFetch('/api/projects/' + encodeURIComponent(id), { method: 'DELETE' }); } catch { /* keep going locally */ } }
+    clearTimeout(pushTimer);
+    const ref = fileOf(id);
+    if (ref && canSync()) { try { await F().trashCanvasFile(ref.folderId, ref.file); } catch { /* keep going locally */ } }
+    onDisk.delete(id); setFileOf(id, null);
     localStorage.removeItem('stello.canvas.doc.' + id); localStorage.removeItem('stello.canvas.rev.' + id);
     rememberCanvas(id, null, true);
     dirty = false;
@@ -2655,6 +2699,13 @@
     setMode(start, { quiet: true });
     pullDoc();
     window.addEventListener('focus', () => { if (!dirty && !pushing) pullDoc(); });
+    // The folder becomes readable after the page opens (or is added later): read the canvases then.
+    let couldSync = canSync();
+    document.addEventListener('stello:folderschange', () => {
+      const now = canSync();
+      if (now && !couldSync && !dirty && !pushing) pullDoc().then(() => document.dispatchEvent(new CustomEvent('stello:canvas')));
+      couldSync = now;
+    });
     // What the calendar's Constellation reads and writes. Positions are in this
     // file's world units (cards 274 wide); the calendar scales them to its own.
     const store = {
@@ -2683,14 +2734,9 @@
         fresh.name = String(name).trim() || 'Untitled canvas';
         fresh.cards = cards.map(p => ({ slug: p.slug, x: Math.round(p.x), y: Math.round(p.y), by: 'kind' }));
         fresh.groups = (groups || []).filter(g => g.slugs.length >= 2).map(g => ({ id: g.id || uid(), name: g.name, slugs: g.slugs.slice() }));
-        let id = 'local-' + uid();
-        if (window.Stello && Stello.getUserId && Stello.getUserId()) {
-          try {
-            const res = await Stello.apiFetch('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc: toServer(fresh) }) });
-            const body = await res.json().catch(() => null);
-            if (res.ok && body && body.project) { id = body.project.id; localStorage.setItem('stello.canvas.rev.' + id, String(body.project.rev || 0)); }
-          } catch { /* offline: a device-only canvas */ }
-        }
+        // A new canvas file in the folder; without a folder, a canvas on this browser only.
+        let id = (canSync() ? '' : 'local-') + newCanvasId();
+        if (canSync()) { try { const r = await writeCanvas(id, fresh, 0); if (r.rev) localStorage.setItem('stello.canvas.rev.' + id, String(r.rev)); } catch { /* written on the next change */ } }
         localStorage.setItem(id === 'library' ? 'stello.canvas.v1' : 'stello.canvas.doc.' + id, JSON.stringify(fresh));
         rememberCanvas(id, fresh.name);
         await switchCanvas(id);

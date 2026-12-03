@@ -104,3 +104,10 @@ The library is every folder the person adds, merged into one grid. Settings list
 - The iCloud Drive folders in each device's list are shared through iCloud's key-value store (`stello.folders.shared`, names and places only). A folder added on one device shows on the others as "Added on another device · Allow access" (Apple needs a pick on each device). Removing it on one device forgets it on the others; files are never touched. Folders outside iCloud Drive stay on their own device.
 - Files iCloud hasn't downloaded keep their last known entry and are asked for (scanner, PR #178); the index is kept in Application Support and shows at launch before any read. The library-id check behind "not read yet" cards now runs off the main thread.
 - Only the device that made a change writes it (`FolderWriteObserver`, PR #178).
+
+## Canvases and saved views in the folder (Dec 3 2026, folder-only plan step 6 groundwork)
+
+- Every canvas and saved view is `projects/<name>.canvas` in the folder: JSON Canvas (cards are file nodes pointing at item files, groups, notes, links as edges) with the full canvas doc under `stello` (`id`, `name`, `rev`, `updated_at`, `doc`). Format: `src/lib/folder-canvas.js` and `Canvas/CanvasFile.swift`, same cases in `test/fixtures/folder-canvas.json`.
+- The id inside says which canvas a file is, so renaming the file keeps it. A card moved in another tool wins. A plain JSON Canvas made elsewhere opens too.
+- Each save adds one to `rev`; a file saved meanwhile by another device (higher rev) is adopted, not overwritten. Rename writes the new name and moves the old file to `.trash/`; delete moves the file to `.trash/`.
+- Web and Apple read only the folder files now. The Mac copies, once, every canvas on Cloudflare and every item with no file into the folder (`FolderMoveIn.swift`). Nothing on Cloudflare or iCloud is deleted; the Figma plugin and MCP still use `/api/projects` until they move.

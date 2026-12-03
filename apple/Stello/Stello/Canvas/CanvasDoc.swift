@@ -23,7 +23,7 @@ enum CanvasArrange: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// A canvas doc, the same shape the web canvas and `/api/projects/:id` use
+/// A canvas doc, the same shape the web canvas and the folder files use
 /// (`src/lib/projects.js`). World units match the web: a card is 274 wide, so a
 /// card placed on the Mac sits in the same spot on the web, and back.
 nonisolated struct CanvasDoc: Codable, Equatable, Sendable {
@@ -98,7 +98,7 @@ nonisolated struct CanvasDoc: Codable, Equatable, Sendable {
     }
 }
 
-/// One saved canvas as `/api/projects` returns it.
+/// One saved canvas as `/api/projects` returns it (only the one-time move into the folder reads it).
 nonisolated struct CanvasProject: Codable, Sendable {
     var id: String
     var name: String?
