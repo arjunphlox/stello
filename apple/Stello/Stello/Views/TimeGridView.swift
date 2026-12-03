@@ -28,6 +28,11 @@ struct TimeGridCamera: Equatable {
         y = anchor.y - w.y * nk
     }
 
+    /// A usable camera: a scale above zero and every number finite. A Mac trackpad's pinch
+    /// adds up its steps, so a fast pinch-in reports a magnification of 0 or below; that
+    /// zoomed to 0, the next fly took log(0) and the canvas went blank for good (Dec 3 2026).
+    var isValid: Bool { k > 0 && k.isFinite && x.isFinite && y.isFinite }
+
     static func centred(on p: CGPoint, k: CGFloat, size: CGSize) -> TimeGridCamera {
         TimeGridCamera(x: size.width / 2 - p.x * k, y: size.height / 2 - p.y * k, k: k)
     }
@@ -271,6 +276,18 @@ struct TimeGridView: View {
         s.width < 600 ? 0.3 * s.width / r.width : 0.3 * s.height / r.height
     }
 
+    /// The whole row at the far zoom: where a broken camera goes back to.
+    private func homeCamera() -> TimeGridCamera {
+        .centred(on: CGPoint(x: layout.bounds.midX, y: layout.bounds.midY), k: minK(size), size: size)
+    }
+
+    /// Draws a broken camera as the home camera, and puts the stored one right after the frame.
+    private func sane(_ c: TimeGridCamera) -> TimeGridCamera {
+        guard !c.isValid, size.width > 0 else { return c }
+        Task { @MainActor in if !cam.isValid { motion = nil; cam = homeCamera() } }
+        return homeCamera()
+    }
+
     private func clamped(_ c: TimeGridCamera) -> TimeGridCamera {
         let b = layout.bounds
         guard b.width > 0, size.width > 0 else { return c }
@@ -306,6 +323,7 @@ struct TimeGridView: View {
     @discardableResult
     private func springBack(anchor: CGPoint? = nil) -> Bool {
         pastLimit = false
+        if !cam.isValid { cam = homeCamera(); return true }
         var t = cam
         let k = min(maxK(size), max(minK(size), cam.k))
         if k != cam.k { t.zoom(to: k, anchor: anchor ?? CGPoint(x: size.width / 2, y: size.height / 2)) }
@@ -653,7 +671,7 @@ struct TimeGridView: View {
     private var baseBody: some View {
         GeometryReader { geo in
             TimelineView(.animation(minimumInterval: nil, paused: motion == nil)) { tl in
-                stage(cam: currentCam(at: tl.date), size: geo.size)
+                stage(cam: sane(currentCam(at: tl.date)), size: geo.size)
             }
             .onAppear { size = geo.size; relayout() }
             .onChange(of: geo.size) { _, s in size = s; relayout() }
@@ -1183,6 +1201,8 @@ struct TimeGridView: View {
         let t = max(0, date.timeIntervalSince(m.start))
         switch m.kind {
         case let .fly(a, b):
+            guard a.isValid else { return b }
+            guard b.isValid else { return a }
             let u = min(1, t / max(m.duration, 0.001))
             let e = u < 0.5 ? 4 * u * u * u : 1 - pow(-2 * u + 2, 3) / 2
             let k = exp(log(a.k) + (log(b.k) - log(a.k)) * e)
@@ -1339,9 +1359,10 @@ struct TimeGridView: View {
             else if !fullScreen { filled = false; leaveFull() }
         }
         guard let s = pinchStart else { return }
-        if fullScreen { fullZoom(raw: s.k * magnification, anchor: anchor); return }
+        let mag = max(0.02, magnification)   // a fast Mac pinch-in reports 0 or below
+        if fullScreen { fullZoom(raw: s.k * mag, anchor: anchor); return }
         var c = s
-        let lo = minK(size), hi = maxK(size), want = s.k * magnification
+        let lo = minK(size), hi = maxK(size), want = s.k * mag
         c.zoom(to: Feel.rubberScale(want, lo: lo, hi: hi), anchor: anchor)
         cam = stretched(c, zoomPast: want < lo || want > hi)
         pulse()
