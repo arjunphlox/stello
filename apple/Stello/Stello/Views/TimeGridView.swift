@@ -708,7 +708,9 @@ struct TimeGridView: View {
             if layout.isConstellation && full == nil { conGroupPills(c, f) }
             if full != nil { fullLayer(c) }
 
-            if full == nil && (!filled || cover) { topBar(f) }
+            // Folders and the view pill stay whenever no save is open, the Stello card too
+            // (web `#tg-top`): a launch into a saved view once filled the card and hid both.
+            if full == nil { topBar(f) }
             if !filled && full == nil { exportButton }
         }
         .frame(width: s.width, height: s.height, alignment: .topLeading)
@@ -1017,8 +1019,10 @@ struct TimeGridView: View {
         let phone = isPhone
         return HStack(spacing: 8) {
             FolderButton(compactPhone: phone, collapsed: size.width < 500)
+                .accessibilityIdentifier("top.folders")   // StelloUITests/TopBarLaunchTests
             viewPill
-            if !cover && !layout.isConstellation && !labelSub.isEmpty { subPill }
+                .accessibilityIdentifier("top.view")
+            if !filled && !layout.isConstellation && !labelSub.isEmpty { subPill }
         }
         .fixedSize()
         .offset(x: pillX, y: toolbarTop)
@@ -1511,6 +1515,8 @@ struct TimeGridView: View {
             // `-screenshotCalendarPanY 1500`: and that far down from it (world points).
             let panY = CGFloat(UserDefaults.standard.double(forKey: "screenshotCalendarPanY"))
             if shotZoom > 0 { filled = false; cam = .centred(on: CGPoint(x: 0, y: panY), k: CGFloat(shotZoom), size: size) }
+            // Launch tests: open with the Stello card filling the window, whatever the view.
+            if ProcessInfo.processInfo.arguments.contains("-uiTestFillStello") { fill(animated: false) }
             #endif
             updateLabel(force: true)
         } else if let keepFull {
