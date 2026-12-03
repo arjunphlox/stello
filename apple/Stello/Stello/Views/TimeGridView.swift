@@ -706,7 +706,9 @@ struct TimeGridView: View {
             if layout.isConstellation && full == nil { conGroupPills(c, f) }
             if full != nil { fullLayer(c) }
 
-            if full == nil && (!filled || cover) { topBar(f) }
+            // Folders and the view pill stay whenever no save is open, the Stello card too
+            // (web `#tg-top`): a launch into a saved view once filled the card and hid both.
+            if full == nil { topBar(f) }
             if !filled && full == nil { exportButton }
         }
         .frame(width: s.width, height: s.height, alignment: .topLeading)
@@ -1016,7 +1018,7 @@ struct TimeGridView: View {
         return HStack(spacing: 8) {
             FolderButton(compactPhone: phone, collapsed: size.width < 500)
             viewPill
-            if !cover && !layout.isConstellation && !labelSub.isEmpty { subPill }
+            if !filled && !layout.isConstellation && !labelSub.isEmpty { subPill }
         }
         .fixedSize()
         .offset(x: pillX, y: toolbarTop)
