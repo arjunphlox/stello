@@ -74,7 +74,7 @@ function download(key, file) {
 
 // What the downloaded bytes really are (R2 holds a few web pages saved under og-image keys).
 async function sniff(file) {
-  const b = (await readFile(file)).subarray(0, 512);
+  const b = (await readFile(file)).subarray(0, 8192);
   const head = b.toString('latin1');
   if (b[0] === 0xff && b[1] === 0xd8) return '.jpg';
   if (head.startsWith('\x89PNG')) return '.png';
