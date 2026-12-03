@@ -84,8 +84,10 @@ nonisolated enum SafariBridgeFiles {
         guard fm.fileExists(atPath: start.path, isDirectory: &isDir), isDir.boolValue else {
             return ["error": dir.isEmpty ? "Not reachable. It may have moved." : "No such folder", "missing": true]
         }
-        let keys: [URLResourceKey] = [.isDirectoryKey, .contentModificationDateKey, .fileSizeKey,
-                                      .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+        // Only the folder flag comes from the enumerator; size, time and "not downloaded" come
+        // from one lstat per file. Asking iCloud for each file's download state took ~1 ms
+        // a file (8 s for 8,000 files on the Mac, Dec 3 2026).
+        let keys: [URLResourceKey] = [.isDirectoryKey]
         var files: [[Any]] = []
         var dirs: [String] = []
         var problem: String?
@@ -119,25 +121,34 @@ nonisolated enum SafariBridgeFiles {
                 files.append([rel, -1, 0, 1])
                 continue
             }
-            let notDownloaded = values?.isUbiquitousItem == true
-                && (values?.ubiquitousItemDownloadingStatus.map { $0 != .current } ?? false)
-            files.append([rel, values?.fileSize ?? 0, ms(values?.contentModificationDate), notDownloaded ? 1 : 0])
+            guard let st = stat(full) else { continue }
+            files.append([rel, st.size, st.mtimeMs, st.dataless ? 1 : 0])
         }
         var out: [String: Any] = ["files": files, "dirs": dirs]
         if let problem { out["problem"] = problem }
         return out
     }
 
+    struct Stat { let size: Int; let mtimeMs: Int; let dataless: Bool }
+
+    /// Size, time, and whether iCloud has left only a stand-in (no bytes on this device).
+    static func stat(_ path: String) -> Stat? {
+        var st = Darwin.stat()
+        guard lstat(path, &st) == 0 else { return nil }
+        let ms = Int(st.st_mtimespec.tv_sec) * 1000 + Int(st.st_mtimespec.tv_nsec) / 1_000_000
+        // SF_DATALESS (sys/stat.h): the file's bytes are in iCloud, not on this device.
+        return Stat(size: Int(st.st_size), mtimeMs: ms, dataless: st.st_flags & 0x40000000 != 0)
+    }
+
     /// Is the file on this device? A file iCloud holds elsewhere is asked for, never waited on.
     static func onDevice(_ url: URL) -> Bool {
         let fm = FileManager.default
-        if !fm.fileExists(atPath: url.path) {
+        guard let st = stat(url.path) else {
             let stand = url.deletingLastPathComponent().appendingPathComponent("." + url.lastPathComponent + ".icloud")
             if fm.fileExists(atPath: stand.path) { try? fm.startDownloadingUbiquitousItem(at: url) }
             return false
         }
-        let v = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
-        if v?.isUbiquitousItem == true, let state = v?.ubiquitousItemDownloadingStatus, state != .current {
+        if st.dataless {
             try? fm.startDownloadingUbiquitousItem(at: url)
             return false
         }
@@ -161,9 +172,9 @@ nonisolated enum SafariBridgeFiles {
                 let handle = try FileHandle(forReadingFrom: url)
                 defer { try? handle.close() }
                 let data = try (max.map { try handle.read(upToCount: $0) } ?? handle.readToEnd()) ?? Data()
-                let v = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-                out[rel] = ["text": String(decoding: data, as: UTF8.self), "size": v?.fileSize ?? data.count,
-                            "mtime": ms(v?.contentModificationDate)]
+                let st = stat(url.path)
+                out[rel] = ["text": String(decoding: data, as: UTF8.self), "size": st?.size ?? data.count,
+                            "mtime": st?.mtimeMs ?? 0]
             } catch {
                 out[rel] = ["error": error.localizedDescription]
             }
