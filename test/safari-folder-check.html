@@ -1,0 +1,55 @@
+<!doctype html>
+<!-- Read-only check of the Safari route (folder plan step 5). Serve the repo root on
+     http://localhost:8787 (the Stello Safari extension runs there) and open
+     /test/safari-folder-check.html in Safari. It lists the app's folders, walks the first one
+     like folders.js does, reads the start of up to 400 item files and one picture. It writes
+     nothing. The result goes in the page and its title. -->
+<html><head><meta charset="utf-8"><title>Checking…</title>
+<script src="/folder-bridge.js"></script></head>
+<body style="font:14px -apple-system;padding:20px"><pre id="out">Checking…</pre>
+<script>
+(async () => {
+  const out = [], say = (s) => { out.push(s); document.getElementById('out').textContent = out.join('\n'); };
+  const B = window.StelloFolderBridge;
+  const ext = document.documentElement.dataset.stelloExtension || 'none';
+  say(`extension tag: ${ext}, present: ${B.present}`);
+  if (!B.present) { document.title = 'FAIL no extension ' + ext; return; }
+  let t = performance.now();
+  const folders = await B.folders();
+  say(`folders (${Math.round(performance.now() - t)} ms): ${JSON.stringify(folders)}`);
+  if (folders.error || !folders.length) { document.title = 'FAIL folders ' + (folders.error || 'none'); return; }
+  const h = B.handle(folders[0].id, folders[0].name, folders[0].appId);
+  t = performance.now();
+  const files = [];
+  const skip = (n) => n.startsWith('.') || n === 'media' || n === 'projects' || n === 'node_modules';
+  const walk = async (dir, prefix) => { for await (const [n, x] of dir.entries()) {
+    if (x.kind === 'directory') { if (!skip(n)) await walk(x, prefix + n + '/'); }
+    else if (/\.md$/i.test(n) && !n.startsWith('.')) files.push([prefix + n, x]); } };
+  await walk(h, '');
+  const listMs = Math.round(performance.now() - t);
+  const items = files.filter(([p]) => p.startsWith('items/')).length;
+  say(`listed ${files.length} .md files (${items} in items/) in ${listMs} ms`);
+  t = performance.now();
+  let ok = 0, nd = 0, bad = 0, ids = 0;
+  const sample = files.slice(0, 400);
+  await Promise.all(sample.map(async ([p, x]) => {
+    try { const f = await x.getFile(); const head = await f.slice(0, 4096).text(); ok++; if (/^id:/m.test(head)) ids++; }
+    catch (e) { if (e.stelloNotDownloaded) nd++; else bad++; }
+  }));
+  const readMs = Math.round(performance.now() - t);
+  say(`read the start of ${sample.length} files in ${readMs} ms: ${ok} read (${ids} with an id), ${nd} not downloaded yet, ${bad} failed`);
+  let pic = 'none tried';
+  try {
+    const media = await h.getDirectoryHandle('media');
+    for await (const [n, x] of media.entries()) {
+      if (x.kind !== 'file' || !/\.(webp|jpe?g|png)$/i.test(n)) continue;
+      t = performance.now(); const f = await x.getFile();
+      pic = `${n} ${f.type} ${f.size} bytes in ${Math.round(performance.now() - t)} ms`;
+      const img = new Image(); img.src = URL.createObjectURL(f); img.style.maxWidth = '200px'; document.body.append(img);
+      break;
+    }
+  } catch (e) { pic = 'failed: ' + e.message; }
+  say(`picture: ${pic}`);
+  document.title = `OK items=${items} list=${listMs}ms read${sample.length}=${readMs}ms nd=${nd} bad=${bad}`;
+})().catch((e) => { document.title = 'FAIL ' + e.message; document.getElementById('out').textContent += '\n' + e.stack; });
+</script></body></html>

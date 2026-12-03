@@ -1,8 +1,8 @@
 import Foundation
 import SafariServices
 
-/// Stello Safari extension, test build (Nov 28 2026): answers the extension's messages
-/// by reading the person's added folders. Each message names a route:
+/// Stello Safari extension: answers the extension's messages by reading (and, for Stello web
+/// in Safari, writing) the person's added folders. Each message names a route:
 /// - "direct": this extension reads the folder itself, from the plain bookmarks the
 ///   Stello app leaves in the shared App Group defaults.
 /// - "relay": the request goes to the running Stello app over its local message port.
@@ -21,14 +21,34 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         case "canvases", "save", "status":
             reply = SafariSaves.answer(message)
         default:
-            reply = route == "direct" ? Self.direct(message) : Self.relay(message)
-            reply["route"] = route
+            switch route {
+            case "direct": reply = Self.direct(message)
+            case "relay": reply = Self.relay(message)
+            default: reply = Self.auto(message)
+            }
+            if reply["route"] == nil { reply["route"] = route }
         }
         reply["totalMs"] = Int(Date().timeIntervalSince(started) * 1000)
 
         let response = NSExtensionItem()
         response.userInfo = [SFExtensionMessageKey: reply]
         context.completeRequest(returningItems: [response], completionHandler: nil)
+    }
+
+    /// Stello web's route: the extension reads and writes the folder itself. On a Mac, when
+    /// the extension may not do that (no folders shared, or a write refused), the running
+    /// app is asked instead.
+    static func auto(_ message: [String: Any]) -> [String: Any] {
+        var reply = direct(message)
+        reply["route"] = "direct"
+        #if os(macOS)
+        let noFolders = (reply["error"] as? String)?.hasPrefix("No folders") == true
+        if noFolders || reply["denied"] as? Bool == true {
+            var relayed = relay(message)
+            if relayed["error"] == nil { relayed["route"] = "relay"; reply = relayed }
+        }
+        #endif
+        return reply
     }
 
     static func direct(_ message: [String: Any]) -> [String: Any] {
