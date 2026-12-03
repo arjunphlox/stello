@@ -3,7 +3,8 @@ import XCTest
 /// Folders and the View pill must be on screen however Stello opens (Arjun, Dec 3 2026:
 /// a launch into a saved view filled the Stello card and hid both on iPhone, PR #192).
 /// Run on the iPhone simulator before merging Apple changes to the top bar:
-/// `xcodebuild test -scheme StelloUITests -destination 'platform=iOS Simulator,name=iPhone 17 Pro'`.
+/// `xcodebuild test -scheme StelloUITests -destination 'platform=iOS Simulator,id=<iPhone simulator id>'`
+/// (`xcrun simctl list devices`; a name alone can miss when the simulator's iOS isn't the latest).
 /// Not part of the Stello scheme, so builds, installs and unit test runs don't include it.
 final class TopBarLaunchTests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
@@ -14,6 +15,10 @@ final class TopBarLaunchTests: XCTestCase {
         ("Saved view", ["-stello.canvas.show", "local-test"]),
         ("Kind", ["-stello.canvas.arrange", "kind"]),
         ("Free", ["-stello.canvas.arrange", "free"]),
+        // The Stello card filling the window outside Cover (zoomed in on it in Free, or the
+        // Dec 3 saved-view launch): the state the old rule hid the pills in.
+        ("Free, Stello card open", ["-stello.canvas.arrange", "free", "-uiTestFillStello"]),
+        ("Saved view, Stello card open", ["-stello.canvas.show", "local-test", "-uiTestFillStello"]),
     ]
 
     func testFoldersAndViewPillShowOnEveryStart() {
@@ -27,7 +32,8 @@ final class TopBarLaunchTests: XCTestCase {
                 XCTAssertTrue(pill.isHittable, "\(start.name): \(id) not on screen")
                 XCTAssertTrue(app.windows.firstMatch.frame.contains(pill.frame), "\(start.name): \(id) off screen")
             }
-            app.terminate()
+            // no terminate: the next launch() replaces this run, and the last one ends with
+            // the test (a final terminate cost ~5 minutes of tear-down on Xcode 27.3 beta)
         }
     }
 }

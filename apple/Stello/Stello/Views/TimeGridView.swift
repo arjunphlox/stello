@@ -1515,6 +1515,8 @@ struct TimeGridView: View {
             // `-screenshotCalendarPanY 1500`: and that far down from it (world points).
             let panY = CGFloat(UserDefaults.standard.double(forKey: "screenshotCalendarPanY"))
             if shotZoom > 0 { filled = false; cam = .centred(on: CGPoint(x: 0, y: panY), k: CGFloat(shotZoom), size: size) }
+            // Launch tests: open with the Stello card filling the window, whatever the view.
+            if ProcessInfo.processInfo.arguments.contains("-uiTestFillStello") { fill(animated: false) }
             #endif
             updateLabel(force: true)
         } else if let keepFull {
