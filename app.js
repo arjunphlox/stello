@@ -289,14 +289,8 @@
       }
     } catch (e) { /* ignore — animation is nice-to-have */ }
 
-    // Auth guard — Stello client is required for multi-tenant data
-    if (!window.Stello) {
-      console.error('Stello auth module failed to load');
-      return;
-    }
-    const session = await Stello.requireAuth();
-    if (!session) return; // redirecting to login
-    Stello.initAuthListener();
+    // No sign-in (folder web app, step 2, Dec 3 2026): the page opens straight to the folders
+    // this browser has added. There is no Stello account and no server holding items.
 
     // Items come only from the folders' files (Arjun, Dec 3 2026): nothing is loaded from
     // Cloudflare. Browsers that can't read a folder (Safari, phones, Firefox) show no items
@@ -437,7 +431,8 @@
   }
   async function refreshSlugs() {
     try {
-      const body = await Stello.apiGet('/api/item-slugs');
+      const res = await apiFetch('/api/item-slugs');
+      const body = res.ok ? await res.json() : null;
       if (!body || !Array.isArray(body.slugs)) return;
       const next = new Map(body.slugs);
       const changed = next.size !== slugById.size || [...next].some(([id, s]) => slugById.get(id) !== s);
@@ -942,13 +937,26 @@
     note.hidden = false;
   }
 
+  /**
+   * A browser that can't open folders. Safari reads them through the Stello extension (it
+   * comes with the Stello app); Firefox, and Chrome or Edge on iPhone and iPad, can't at all.
+   */
+  function unsupportedText() {
+    const ua = navigator.userAgent;
+    const apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+    const safari = /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|EdgiOS|Edg\//.test(ua);
+    if (safari) return 'No items show here because Safari can’t read your Stello folder by itself. Install the Stello app, then turn on the Stello extension (Safari Settings, Extensions) and allow it on this site.';
+    if (apple) return 'This browser can’t open your Stello folder on iPhone or iPad. Open this page in Safari with the Stello app installed, or use the Stello app.';
+    return 'This browser can’t open your Stello folder. Open this page in Chrome or Edge on a computer, or use the Stello app.';
+  }
+
   /** Why the grid is empty: no folder yet, a browser that can't open folders, or filters. */
   function emptyGridText() {
     const F = window.StelloFolders;
     const st = F ? F.state() : 'unsupported';
-    if (st === 'unsupported') return 'No items show here because this browser can’t read your Stello folder. In Safari, turn on the Stello extension (Safari Settings, Extensions) and allow it on this site. Or open Stello in Chrome, Edge or Arc on a computer, or use the Stello app.';
+    if (st === 'unsupported') return unsupportedText();
     if (st === 'none' && F.fromApp) return `Safari shows the folders added in the Stello app on this device. Open the app, add your folder there, then come back.${F.appProblem() ? ` (${F.appProblem()})` : ''}`;
-    if (st === 'none') return 'Stello shows the items in your folders. Add one with the Folders button at the bottom.';
+    if (st === 'none') return 'Stello shows the items in your Stello folder. Open it with Add folder, top left. On Windows, iCloud for Windows puts it in iCloud Drive.';
     if (st === 'reading') return 'Reading your folders…';
     if (isSearchActive() || needsReviewOnly || offlineOnly) return 'No items match your filters.';
     return 'Your folders hold no Stello items yet.';
@@ -1896,7 +1904,7 @@
       const O = window.StelloOffline;
       if (!O || !libraryComplete || Date.now() - lastSave < SAVE_EVERY_MS) return;
       lastSave = Date.now();
-      O.saveLibrary(Stello.getUserId(), allItems).catch(() => {});
+      O.saveLibrary('folder', allItems).catch(() => {});
     }
 
     function init() {
@@ -3630,66 +3638,6 @@
     };
     document.addEventListener('stello:themechange', onThemeChange);
 
-    // Account: which sign-in methods are linked, link Apple ID.
-    (async () => {
-      const session = await Stello.getSession();
-      const cfg = await Stello.getAuthConfig();
-      if (!session) return;
-      const $email = $panel.querySelector('.settings-account-email');
-      const $link = $panel.querySelector('.settings-link-apple');
-      const $acctStatus = $panel.querySelector('.settings-account-status');
-      const providers = new Set((session.identities || []).map(i => i.provider));
-      if ($email) $email.textContent = session.user.email || 'Apple ID';
-      if ($acctStatus) $acctStatus.textContent = providers.has('apple') ? 'Apple ID linked' : '';
-      if ($link && cfg.apple && !providers.has('apple')) {
-        $link.hidden = false;
-        $link.addEventListener('click', () => Stello.signInWithApple({ link: true }));
-      }
-    })();
-
-    // Bookmarklet (the web's Share Extension): opens save.html in a small window with
-    // the page's link and title. Dragged to the bookmarks bar; a click here does nothing.
-    const $bm = $panel.querySelector('.settings-bookmarklet-link');
-    if ($bm) {
-      const target = JSON.stringify(location.origin + '/save.html');
-      $bm.href = 'javascript:(function(){window.open(' + target +
-        "+'?url='+encodeURIComponent(location.href)+'&title='+encodeURIComponent(document.title)," +
-        "'stello-save','width=420,height=300')})()";
-      $bm.addEventListener('click', e => e.preventDefault());
-    }
-
-    // Logout — ends the session and redirects to the login page
-    const $logout = $panel.querySelector('.settings-logout');
-    if ($logout) {
-      $logout.addEventListener('click', () => {
-        if (window.Stello && Stello.signOut) Stello.signOut();
-      });
-    }
-
-    // Version check
-    if (window.Stello && Stello.checkForUpdate) {
-      const update = await Stello.checkForUpdate(APP_VERSION);
-      if (update && update.available) {
-        const banner = document.createElement('div');
-        banner.className = 'settings-update-banner';
-        banner.innerHTML = `
-          <div class="update-title">Update available: ${escHtml(update.latest)}</div>
-          <div class="update-changelog">${escHtml(update.changelog || '')}</div>
-          ${update.migration ? '<div class="update-migration">Migration required — see changelog</div>' : '<div class="update-migration">No migration needed</div>'}
-          <div class="update-instructions"><code>git pull upstream main && git push</code></div>
-          <div class="update-versions">Current: ${escHtml(update.current)} &middot; Latest: ${escHtml(update.latest)}</div>
-        `;
-        $panel.prepend(banner);
-
-        // Show badge on settings button
-        const $settingsBtn = document.getElementById('settings-btn');
-        if ($settingsBtn && !$settingsBtn.querySelector('.update-badge')) {
-          const badge = document.createElement('span');
-          badge.className = 'update-badge';
-          $settingsBtn.appendChild(badge);
-        }
-      }
-    }
   }
 
   // =========================================================================
