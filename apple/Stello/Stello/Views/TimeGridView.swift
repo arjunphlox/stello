@@ -973,10 +973,11 @@ struct TimeGridView: View {
             // a label may wrap between words, never inside one: when a word is wider than the box, months shorten ("October" -> "Oct")
             if g.kind != .day {
                 let aw = max(1, w - 18)
-                func fits(_ t: String) -> Bool {
-                    t.split(separator: " ").allSatisfy { ctx.resolve(Text(String($0)).font(.karst(size: size))).measure(in: CGSize(width: .infinity, height: .infinity)).width <= aw }
-                }
-                if text.measure(in: CGSize(width: .infinity, height: .infinity)).width > aw, !fits(g.text) {
+                let open = CGSize(width: CGFloat.infinity, height: CGFloat.infinity)
+                let words: [String] = g.text.components(separatedBy: " ")
+                var wordFits = true
+                for word in words where ctx.resolve(Text(word).font(.karst(size: size))).measure(in: open).width > aw { wordFits = false; break }
+                if text.measure(in: open).width > aw, !wordFits {
                     var short = g.text
                     for (i, m) in TimeGridDates.months.enumerated() { short = short.replacingOccurrences(of: m, with: TimeGridDates.months3[i]) }
                     if short != g.text { text = ctx.resolve(Text(short).font(.karst(size: size)).foregroundStyle(color)) }
