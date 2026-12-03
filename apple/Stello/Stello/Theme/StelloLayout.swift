@@ -66,26 +66,29 @@ enum StelloLayout {
     static let calendarButtonsWidth: CGFloat = 52
     /// Scroll distance (pt) over which the header transitions opaque → glass.
     static let headerScrollFadeDistance: CGFloat = 48
-    /// Pill sizes (Arjun, Dec 3 2026). Mac and iPad: 36, Safari's toolbar size, 14 text,
-    /// 14 side padding. iPhone: iA Writer's iPhone sizes, measured from his iPhone 16 Pro
-    /// screenshot, because 36 was too small for fingers: 44 tall with 17 text and 16
-    /// side padding. Every iPhone pill is 44, the bottom bar too (Arjun: one size, 44).
+    /// Pill sizes (Arjun, Dec 3 2026). Mac: 36, Safari's toolbar size, 14 text, 14 side
+    /// padding. iPhone and iPad (touch): iA Writer's iPhone sizes, measured from his
+    /// iPhone 16 Pro screenshot, because 36 was too small for fingers: 44 tall with 17
+    /// text and 16 side padding. Every touch pill is 44, the bottom bar too (Arjun: one
+    /// size, 44; iPad joined iPhone the same day).
     #if os(iOS)
     static let isPhone = UIDevice.current.userInterfaceIdiom == .phone
+    static let isTouch = true
     #else
     static let isPhone = false
+    static let isTouch = false
     #endif
-    static let pillHeight: CGFloat = isPhone ? 44 : 36
-    static let pillFontSize: CGFloat = isPhone ? 17 : 14
-    static let pillPadding: CGFloat = isPhone ? 16 : 14
+    static let pillHeight: CGFloat = isTouch ? 44 : 36
+    static let pillFontSize: CGFloat = isTouch ? 17 : 14
+    static let pillPadding: CGFloat = isTouch ? 16 : 14
     /// Floating Liquid Glass control bar — search field height, glass fill, and insets.
     static let floatingSearchBarHeight: CGFloat = pillHeight
     /// Bottom control bar icon buttons — round pills on Mac and iPad.
     static let controlBarButtonSize: CGFloat = pillHeight
-    /// iPhone: the same 44 pill, with iA Writer's 19pt symbols (measured glyphs: search 19, plus 16).
+    /// iPhone and iPad: the same 44 pill, with iA Writer's 19pt symbols (measured glyphs: search 19, plus 16).
     static let compactControlBarHeight: CGFloat = pillHeight
     static let compactControlBarButtonSize: CGFloat = pillHeight
-    static let compactControlBarSymbolSize: CGFloat = isPhone ? 19 : 16
+    static let compactControlBarSymbolSize: CGFloat = isTouch ? 19 : 16
     /// iPhone: gap between Dynamic Island / notch and the sticky header card.
     /// The top is the one edge that adds gutter + safe area (as on the web).
     static var compactHeaderBelowSafeAreaGap: CGFloat { windowInset }
@@ -131,7 +134,7 @@ enum StelloLayout {
         compactPhone ? compactControlBarButtonSize : controlBarButtonSize
     }
     static func controlBarSymbolSize(compactPhone: Bool) -> CGFloat {
-        compactPhone ? compactControlBarSymbolSize : iconButtonSymbolSize
+        compactPhone || isTouch ? compactControlBarSymbolSize : iconButtonSymbolSize   // iPad too (44 pills)
     }
     /// Scroll padding so the last grid cards clear the floating control bar:
     /// bar + its edge gap + one section gap.
