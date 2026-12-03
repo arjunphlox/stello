@@ -201,6 +201,35 @@ if (APPLY) {
     }
     if (changed) await writeFile(it.path, lines.join('\n'));
   }
+  // Pictures D1 has for an item that its folder file doesn't list (old og-images).
+  // Item with no pictures: the picture becomes its one picture (header line added).
+  // Item that already has pictures: the file is kept in its media folder, header untouched.
+  for (const m of notListed) {
+    const it = byId.get(m.id);
+    if (!m.in_r2) { cantFill.push({ ...m, why: 'not in R2' }); continue; }
+    const text = await readFile(it.path, 'utf8');
+    if (text !== it.text) { cantFill.push({ ...m, why: 'file changed during run' }); continue; }
+    const name = basename(it.path, '.md');
+    const ext = (extname(m.key) || '.webp').toLowerCase();
+    let n = 1, target;
+    do { target = join(LIB, 'media', name, `${n}${ext}`); n++; } while (existsSync(target));
+    await mkdir(dirname(target), { recursive: true });
+    try { await download(m.key, target); } catch (e) { cantFill.push({ ...m, why: e.message }); continue; }
+    if ((await stat(target)).size !== r2.get(m.key).size) { cantFill.push({ ...m, why: 'size mismatch' }); continue; }
+    let listed = false;
+    if (!(it.header.images || []).length) {
+      const lines = text.split('\n');
+      const end = lines.findIndex((l, i) => i > 0 && l.replace(/\r$/, '') === '---');
+      const hasBlock = lines.slice(0, end).some((l) => l.replace(/\r$/, '') === 'images:');
+      if (end > 0) {
+        const entry = `  - ${JSON.stringify({ file: relative(dirname(it.path), target), path: `/img/${m.key}`, is_primary: true })}`;
+        lines.splice(end, 0, ...(hasBlock ? [entry] : ['images:', entry]));
+        await writeFile(it.path, lines.join('\n'));
+        listed = true;
+      }
+    }
+    applied.push({ file: m.file, picture: relative(LIB, target), listed_in_header: listed });
+  }
 }
 
 const report = {
