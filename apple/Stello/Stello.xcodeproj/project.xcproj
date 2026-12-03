@@ -322,6 +322,7 @@
             { "path": "StelloHeaderView.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "TagFilterSheet.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "UserPreferencesContent.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "FirstRunWelcome.swift", "target-membership": [ "Stello/compile-sources" ] },
           ],
         },
       ],
