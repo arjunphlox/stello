@@ -15,14 +15,13 @@ Personal knowledge base — a rich item analysis and discovery tool with weighte
 
 ## Dev Commands
 
-- `npm run dev` — builds `dist/` (asset allowlist) then runs `wrangler dev` (local Worker + static assets + a local D1). Optional secrets in `.dev.vars` (copy `.env.example`).
-- `npm run dev:remote` — `wrangler dev --remote` against the real R2 + Images bindings; needed to exercise image conversion/serving locally.
-- Deploys are automatic: Cloudflare Workers Builds deploys every push to `main` (build `npm run build`, deploy `npx wrangler deploy`) to `stello.arjunphlox.workers.dev`. `npm run deploy` deploys by hand. Secrets set via `wrangler secret put` (not in the repo).
+- `npm run dev` — builds `dist/` (asset allowlist) then runs `wrangler dev` (plain files only since 2026-12-03).
+- Deploys are automatic: Cloudflare Workers Builds deploys every push to `main` (build `npm run build`, deploy `npx wrangler deploy`) to `stello.arjunphlox.workers.dev`. `npm run deploy` deploys by hand.
 - `python3 -m http.server 8080` — static preview only, no auth or API (for CSS tweaks)
 
 ## Architecture
 
-Vanilla HTML/CSS/JS frontend, a single Cloudflare Worker (Hono) for accounts, data API, capture/enrichment + image serving, Cloudflare D1 for data + accounts, and R2 for image bytes. Supabase was removed on 2026-11-07; the Apple apps keep their own SwiftData + CloudKit copy, synced with D1. Minimal build step (asset allowlist copy only, no framework).
+Vanilla HTML/CSS/JS frontend served as plain files on Cloudflare (no Worker code since 2026-12-03, [`docs/plans/folder-web-app.md`](docs/plans/folder-web-app.md)): the web app reads and writes the person's Stello Library folder in the browser. The Apple apps keep SwiftData + CloudKit and write the same folder; their server sync is off. The old Worker code (`src/`), D1 and R2 still exist, unused, until Arjun says yes to deleting them. Minimal build step (asset allowlist copy only, no framework).
 
 Layer detail and the key-files table: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Read it before touching an unfamiliar file; add new files there.
 
