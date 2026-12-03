@@ -136,12 +136,17 @@ private struct RootView: View {
             .task { SafariInbox.shared.start(context: container.mainContext, coordinator: enrichmentCoordinator) }
             // Re-read the folders in Settings › Folders (changed files only).
             .task { FolderSources.shared.refreshAll() }
+            // Canvases and saved views are files in the folder: read them again.
+            .task { await CanvasStore.shared.syncWithFolder() }
+            // Mac, once: put the canvases and items only the old copies hold into the folder.
+            .task { await FolderMoveIn.runOnce(container: container) }
             #if os(macOS)
             // On the Mac, switching back from Finder or an editor doesn't change scenePhase:
             // read the folders again when Stello comes to the front, and every minute while
             // it's in front, so edits made in the files show up.
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 FolderSources.shared.refreshAll()
+                Task { await CanvasStore.shared.syncWithFolder() }
             }
             .task {
                 while !Task.isCancelled {
@@ -153,6 +158,7 @@ private struct RootView: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     FolderSources.shared.refreshAll()
+                    Task { await CanvasStore.shared.syncWithFolder() }
                     SafariBridge.publishBookmarks()
                     FolderWriteObserver.shared.poke()
                     SafariInbox.shared.processSoon()

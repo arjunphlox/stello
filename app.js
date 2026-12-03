@@ -44,7 +44,6 @@
 
   // --- State ---
   let allItems = [];
-  let libraryLoading = false;   // the first page is in, older ones still streaming
   let itemsBySlug = {};      // slug -> item lookup
   let loadedFromDevice = 0;  // savedAt (ms) when the grid opened from the offline copy
   let libraryComplete = false; // every page arrived from the server this session
@@ -299,57 +298,21 @@
     if (!session) return; // redirecting to login
     Stello.initAuthListener();
 
-    // Load items from the Worker (/api/items), paging through results.
-    // First-page-first: render with the newest 250 items immediately,
-    // then stream older history in the background. Subsequent pages cover
-    // older weeks that are collapsed by default, so their headers can be
-    // appended without disturbing the already-rendered first weeks.
-    const PAGE = 1000;
-    // The grid shows after a small first page (the newest saves fill several
-    // screens); the rest streams in behind it.
-    const FIRST_PAGE = 250;
-
-    // Returns null when the network or server fails (offline), so the
-    // caller can fall back to the copy on this device.
-    async function fetchItemsPage(from, limit = PAGE) {
-      try {
-        const body = await Stello.apiGet(`/api/items?offset=${from}&limit=${limit}`);
-        if (!body) { console.error('Failed to load items'); return null; }
-        return body.items || [];
-      } catch {
-        return null;
-      }
-    }
-
-    const userId = Stello.getUserId();
+    // Items come only from the folders' files (Arjun, Dec 3 2026): nothing is loaded from
+    // Cloudflare. Browsers that can't read a folder (Safari, phones, Firefox) show no items
+    // until Safari reads the folder through the Stello Safari extension.
     const Offline = window.StelloOffline || null;
-    // Browsers that can't read a folder (Safari, phones, Firefox) show no items at all
-    // (Arjun, Dec 3 2026): nothing comes from Cloudflare until Safari reads the folder
-    // through the Stello Safari extension. Nothing is deleted there; it just isn't loaded.
-    const cloudHidden = !(window.StelloFolders && window.StelloFolders.supported);
-    let firstPage = cloudHidden ? []
-      : Stello.isSessionFromCache && Stello.isSessionFromCache() ? null : await fetchItemsPage(0, FIRST_PAGE);
-    libraryLoading = !!(firstPage && firstPage.length === FIRST_PAGE);
-    if (firstPage === null && Offline) {
-      const saved = await Offline.loadLibrary(userId);
-      if (saved) {
-        allItems = saved.items.map(normalizeItem);
-        loadedFromDevice = saved.savedAt;
-      } else {
-        allItems = [];
-      }
-    } else {
-      allItems = (firstPage || []).map(normalizeItem);
+    const F0 = window.StelloFolders && window.StelloFolders.supported ? window.StelloFolders : null;
+    if (F0) {
+      try { await F0.load(); } catch (err) { console.warn('[folders] load failed', err); }
+      slugById = loadSlugs();
+      if (!slugById.size) await refreshSlugs();   // first visit: links need the right slugs
+      allItems = folderItems();
     }
     sortItemsByAddedAt(allItems);
     itemsBySlug = {};
     allItems.forEach(item => { itemsBySlug[item.slug] = item; });
 
-    // Stello shows only what's in the added folders: know which items they hold before the
-    // first grid (the folder list and index are on this browser, so this is quick).
-    if (window.StelloFolders && window.StelloFolders.supported) {
-      try { await window.StelloFolders.load(); } catch (err) { console.warn('[folders] load failed', err); }
-    }
     buildRelatedIndex();
     renderStats();
     injectHeaderIcons();
@@ -360,13 +323,19 @@
     if (window.StelloFolders && window.StelloFolders.supported) {
       let shownVersion = window.StelloFolders.heldVersion();
       let shownState = window.StelloFolders.state();
+      let itemsShown = `${window.StelloFolders.itemsVersion()}:${slugsVersion}`;
       document.addEventListener('stello:folderschange', () => {
         const slug = PanelManager.getOpenSlug();
         if (slug) PanelManager.refreshItem(slug);
-        // A file added, moved away or renamed in a folder: the grid follows.
+        // A file added, changed, moved away or renamed in a folder: the grid follows.
         const v = window.StelloFolders.heldVersion(), st = window.StelloFolders.state();
-        if (v === shownVersion && st === shownState) return;
-        shownVersion = v; shownState = st;
+        const iv = `${window.StelloFolders.itemsVersion()}:${slugsVersion}`;
+        if (v === shownVersion && st === shownState && iv === itemsShown) return;
+        shownVersion = v; shownState = st; itemsShown = iv;
+        allItems = folderItems();
+        sortItemsByAddedAt(allItems);
+        itemsBySlug = {};
+        allItems.forEach(item => { itemsBySlug[item.slug] = item; });
         buildRelatedIndex();
         renderStats();
         renderGrid({ stagger: false, keepScroll: true });
@@ -381,7 +350,7 @@
     // The canvas view (canvas.js) reads the library through this small hook.
     window.StelloApp = {
       items: shownItems,
-      loading: () => libraryLoading,   // older pages still streaming in
+      loading: () => false,
       filtered: () => filteredCache,
       colorHex: (name) => COLOR_MAP[name] || COLOR_MAP[String(name).replace(/[-_\s]/g, '_')] || '#888888',
       item: (slug) => itemsBySlug[slug] || null,
@@ -401,6 +370,9 @@
       openCardMenu: (slug, x, y, more) => plainNote(slug) ? undefined : (!more && GridSelect.isOn() ? GridSelect.holdAt(slug, x, y) : CardMenu.openAt(slug, x, y, more)),
       closeCardMenu: () => CardMenu.close(),
       thumbHTML: canvasThumbHTML,
+      pic,
+      // A picture's bytes for drawing or export: the folder's file (null when it has none).
+      picFile: (path) => (window.StelloFolders && window.StelloFolders.supported ? window.StelloFolders.picFile(path) : Promise.resolve(null)),
       glyphSVG: (item) => {
         const g = glyphTileFor(item);
         const isNote = (!item.kind || item.kind === 'link') && !item.source_url;
@@ -433,293 +405,69 @@
     };
     document.dispatchEvent(new CustomEvent('stello:ready'));
 
-    // Library fully in memory from the server → refresh the device copy and
-    // the offline images (idle, after first paint).
-    const afterFullLoad = () => {
-      libraryComplete = true;
-      // Folder sources: write edits made elsewhere (or record the baseline the first time).
-      if (window.StelloFolders && window.StelloFolders.supported) {
-        window.StelloFolders.load().then(() => window.StelloFolders.syncLibrary(allItems))
-          .catch(err => console.warn('[folders] library write failed', err));
-        // Part 3: folders that turn their other files into items read them now.
-        window.StelloFolders.setLibrary({
-          items: () => allItems, push: pushNewItems, added: addFolderItems,
-          update: applyFolderEdits, addFiles: addItemsFromFiles,
-        });
-      }
-      if (!Offline) return;
-      const run = () => {
-        Offline.saveLibrary(userId, allItems).catch(err => console.warn('[offline] save failed', err));
-        Offline.syncImages(allItems);
-      };
-      if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 5000 });
-      else setTimeout(run, 2000);
-    };
-
-    if (loadedFromDevice) {
-      // Offline launch: no server work. Offline images still line up with the
-      // device copy (and drop items that aged out of the 4-week window).
-      if (Offline) Offline.syncImages(allItems);
-      return;
+    // The library is what the folders hold. Folder files Stello's index changed since it last
+    // read them are passed on (an edit made in a text editor shows up here), and folders that
+    // turn their other files into items read them now. Nothing is written to the folders on
+    // load: the old library-to-folder pass compared Cloudflare's copy with the files.
+    libraryComplete = true;
+    if (F0) {
+      F0.setLibrary({
+        items: () => allItems, push: pushNewItems, added: addFolderItems,
+        update: applyFolderEdits, addFiles: addItemsFromFiles,
+        known: (id) => slugById.has(id),   // items Cloudflare's copy already has
+      });
+      refreshSlugs();
     }
-
-    // Background-stream remaining pages. Only runs if the first page hit the
-    // limit — small libraries are done in a single round trip.
-    if (firstPage && firstPage.length === FIRST_PAGE) {
-      (async () => {
-        let complete = true;
-        for (let from = FIRST_PAGE; ; from += PAGE) {
-          const page = await fetchItemsPage(from);
-          if (page === null) { complete = false; break; }
-          if (page.length === 0) break;
-          const normalized = page.map(normalizeItem);
-          allItems = allItems.concat(normalized);
-          normalized.forEach(item => { itemsBySlug[item.slug] = item; });
-          if (page.length < PAGE) break;
-        }
-        sortItemsByAddedAt(allItems);
-        buildRelatedIndex();
-        renderStats();
-        appendOlderWeeks();
-        // Re-run dimensions backfill now that older pages are in memory.
-        // Use setTimeout rather than requestIdleCallback because the
-        // initial backfill keeps the main thread fairly busy (image
-        // probes + dimension writes), so an idle callback can be starved.
-        // backfillImageDimensions is idempotent and self-locking so
-        // overlapping calls coalesce safely.
-        setTimeout(() => backfillImageDimensions(), 500);
-        // A page failed mid-way: keep the older device copy rather than save a partial one.
-        if (complete) afterFullLoad();
-        libraryLoading = false;
-        document.dispatchEvent(new CustomEvent('stello:loaded'));
-      })();
-    } else if (firstPage) {
-      afterFullLoad();
-    }
-
-    // Kick off silent backfill for items that predate the entity-decode
-    // and rule-enrichment fixes. Runs in the background, two concurrent
-    // requests at a time, so it doesn't compete with the initial render.
-    if (typeof requestIdleCallback === 'function') {
-      requestIdleCallback(() => backfillEnrichment(), { timeout: 4000 });
-    } else {
-      setTimeout(() => backfillEnrichment(), 2500);
-    }
-
-    // Backfill image dimensions for legacy items (captured before sharp
-    // started storing width/height). Sniffs naturalWidth/naturalHeight
-    // from the loaded image and persists via the user's session — the
-    // RLS policy `Users can update own items` covers this. After enough
-    // sessions every card has explicit width/height, eliminating the
-    // column-count reflow that caused thumbnails to fragment across
-    // columns.
-    if (typeof requestIdleCallback === 'function') {
-      requestIdleCallback(() => backfillImageDimensions(), { timeout: 8000 });
-    } else {
-      setTimeout(() => backfillImageDimensions(), 6000);
-    }
+    document.dispatchEvent(new CustomEvent('stello:loaded'));
+    // No offline picture copies: they came from Cloudflare, and the folder is on this computer.
   }
 
-  // --- Silent re-enrichment drip for pre-fix items ---
-  // Flags an item as needing reprocessing if it's stuck in text_done / pending
-  // or if its stored title/summary still contain HTML-entity artifacts from
-  // before the decode fix landed.
-  function itemNeedsBackfill(item) {
-    const status = item.enrichment_status;
-    if (status === 'error') return false;            // give up
-    // vision_done = image+vision finished; candidates_done = terminal for
-    // imageless pages (nothing left to fetch). Anything earlier still has work.
-    if (status && status !== 'vision_done' && status !== 'candidates_done') return true;
-    const text = (item.title || '') + ' ' + (item.summary || '');
-    if (/&#\d|&#x|&amp;|&quot;|&lt;|&gt;/i.test(text)) return true;
-    if (item._entities) return true;
-    // Vision-done items with no image → nothing to do
-    return false;
+  // --- Items read from folder files (folders.js) ---
+  /** Where a picture shows from: the folder's own media file (folders.js `pic`), never Cloudflare. */
+  const pic = (path) => (window.StelloFolders && window.StelloFolders.supported ? window.StelloFolders.pic(path) : path);
+  // Files don't hold an item's slug; links, canvases and saved views use it, so the web keeps
+  // the slug each id has always had (ids and slugs only, kept on this browser). An item new to
+  // the folders keeps the slug from its file name.
+  let slugById = new Map();
+  let slugsVersion = 0;
+  const SLUGS_KEY = 'stello.slugs';
+  function loadSlugs() {
+    try { return new Map(JSON.parse(localStorage.getItem(SLUGS_KEY)) || []); } catch { return new Map(); }
   }
-
-  async function backfillEnrichment() {
-    const queue = allItems.filter(itemNeedsBackfill);
-    if (queue.length === 0) return;
-
-    console.log(`[stello] backfill: re-enriching ${queue.length} items`);
-
-    const CONCURRENCY = 2;
-    let next = 0;
-    let processed = 0;
-
-    async function worker() {
-      while (!worker.stop) {
-        const slot = next++;
-        if (slot >= queue.length) return;
-        const item = queue[slot];
-        try {
-          const res = await apiFetch('/api/reprocess', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ slug: item.slug }),
-          });
-          if (!res.ok) continue;
-
-          // Refetch the updated row so the UI shows the new tags/image
-          // without another round trip.
-          const data = (await Stello.apiGet(`/api/item?slug=${encodeURIComponent(item.slug)}`))?.item;
-          if (!data) continue;
-
-          const refreshed = normalizeItem(data);
-          const idx = allItems.findIndex(i => i.slug === item.slug);
-          if (idx >= 0) allItems[idx] = refreshed;
-          itemsBySlug[item.slug] = refreshed;
-          folderWrite(refreshed);
-
-          const cardEl = $grid.querySelector(`.card[data-slug="${item.slug}"]:not(.card-question)`);
-          if (cardEl && cardEl.dataset.renderSig !== cardRenderSig(refreshed)) {
-            cardEl.outerHTML = renderCard(refreshed, 0);
-          }
-          PanelManager.refreshItem(item.slug);   // diff-aware; safe to call every pass
-
-          // If reprocess downloaded an image, kick off vision enrichment
-          // too. Fire-and-forget; pollForEnrichment handles the UI update.
-          if (refreshed.enrichment_status === 'text_done' && refreshed.has_image) {
-            apiFetch('/api/enrich', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ slug: item.slug }),
-            }).catch(() => {});
-            pollForEnrichment(item.slug, { maxAttempts: 12, interval: 4000 });
-          }
-        } catch { /* move on to the next slot */ }
-        processed++;
-      }
-    }
-
-    const workers = [];
-    for (let i = 0; i < CONCURRENCY; i++) workers.push(worker());
-    await Promise.all(workers);
-
-    buildRelatedIndex();
-    console.log(`[stello] backfill: done (${processed}/${queue.length})`);
+  async function refreshSlugs() {
+    try {
+      const body = await Stello.apiGet('/api/item-slugs');
+      if (!body || !Array.isArray(body.slugs)) return;
+      const next = new Map(body.slugs);
+      const changed = next.size !== slugById.size || [...next].some(([id, s]) => slugById.get(id) !== s);
+      slugById = next;
+      if (changed) slugsVersion++;
+      try { localStorage.setItem(SLUGS_KEY, JSON.stringify(body.slugs)); } catch { /* full: keep going */ }
+      if (changed) document.dispatchEvent(new CustomEvent('stello:folderschange'));
+    } catch { /* offline: the saved slugs stay */ }
   }
-
-  // --- Lazy image-dimensions backfill ---
-  // Sniffs naturalWidth/naturalHeight from each legacy image and persists
-  // them into items.images[] so subsequent renders emit <img width=W
-  // height=H> and the column-count engine never reflows on image-load.
-  // Runs at idle priority, two concurrent fetches at a time, capped at
-  // 50 items per session to avoid hammering the API on first visit.
-  function loadImageDimensions(url) {
-    return new Promise(resolve => {
-      const probe = new Image();
-      let done = false;
-      const finish = (val) => { if (done) return; done = true; resolve(val); };
-      probe.onload = () => finish({ width: probe.naturalWidth || 0, height: probe.naturalHeight || 0 });
-      probe.onerror = () => finish(null);
-      probe.src = url;
-      // Guard against images that never resolve so we don't hold a worker forever.
-      setTimeout(() => finish(null), 8000);
-    });
-  }
-
-  let dimsBackfillRunning = false;
-  let dimsBackfillPending = false;
-  async function backfillImageDimensions() {
-    if (dimsBackfillRunning) {
-      // A call arrived mid-run — likely after background pages added more
-      // items. Mark for re-run once the current pass releases the lock.
-      dimsBackfillPending = true;
-      return;
+  // One normalized item per file read, so a rebuild only does the items that changed.
+  const normalizedRows = new WeakMap();
+  /** The library: every item the folders hold, from its file. */
+  function folderItems() {
+    const F = window.StelloFolders;
+    if (!F || !F.supported) return [];
+    const prev = new Map(allItems.map(i => [String(i.id).toLowerCase(), i]));
+    const out = [];
+    const seen = new Set();
+    for (const { row, fresh } of F.items()) {
+      const had = prev.get(row.id);
+      seen.add(row.id);
+      // A file Stello just wrote: keep the app's copy until the file is read again.
+      if (had && !fresh) { out.push(had); continue; }
+      const slug = slugById.get(row.id) || row.slug;
+      let item = normalizedRows.get(row);
+      if (!item || item.slug !== slug) { item = normalizeItem({ ...row, slug }); normalizedRows.set(row, item); }
+      out.push(item);
     }
-    if (!window.Stello) return;
-    if (!Stello.getUserId()) return;
-
-    // Items qualify if they have a renderable image (either an entry in
-    // images[] or just og_image_path from a legacy capture) and that
-    // image lacks dimensions. Legacy rows often have only og_image_path,
-    // so we synthesise an images[] entry here — same shape as the seeding
-    // step in api/item-update.js.
-    const queue = allItems.filter(item => {
-      if (!item.has_image) return false;
-      const imgs = item.images || [];
-      const primary = imgs.find(i => i && i.is_primary) || imgs[0];
-      if (primary && primary.path) {
-        return !(primary.width && primary.height);
-      }
-      // No images[] entry — fall back to og_image_path. Caller will seed.
-      return !!item.og_image_path;
-    });
-    if (queue.length === 0) return;
-    dimsBackfillRunning = true;
-
-    // No per-session cap — runs at idle priority so it's harmless to let
-    // the whole queue drain. 4 concurrent fetches is well below R2
-    // storage's per-IP rate limits.
-    const work = queue;
-    const CONCURRENCY = 4;
-    let next = 0;
-    let processed = 0;
-
-    async function worker() {
-      while (true) {
-        const slot = next++;
-        if (slot >= work.length) return;
-        const item = work[slot];
-        try {
-          let imgs = (item.images || []).slice();
-          let primaryIdx = imgs.findIndex(i => i && i.is_primary);
-          // Legacy row: synthesise the OG entry into images[] so the
-          // dimensions can ride along on the same JSON shape we use for
-          // every other image source.
-          if (primaryIdx < 0 && (!imgs.length || !imgs[0]?.path)) {
-            if (!item.og_image_path) continue;
-            imgs = [{ path: item.og_image_path, source: 'og', is_primary: true }];
-            primaryIdx = 0;
-          }
-          const idx = primaryIdx >= 0 ? primaryIdx : 0;
-          const entry = imgs[idx];
-          if (!entry || !entry.path) continue;
-
-          const dims = await loadImageDimensions(entry.path);
-          if (!dims || !dims.width || !dims.height) continue;
-
-          imgs[idx] = { ...entry, width: dims.width, height: dims.height };
-          const saved = await Stello.apiFetch('/api/item-dims', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ slug: item.slug, images: imgs }),
-          });
-          if (!saved.ok) continue;
-
-          // Update in-memory state so subsequent renders pick up the dims.
-          item.images = imgs;
-          item.image_width = dims.width;
-          item.image_height = dims.height;
-          itemsBySlug[item.slug] = item;
-
-          // Patch the live <img> attrs in case the card is currently mounted —
-          // doesn't change layout (image already loaded), but keeps the DOM
-          // accurate and helps tools that introspect it.
-          const cardEl = $grid.querySelector(`.card[data-slug="${cssSelectorEscape(item.slug)}"] .card-thumb`);
-          if (cardEl) {
-            cardEl.setAttribute('width', String(dims.width));
-            cardEl.setAttribute('height', String(dims.height));
-          }
-          processed++;
-        } catch { /* keep working */ }
-      }
-    }
-
-    const workers = [];
-    for (let i = 0; i < CONCURRENCY; i++) workers.push(worker());
-    await Promise.all(workers);
-    dimsBackfillRunning = false;
-
-    if (processed > 0) console.log(`[stello] image-dims backfill: ${processed}/${work.length} items`);
-
-    // If another call arrived mid-run (likely from the background-page
-    // loader handing off more items), pick those up now.
-    if (dimsBackfillPending) {
-      dimsBackfillPending = false;
-      backfillImageDimensions();
-    }
+    // Saved this session and written, but its file isn't read yet.
+    for (const [id, i] of prev) if (!seen.has(id) && F.holds(id)) out.push(i);
+    return out;
   }
 
   function cssSelectorEscape(s) {
@@ -896,7 +644,8 @@
   async function addItemsFromFiles(changes) {
     const out = new Map();
     for (const c of changes) {
-      let slug = c.fields.slug;
+      // An item Stello has had before keeps its slug (links and canvases use it).
+      let slug = slugById.get(c.id) || c.fields.slug;
       const taken = itemsBySlug[slug];
       if (taken && String(taken.id).toLowerCase() !== c.id) slug = `${slug}-${c.id.slice(0, 6)}`;
       if (itemsBySlug[slug]) continue;
@@ -912,7 +661,8 @@
     renderStats();
     renderGrid({ stagger: false, keepScroll: true });
     showToast(`Added ${out.size.toLocaleString()} item${out.size === 1 ? '' : 's'} from folder files`);
-    pushChanges(changes.filter(c => out.has(c.id)));
+    // Only items Cloudflare's copy doesn't have yet are sent on (it still takes web edits).
+    pushChanges(changes.filter(c => out.has(c.id) && !slugById.has(c.id)));
     return out;
   }
 
@@ -1376,7 +1126,7 @@
     const glyphName = glyph ? glyph.icon : (isNote ? 'file-text' : (KIND_GLYPH[item.kind] || 'link'));
     if (item.has_image && item.image_path) {
       const dims = (item.image_width && item.image_height) ? ` width="${item.image_width}" height="${item.image_height}"` : '';
-      return `<img class="card-thumb" src="${escHtml(item.image_path)}" alt=""${dims} loading="lazy" draggable="false" onerror="this.outerHTML=window.stelloGlyphHTML('${glyphName}')">`;
+      return `<img class="card-thumb" src="${escHtml(pic(item.image_path))}" alt=""${dims} loading="lazy" draggable="false" onerror="this.outerHTML=window.stelloGlyphHTML('${glyphName}')">`;
     }
     return glyphTileHTML(glyphName, 'none');
   }
@@ -1400,7 +1150,7 @@
       // capture.
       const dims = (item.image_width && item.image_height)
         ? ` width="${item.image_width}" height="${item.image_height}"` : '';
-      thumbHtml = `<img class="card-thumb" src="${item.image_path}" alt=""${dims} loading="lazy" style="view-transition-name:${vtName}" data-glyph="${glyphName}" onerror="window.stelloCoverFailed && window.stelloCoverFailed(this)">`;
+      thumbHtml = `<img class="card-thumb" src="${escHtml(pic(item.image_path))}" alt=""${dims} loading="lazy" style="view-transition-name:${vtName}" data-glyph="${glyphName}" onerror="window.stelloCoverFailed && window.stelloCoverFailed(this)">`;
     } else {
       // Every imageless card, text-only ones included (Arjun, 11 Nov 2026): one neutral
       // tile with its dominant category glyph. Link-less notes get a note glyph.
@@ -1519,9 +1269,9 @@
   function galleryBodyHTML(item, images, height, showThumbs, key) {
     const shown = (panelPreview.slug === item.slug && images.find(i => i.path === panelPreview.path)) || images[0];
     return `<div class="sub-gallery" data-gallery="${escAttr(key)}">
-      <div class="sub-gallery-main" style="height:${height}px"><img src="${escAttr(shown.path)}" alt="${escAttr(shown.label || '')}"></div>
+      <div class="sub-gallery-main" style="height:${height}px"><img src="${escAttr(pic(shown.path))}" onerror="this.style.visibility='hidden'" alt="${escAttr(shown.label || '')}"></div>
       ${showThumbs && images.length > 1 ? `<div class="sub-thumbs">${images.map(img =>
-        `<button type="button" class="sub-thumb js-preview${img.path === shown.path ? ' is-active' : ''}" data-path="${escAttr(img.path)}"><img src="${escAttr(img.path)}" alt=""></button>`
+        `<button type="button" class="sub-thumb js-preview${img.path === shown.path ? ' is-active' : ''}" data-path="${escAttr(img.path)}"><img src="${escAttr(pic(img.path))}" onerror="this.style.visibility='hidden'" alt=""></button>`
       ).join('')}</div>` : ''}
     </div>`;
   }
@@ -1538,12 +1288,12 @@
     let h = 0; for (const ch of item.slug || '') h = (h * 31 + ch.charCodeAt(0)) | 0;
     const hue = hues[Math.abs(h) % hues.length];
     const main = shown
-      ? `<img src="${escAttr(shown.path)}" alt="">`
+      ? `<img src="${escAttr(pic(shown.path))}" onerror="this.style.visibility='hidden'" alt="">`
       : `<div class="sub-strip-placeholder" style="--hue:${hue}"></div>`;
     const setCover = shown && cover && shown.path !== cover.path
       ? `<button type="button" class="sub-set-cover js-set-cover" data-path="${escAttr(shown.path)}">${icon('crosshair')}Set as cover</button>` : '';
     const thumbs = seeded.map(img => `<button type="button" class="sub-thumb js-preview${shown && img.path === shown.path ? ' is-active' : ''}" data-path="${escAttr(img.path)}" aria-label="${img === cover ? 'Cover image' : 'Image thumbnail'}">
-        <img src="${escAttr(img.path)}" alt="">${img === cover ? '<span class="sub-cover-dot"></span>' : ''}
+        <img src="${escAttr(pic(img.path))}" onerror="this.style.visibility='hidden'" alt="">${img === cover ? '<span class="sub-cover-dot"></span>' : ''}
       </button>`).join('');
     return `<div class="sub-strip">
       <div class="sub-strip-main${shown ? '' : ' is-empty'}">${main}${setCover}</div>
@@ -1570,7 +1320,7 @@
     const sp = shownPicturePath(item);
     const shown = (sp && seeded.find(i => i.path === sp)) || cover;
     const thumbs = seeded.map(img => `<button type="button" class="sub-thumb js-preview${shown && img.path === shown.path ? ' is-active' : ''}" data-path="${escAttr(img.path)}" aria-label="${img === cover ? 'Cover picture' : 'Picture'}">
-        <img src="${escAttr(img.path)}" alt="">${img === cover ? '<span class="sub-cover-dot"></span>' : ''}
+        <img src="${escAttr(pic(img.path))}" onerror="this.style.visibility='hidden'" alt="">${img === cover ? '<span class="sub-cover-dot"></span>' : ''}
       </button>`).join('');
     const setCover = shown && cover && shown.path !== cover.path
       ? `<button type="button" class="sub-pics-cover js-set-cover" data-path="${escAttr(shown.path)}">${icon('crosshair')}Set as cover</button>` : '';
@@ -1831,7 +1581,7 @@
       folderWrite(next);
       const card = document.querySelector(`.card[data-slug="${CSS.escape(slug)}"]`);
       const thumb = card && card.querySelector('.card-thumb');
-      if (thumb && next.image_path) thumb.src = next.image_path;
+      if (thumb && next.image_path) thumb.src = pic(next.image_path);
       return next;
     } catch (err) {
       console.warn('postItemUpdate failed', slug, err.message);
@@ -1932,10 +1682,11 @@
     catch { showToast('Copy failed'); }
   }
 
+  // A picture's bytes come from the folder's own file, never from Cloudflare.
   async function fetchBlob(path) {
-    const res = await fetch(path, { credentials: 'same-origin' });
-    if (!res.ok) throw new Error('Image fetch failed');
-    return res.blob();
+    const f = window.StelloFolders && window.StelloFolders.supported ? await window.StelloFolders.picFile(path) : null;
+    if (!f) throw new Error('No picture in the folder');
+    return f;
   }
 
   // The clipboard takes PNG everywhere; other types are re-encoded through a canvas.
@@ -2091,7 +1842,6 @@
           : opened ? 'Offline copy removed. Items opened in the last 30 days stay offline while there\u2019s room'
           : 'Offline copy removed');
       }
-      await O.syncImages(allItems);
       if (offlineOnly) renderGrid();
     }
 
@@ -2108,7 +1858,7 @@
       O.loadPins();
       O.registerServiceWorker();
       renderPill();
-      window.addEventListener('online', () => { renderPill(); if (libraryComplete) O.syncImages(allItems); });
+      window.addEventListener('online', renderPill);
       window.addEventListener('offline', renderPill);
       window.addEventListener('stello:offline-blocked', () => {
         if (Date.now() - lastBlockedToast < 4000) return;
@@ -2690,11 +2440,6 @@
     function blobToDataURL(blob) {
       return new Promise((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(blob); });
     }
-    function figmaSrc(path) {
-      if (!path) return '';
-      if (path.startsWith('/img/')) return path + (path.includes('?') ? '&' : '?') + 'format=figma';
-      return path;
-    }
     function xmlEsc(s) { return String(s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
     async function figmaSVG(list) {
       const cols = Math.max(1, Math.min(4, Math.ceil(Math.sqrt(list.length))));
@@ -2703,9 +2448,7 @@
       await pool(list.map((it, k) => ({ it, k })), 6, async ({ it, k }) => {
         if (!it.has_image || !it.image_path) return false;
         try {
-          const res = await fetch(figmaSrc(it.image_path), { credentials: 'same-origin' });
-          if (!res.ok) throw new Error('img');
-          imgs[k] = await blobToDataURL(await res.blob());
+          imgs[k] = await blobToDataURL(await toPngBlob(await fetchBlob(it.image_path)));   // Figma reads PNG
           return true;
         } catch { return false; }
       });
@@ -4363,12 +4106,8 @@
       if (openedThisSession.has(slug) || navigator.onLine === false) return;
       openedThisSession.add(slug);
       postItemUpdate(slug, { record_open: true });
-      // Opened items stay offline for 30 days (offline.js); pick this one up now.
       const item = itemsBySlug[slug];
-      if (item && window.StelloOffline && libraryComplete) {
-        item.last_opened_at = new Date().toISOString();
-        StelloOffline.syncImages(allItems);
-      }
+      if (item) item.last_opened_at = new Date().toISOString();
     }
 
     function close() {

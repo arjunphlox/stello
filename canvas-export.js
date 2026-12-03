@@ -53,12 +53,22 @@
   }
 
   // ---------- Images ----------
+  // Pictures come from the folder's own files, never from Cloudflare.
   async function fetchBytes(path) {
-    try { const r = await fetch(path, { credentials: 'same-origin' }); if (!r.ok) return null; return { bytes: new Uint8Array(await r.arrayBuffer()), type: r.headers.get('content-type') || '' }; } catch { return null; }
+    try {
+      const f = window.StelloApp && await window.StelloApp.picFile(path);
+      return f ? { bytes: new Uint8Array(await f.arrayBuffer()), type: f.type || '' } : null;
+    } catch { return null; }
   }
   const extFor = (type, path) => /png/.test(type) ? 'png' : /webp/.test(type) ? 'webp' : /gif/.test(type) ? 'gif' : /jpe?g/.test(type) ? 'jpg' : ((String(path).match(/\.(png|webp|gif|jpe?g)(\?|$)/i) || [])[1] || 'jpg').toLowerCase();
   // A downscaled JPEG data URL, so an SVG or HTML file carries its own pictures.
-  function dataUrl(path, maxW) {
+  async function dataUrl(path, maxW) {
+    const f = path && window.StelloApp && await window.StelloApp.picFile(path).catch(() => null);
+    if (!f) return null;
+    const src = URL.createObjectURL(f);
+    try { return await drawn(src, maxW); } finally { URL.revokeObjectURL(src); }
+  }
+  function drawn(path, maxW) {
     return new Promise((resolve) => {
       if (!path) return resolve(null);
       const im = new Image();

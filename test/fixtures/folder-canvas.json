@@ -1,0 +1,29 @@
+{
+  "_about": "Shared cases for canvas files (src/lib/folder-canvas.js and Apple Canvas/CanvasFile.swift). slugForPath = the file name without .md.",
+  "names": [
+    { "name": "Huegrid", "id": "a1b2c3d4e5f60718", "taken": [], "expect": "Huegrid.canvas" },
+    { "name": "Small Wins / 2026", "id": "x", "taken": [], "expect": "Small Wins 2026.canvas" },
+    { "name": "  ..Hi:there?  ", "id": "x", "taken": [], "expect": "Hi there.canvas" },
+    { "name": "Café — idées", "id": "x", "taken": [], "expect": "Café — idées.canvas" },
+    { "name": "", "id": "library", "taken": [], "expect": "Library canvas.canvas" },
+    { "name": "", "id": "abc", "taken": [], "expect": "Untitled canvas.canvas" },
+    { "name": "Huegrid", "id": "abc", "taken": ["huegrid.canvas"], "expect": "Huegrid-abc.canvas" }
+  ],
+  "reads": [
+    {
+      "name": "a Stello canvas file; a card moved in another tool keeps its new spot",
+      "file": "projects/Huegrid.canvas",
+      "text": "{\"nodes\":[{\"id\":\"card-blue-site\",\"type\":\"file\",\"file\":\"items/2026/11/blue-site.md\",\"x\":500,\"y\":-20,\"width\":240,\"height\":300}],\"edges\":[],\"stello\":{\"id\":\"a1b2c3d4e5f60718\",\"name\":\"Huegrid\",\"rev\":4,\"updated_at\":\"2026-12-01T10:00:00.000Z\",\"doc\":{\"v\":2,\"name\":\"Huegrid\",\"groupBy\":\"kind\",\"cards\":[{\"slug\":\"blue-site\",\"x\":10,\"y\":20,\"note\":\"why\"},{\"slug\":\"red-font\",\"x\":300,\"y\":20}],\"links\":[],\"groups\":[],\"notes\":[],\"dismissed\":[]}}}",
+      "expect": { "id": "a1b2c3d4e5f60718", "name": "Huegrid", "rev": 4, "cards": [["blue-site", 500, -20], ["red-font", 300, 20]] }
+    },
+    {
+      "name": "a plain JSON Canvas from another tool: item file nodes become cards",
+      "file": "projects/Moodboard.canvas",
+      "text": "{\"nodes\":[{\"id\":\"n1\",\"type\":\"file\",\"file\":\"items/2026/11/blue-site.md\",\"x\":1,\"y\":2,\"width\":240,\"height\":300},{\"id\":\"n2\",\"type\":\"text\",\"text\":\"hello\",\"x\":0,\"y\":0,\"width\":100,\"height\":100},{\"id\":\"n3\",\"type\":\"file\",\"file\":\"pics/photo.png\",\"x\":0,\"y\":0,\"width\":100,\"height\":100}],\"edges\":[]}",
+      "items": ["blue-site"],
+      "expect": { "id": "file-Moodboard", "name": "Moodboard", "rev": 1, "cards": [["blue-site", 1, 2]] }
+    },
+    { "name": "not JSON", "file": "projects/x.canvas", "text": "nope", "expect": null },
+    { "name": "JSON but not a canvas", "file": "projects/x.canvas", "text": "[1,2]", "expect": null }
+  ]
+}

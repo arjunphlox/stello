@@ -356,7 +356,7 @@
     if (c.it.has_image && c.it.image_path) {
       const img = document.createElement('img');
       img.alt = ''; img.decoding = 'async'; img.draggable = false;
-      img.src = zoomed && zoomed.i === i && shownImg.get(c.it.slug) ? shownImg.get(c.it.slug).path : c.it.image_path;
+      img.src = App.pic(zoomed && zoomed.i === i && shownImg.get(c.it.slug) ? shownImg.get(c.it.slug).path : c.it.image_path);
       img.onload = () => {
         const k = c.it.slug;
         // no stored size: the open picture takes its real shape once it loads
@@ -401,7 +401,7 @@
   function pump() {
     while (inflight < 10 && loadQ.length) {
       const it = loadQ.pop(); inflight++;
-      fetch(it.image_path).then(r => r.ok ? r.blob() : Promise.reject(r.status))
+      App.picFile(it.image_path).then(b => b || Promise.reject(404))
         .then(b => createImageBitmap(b, { resizeWidth: BM_W, resizeQuality: 'low' }))
         .then(bm => keepBitmap(it.slug, bm))
         .catch(() => { bitmaps.set(it.slug, null); })
@@ -681,7 +681,7 @@
     const r = rendered.get(i); if (!r) return; const c = L.cards[i];
     r.el.classList.toggle('zoomed', on); r.el.style.height = (on ? trueH(c) : c.h) + 'px';
     const img = r.el.querySelector('img'), p = shownImg.get(c.it.slug);
-    if (img) img.src = on && p ? p.path : c.it.image_path;
+    if (img) img.src = App.pic(on && p ? p.path : c.it.image_path);
   }
   function fillItem(i, instant, full) {
     const c = L && L.cards[i]; if (!c) return;
@@ -1421,7 +1421,7 @@
   // ---------- Constellation ----------
   // The calendar's own stage shows a canvas: the same frame, pill, Stello card and
   // edge dot. Switching views moves each save from its calendar spot to its canvas
-  // spot. Canvases are stored by canvas.js (D1 /api/projects + local copies) in
+  // spot. Canvases are stored by canvas.js (projects/*.canvas in the folder + local copies) in
   // its units (cards 274 wide); here they are scaled to the calendar's (200).
   const store = () => window.StelloCanvas && window.StelloCanvas.store;
   const K = () => COL / ((store() && store().W) || 274);

@@ -62,8 +62,8 @@ final class WidgetCacheWriter {
             let open = CanvasStore.shared.currentID
             var docs = CanvasStore.storedDocs()
             var order = CanvasStore.shared.canvases.map { ($0.id, $0.name) }
-            // Views never opened on this device live only on the server: fetch those too.
-            let (server, names) = await serverDocs()
+            // Views never opened on this device: read their files in the folder too.
+            let (server, names) = await folderDocs()
             for (id, doc) in server where id != open || docs[id] == nil { docs[id] = doc }
             order += names.filter { n in !order.contains { $0.0 == n.0 } }
             let changed = await Task.detached(priority: .utility) {
@@ -73,25 +73,13 @@ final class WidgetCacheWriter {
         } while again
     }
 
-    /// Server copies of every saved view, by id, plus the server's names in its order.
-    /// Fetches a view again only when its rev changed; offline keeps the last copies.
-    private var fetched: [String: (rev: Int, doc: CanvasDoc)] = [:]
-    private var fetchedNames: [(String, String)] = []
-
-    private func serverDocs() async -> ([String: CanvasDoc], [(String, String)]) {
-        if let api = CanvasAPI.current, let list = try? await api.list() {
-            var next: [String: (rev: Int, doc: CanvasDoc)] = [:]
-            for s in list where !s.id.hasPrefix("local-") {
-                if let old = fetched[s.id], old.rev == s.rev {
-                    next[s.id] = old
-                } else if let project = try? await api.get(s.id), let doc = project.doc {
-                    next[s.id] = (project.rev, doc)
-                }
-            }
-            fetched = next
-            fetchedNames = list.compactMap { s in s.name.map { (s.id, $0) } }
-        }
-        return (fetched.mapValues(\.doc), fetchedNames)
+    /// Every saved view's doc from its file in the folder, by id, plus their names in
+    /// the order the view menu shows them.
+    private func folderDocs() async -> ([String: CanvasDoc], [(String, String)]) {
+        let disk = CanvasStore.shared.readDisk()
+        let docs = disk.mapValues(\.project.doc)
+        let names = disk.values.sorted { ($0.project.updatedAt ?? "") > ($1.project.updatedAt ?? "") }.map { ($0.project.id, $0.project.name) }
+        return (docs, names)
     }
 
     // MARK: - Building the cache
