@@ -28,16 +28,15 @@ struct FirstRunWelcome: View {
     /// theme's accent, with one centred column (the Stello wordmark, the heading, the words,
     /// the two buttons) in the accent's own ink, as the Cover's Stello card draws it.
     var body: some View {
-        ScrollView {
+        // No ScrollView: its soft top edge drew a lighter strip under the window buttons.
+        // The column is short enough for every window and phone.
+        // Color.clear takes the window's size without asking for more (a bare flexible frame
+        // let the Mac window grow to the screen's height).
+        Color.clear.overlay {
             welcome
                 .frame(maxWidth: 400)
                 .padding(.horizontal, 24)
-                .padding(.vertical, 48)
-                .frame(maxWidth: .infinity)
-                .containerRelativeFrame(.vertical, alignment: .center) { h, _ in h }
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .scrollIndicators(.hidden)
         .background(theme.accentColor.ignoresSafeArea())
         #if os(macOS)
         // The app's own window chrome: no title bar, the window buttons over the accent.
