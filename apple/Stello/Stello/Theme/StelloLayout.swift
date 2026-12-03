@@ -66,20 +66,26 @@ enum StelloLayout {
     static let calendarButtonsWidth: CGFloat = 52
     /// Scroll distance (pt) over which the header transitions opaque → glass.
     static let headerScrollFadeDistance: CGFloat = 48
-    /// One pill size everywhere (Arjun, Dec 3 2026: 36, Safari's toolbar size, compact
-    /// yet easy to tap; was 44): every pill on Mac, iPad and iPhone is this tall, with
-    /// this text and side padding. No size hierarchy between pills unless he asks for one.
-    static let pillHeight: CGFloat = 36
-    static let pillFontSize: CGFloat = 14
-    static let pillPadding: CGFloat = 14
+    /// Pill sizes (Arjun, Dec 3 2026). Mac and iPad: 36, Safari's toolbar size, 14 text,
+    /// 14 side padding. iPhone: iA Writer's iPhone sizes, measured from his iPhone 16 Pro
+    /// screenshot, because 36 was too small for fingers: top pills 44 tall with 17 text
+    /// and 16 side padding, bottom bar buttons 48.
+    #if os(iOS)
+    static let isPhone = UIDevice.current.userInterfaceIdiom == .phone
+    #else
+    static let isPhone = false
+    #endif
+    static let pillHeight: CGFloat = isPhone ? 44 : 36
+    static let pillFontSize: CGFloat = isPhone ? 17 : 14
+    static let pillPadding: CGFloat = isPhone ? 16 : 14
     /// Floating Liquid Glass control bar — search field height, glass fill, and insets.
     static let floatingSearchBarHeight: CGFloat = pillHeight
     /// Bottom control bar icon buttons — round pills on Mac and iPad.
     static let controlBarButtonSize: CGFloat = pillHeight
-    /// iPhone: the same pill.
-    static let compactControlBarHeight: CGFloat = pillHeight
-    static let compactControlBarButtonSize: CGFloat = pillHeight
-    static let compactControlBarSymbolSize: CGFloat = 16
+    /// iPhone: iA Writer's bottom buttons, 48, with 19pt symbols (measured glyphs: search 19, plus 16).
+    static let compactControlBarHeight: CGFloat = isPhone ? 48 : pillHeight
+    static let compactControlBarButtonSize: CGFloat = isPhone ? 48 : pillHeight
+    static let compactControlBarSymbolSize: CGFloat = isPhone ? 19 : 16
     /// iPhone: gap between Dynamic Island / notch and the sticky header card.
     /// The top is the one edge that adds gutter + safe area (as on the web).
     static var compactHeaderBelowSafeAreaGap: CGFloat { windowInset }
