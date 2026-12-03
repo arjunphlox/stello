@@ -19,7 +19,9 @@ import os
 @MainActor
 enum FolderMoveIn {
     private static let log = Logger(subsystem: "com.arjunphlox.Stello", category: "move-in")
-    static let canvasesKey = "stello.moveIn.canvases.v1"
+    /// v2 (Dec 3 2026): v1 skipped canvases the Nov 27 export had already written, even when
+    /// the web copy had changed since; v2 brings those up to date too.
+    static let canvasesKey = "stello.moveIn.canvases.v2"
     static let itemsKey = "stello.moveIn.items.v1"
     private static var running = false
 
@@ -62,12 +64,16 @@ enum FolderMoveIn {
             guard let list = try? await api.list() else { log.notice("canvases: web list failed; trying next launch"); return false }
             for s in list {
                 server.insert(s.id)
-                if onDisk[s.id] != nil { continue }
+                // A file no app has saved yet (the Nov 27 export wrote it, so it has no
+                // updated_at) is replaced when the web copy has moved on since. A file an app
+                // has saved is newer than the web copy and stays.
+                let there = onDisk[s.id]
+                if let there, there.project.updatedAt != nil || s.rev <= there.project.rev { continue }
                 guard let project = try? await api.get(s.id) else { failed += 1; continue }
                 var doc = project.doc ?? CanvasDoc()
                 if s.id == CanvasStore.libraryID && doc.cards.isEmpty && doc.notes.isEmpty && doc.links.isEmpty { continue }
                 doc.name = project.name ?? doc.name
-                if write(id: s.id, doc: doc, rev: max(1, project.rev), sources: sources, onDisk: onDisk) { wrote += 1 } else { failed += 1 }
+                if write(id: s.id, doc: doc, rev: max(1, project.rev), sources: sources, onDisk: onDisk, over: there?.ref) { wrote += 1 } else { failed += 1 }
             }
         }
         // Canvases only this Mac has (made offline or signed out).
@@ -75,7 +81,7 @@ enum FolderMoveIn {
             guard !id.hasPrefix("local-screenshot"), !(doc.cards.isEmpty && doc.notes.isEmpty && doc.links.isEmpty) else { continue }
             if write(id: id, doc: doc, rev: 1, sources: sources, onDisk: onDisk) { wrote += 1 } else { failed += 1 }
         }
-        log.notice("canvases moved into the folder: \(wrote, privacy: .public), failed: \(failed, privacy: .public)")
+        log.notice("canvases moved or brought up to date in the folder: \(wrote, privacy: .public), failed: \(failed, privacy: .public)")
         store.readDisk()
         await store.refreshList()
         await store.pull()
@@ -83,17 +89,19 @@ enum FolderMoveIn {
     }
 
     private static func write(id: String, doc: CanvasDoc, rev: Int, sources: FolderSources,
-                              onDisk: [String: (ref: FolderSources.CanvasFileRef, project: CanvasFile.Project)]) -> Bool {
+                              onDisk: [String: (ref: FolderSources.CanvasFileRef, project: CanvasFile.Project)],
+                              over: FolderSources.CanvasFileRef? = nil) -> Bool {
         var d = doc
         d.v = d.v ?? CanvasDoc.version
         let taken = Set(onDisk.map { ($0.value.ref.file as NSString).lastPathComponent.lowercased() })
             .union(sources.canvasFiles().map { ($0.ref.file as NSString).lastPathComponent.lowercased() })
         let name = d.name.isEmpty ? (id == CanvasStore.libraryID ? "Library canvas" : "Untitled canvas") : d.name
-        let file = "\(CanvasFile.dir)/\(CanvasFile.fileName(name, id: id, taken: taken))"
+        // Bringing an existing file up to date keeps its name and folder.
+        let file = over?.file ?? "\(CanvasFile.dir)/\(CanvasFile.fileName(name, id: id, taken: taken))"
         let project = CanvasFile.Project(id: id, name: name, rev: rev, updatedAt: CanvasFile.now(), doc: d)
         let paths = sources.itemPaths(slugs: d.cards.map(\.slug))
         guard let data = CanvasFile.data(project, pathFor: { paths[$0] }) else { return false }
-        return sources.writeCanvas(data, file: file, in: nil, replacing: nil) != nil
+        return sources.writeCanvas(data, file: file, in: over?.folderID, replacing: nil) != nil
     }
 
     // MARK: - Items
