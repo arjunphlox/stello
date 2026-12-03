@@ -6,10 +6,11 @@ import AppKit
 import UIKit
 #endif
 
-/// First run (TestFlight readiness, Dec 3 2026): no folder added yet. A card over the empty
-/// grid makes "Stello Library" in iCloud Drive with Apple's own sheet, filled in (Arjun's
-/// pick: card over the grid, two taps). The header stays usable, and anything saved before
-/// the folder exists is owed a file (`FolderSources.pendingWrites`), written right after.
+/// First run (TestFlight readiness, Dec 3 2026): no folder added yet. A folder is required,
+/// so the whole window is one Stello card (Arjun: full screen, card style, nothing else to
+/// tap while there are no items) that makes "Stello Library" in iCloud Drive with Apple's
+/// own sheet, filled in (two taps). Anything saved before the folder exists (share sheet,
+/// Shortcuts) is owed a file (`FolderSources.pendingWrites`), written right after.
 /// On a second device, when the shared list already names a folder, the card offers
 /// "Allow access" to it instead.
 struct FirstRunWelcome: View {
@@ -24,51 +25,18 @@ struct FirstRunWelcome: View {
     private var buttonHeight: CGFloat { StelloLayout.isPhone ? 44 : 36 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(waiting == nil ? "Make your Stello Library" : "Your library is in iCloud Drive")
-                .font(.karst(.title2, weight: .medium))
-                .foregroundStyle(theme.textPrimary)
-                .padding(.bottom, 6)
-            Text(waiting.map { "Your other device keeps it in \($0.place). Let this \(Self.deviceName) open it too." }
-                 ?? "Stello keeps every save as a file in one folder you own. We’ll make it in iCloud Drive so your Mac, iPad and iPhone share it.")
-                .font(.karst(.body))
-                .foregroundStyle(theme.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 16)
-
-            Button(waiting == nil ? "Make “\(Self.folderName)”" : "Allow access") {
-                if waiting == nil { make() } else { picking = true }
+        ZStack {
+            theme.background.ignoresSafeArea()
+            ScrollView {
+                card
+                    .frame(maxWidth: 440)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 32)
+                    .frame(maxWidth: .infinity)
+                    .containerRelativeFrame(.vertical, alignment: .center) { h, _ in h }
             }
-            .buttonStyle(WelcomeButtonStyle(height: buttonHeight, filled: true))
-
-            Button(waiting == nil ? "Use a folder I already have…" : "Make a new one instead") {
-                if waiting == nil { picking = true } else { make() }
-            }
-            .buttonStyle(WelcomeButtonStyle(height: buttonHeight, filled: false))
-            .padding(.top, 6)
-
-            if let message {
-                Text(message)
-                    .font(.karst(.callout))
-                    .foregroundStyle(theme.textSecondary)
-                    .padding(.top, 10)
-            } else if sources.unsavedCount > 0 {
-                let n = sources.unsavedCount
-                Label("\(n) save\(n == 1 ? " is" : "s are") waiting. They go in as soon as the folder is made.",
-                      systemImage: "circle.fill")
-                    .labelStyle(WaitingLabelStyle(dot: theme.accentColor))
-                    .font(.karst(.callout))
-                    .foregroundStyle(theme.textSecondary)
-                    .padding(.top, 10)
-            }
+            .scrollBounceBehavior(.basedOnSize)
         }
-        .padding(22)
-        .frame(maxWidth: 380, alignment: .leading)
-        .background(theme.backgroundSubtle, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(theme.border, lineWidth: 1))
-        .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
-        .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
             guard case .success(let url) = result else { return }
             finish(url)
@@ -77,6 +45,98 @@ struct FirstRunWelcome: View {
         .fileDialogDefaultDirectory(waiting.map { Self.iCloudDrive.appendingPathComponent(String($0.place.dropFirst("iCloud Drive/".count))) } ?? Self.iCloudDrive)
         #endif
     }
+
+    /// One Stello card: the imageless cover (neutral surface, glyph, title on the dark top
+    /// fade, place pill bottom right), then the words and the two buttons.
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            cover
+            VStack(alignment: .leading, spacing: 0) {
+                Text(waiting.map { "Your other device keeps your library in \($0.place). Let this \(Self.deviceName) open it too." }
+                     ?? "Stello keeps every save as a file in one folder you own. Make it in iCloud Drive and your Mac, iPad and iPhone share it.")
+                    .font(.karst(.body))
+                    .foregroundStyle(theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 16)
+
+                Button(waiting == nil ? "Make “\(Self.folderName)”" : "Allow access") {
+                    if waiting == nil { make() } else { picking = true }
+                }
+                .buttonStyle(WelcomeButtonStyle(height: buttonHeight, filled: true))
+
+                Button(waiting == nil ? "Use a folder I already have…" : "Make a new one instead") {
+                    if waiting == nil { picking = true } else { make() }
+                }
+                .buttonStyle(WelcomeButtonStyle(height: buttonHeight, filled: false))
+                .padding(.top, 6)
+
+                if let message {
+                    Text(message)
+                        .font(.karst(.callout))
+                        .foregroundStyle(theme.textSecondary)
+                        .padding(.top, 10)
+                } else if sources.unsavedCount > 0 {
+                    let n = sources.unsavedCount
+                    Label("\(n) save\(n == 1 ? " is" : "s are") waiting. They go in as soon as the folder is made.",
+                          systemImage: "circle.fill")
+                        .labelStyle(WaitingLabelStyle(dot: theme.accentColor))
+                        .font(.karst(.callout))
+                        .foregroundStyle(theme.textSecondary)
+                        .padding(.top, 10)
+                }
+            }
+            .padding(16)
+        }
+        .background(theme.backgroundSubtle)
+        .clipShape(RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Self.cardRadius, style: .continuous).stroke(theme.borderSubtle, lineWidth: 1))
+    }
+
+    /// The item card's imageless cover (`ItemCardView.glyphSurface` + title fade + pill).
+    private var cover: some View {
+        ZStack {
+            theme.mode == .light ? theme.borderSubtle : theme.surfaceRaised
+            Image(systemName: "folder")
+                .font(.system(size: 40, weight: .regular))
+                .foregroundStyle(theme.textDim)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: StelloLayout.isPhone ? 200 : 240)
+        .overlay(alignment: .top) {
+            ZStack(alignment: .topLeading) {
+                LinearGradient(colors: [.black.opacity(0.82), .black.opacity(0.45), .black.opacity(0)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 110)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(waiting == nil ? "Make your Stello Library" : "Your library is in iCloud Drive")
+                        .font(.karst(.title, weight: .medium))
+                        .foregroundStyle(Color(white: 0.93))
+                    Text("Welcome to Stello")
+                        .font(.karst(.footnote, weight: .medium))
+                        .foregroundStyle(Color(white: 0.93).opacity(0.65))
+                }
+                .shadow(color: .black.opacity(0.4), radius: 2)
+                .padding(14)
+            }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .allowsHitTesting(false)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            Text(waiting?.place ?? "iCloud Drive/\(Self.folderName)")
+                .font(.karst(size: 12, weight: .medium))
+                .lineLimit(1)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 3)
+                .background(Color.white.opacity(0.22))
+                .background { Capsule().fill(.ultraThinMaterial).environment(\.colorScheme, .dark) }
+                .foregroundStyle(.white)
+                .clipShape(Capsule())
+                .overlay(Capsule().stroke(.white.opacity(0.14), lineWidth: 0.5))
+                .padding(10)
+        }
+    }
+
+    private static let cardRadius: CGFloat = 4
 
     private static var deviceName: String {
         #if os(macOS)
