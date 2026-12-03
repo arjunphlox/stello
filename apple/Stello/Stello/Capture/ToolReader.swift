@@ -9,8 +9,8 @@ nonisolated struct ToolFacts: Sendable, Equatable {
 }
 
 /// On-device helpers for tool items: the platforms / pricing guess the on-device job fills gaps with, and
-/// the merge a fresh read goes through on Enrich. The page readers themselves live on the
-/// Worker (`src/lib/readers/tool.js`), the one copy shared with web saves.
+/// the merge a fresh read goes through on Enrich. The page readers themselves are
+/// `src/lib/readers/tool.js`, run on the device from `stello-engine.js` (`PageSorter`).
 nonisolated enum ToolReader {
 
     /// Whether the readers left a gap the guess may fill.

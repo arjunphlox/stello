@@ -7,8 +7,8 @@ nonisolated struct AIArtSignal: Sendable, Equatable {
 }
 
 /// On-device helpers for post items: the title rule, and the AI-art flag and prompt that
-/// labels and the on-device job decide. The page readers themselves live on the Worker
-/// (`src/lib/readers/post.js`), the one copy shared with web saves.
+/// labels and the on-device job decide. The page readers themselves are
+/// `src/lib/readers/post.js`, run on the device from `stello-engine.js` (`PageSorter`).
 nonisolated enum PostReader {
 
     /// Post title rule: "@handle: first ~8 words of the text…".

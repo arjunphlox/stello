@@ -128,14 +128,14 @@ enum CaptureService {
         let summary = og.description.map { String(decodeBasicEntities($0).prefix(200)) }
         let dom = domain(from: url)
 
-        // The Worker's page readers decide the kind and fields (the one copy of the rules).
-        // Unreachable (offline, signed out of the web account, or the share extension, which
-        // has no web sign-in): a plain link for now, queued for the background pass to sort.
-        let read = await WorkerSorter.read(url: url, page: page)
+        // The page readers decide the kind and fields, on the device (the same rules as the
+        // web). Only if they can't run at all is the save a plain link, queued for the
+        // background pass to sort.
+        let read = await PageSorter.read(url: url, page: page)
         let kind = read?.kind ?? .link
         let title = read?.title ?? ogTitle
         // Music items never carry page prose; posts and non-page products carry their own
-        // text (the Worker picks which).
+        // text (the readers pick which).
         let extracted = read.map(\.extractedText) ?? extractText(html: html)
 
         var itemImage: ItemImage? = nil
@@ -153,7 +153,7 @@ enum CaptureService {
             slug: slug, title: title, sourceURL: normalized, domain: read?.domain ?? dom,
             summary: summary, extractedText: extracted,
             status: ((page?.isGone ?? false) || (read?.isGone ?? false)) ? "gone" : "active",
-            enrichmentStatus: read == nil ? WorkerSorter.unsortedStatus : "text_done",
+            enrichmentStatus: read == nil ? PageSorter.unsortedStatus : "text_done",
             kind: kind.rawValue,
             metadataJSON: read?.metadataJSON
         )
@@ -305,7 +305,7 @@ enum CaptureService {
         // The page's own prose lives in <article>, else <main>: reading only that keeps
         // site menus, sign-in prompts and sidebars out of the text the snippets are picked
         // from. A region with too little prose (a card on a home page) falls back to the
-        // whole body. Same rules as the Worker's `extractText` (src/lib/readers/html.js).
+        // whole body. Same rules as the readers' `extractText` (src/lib/readers/html.js).
         for tag in ["article", "main"] {
             guard let region = between(page, tag: tag), let text = proseText(region),
                   text.split(separator: " ").count >= minRegionWords else { continue }
@@ -437,11 +437,11 @@ enum CaptureService {
         }
     }
 
-    /// The images a Worker read points at. A product gallery / post media: first = cover,
+    /// The images a reader answer points at. A product gallery / post media: first = cover,
     /// the rest `gallery` (Instagram and X media URLs are signed / expiring, so the bytes are
     /// copied now). Otherwise the cover alone. Fallbacks (og:image behind a gallery, book
     /// covers) are tried in order when nothing downloads.
-    static func downloadReadImages(_ read: WorkerRead) async -> (cover: ItemImage?, gallery: [ItemImage]) {
+    static func downloadReadImages(_ read: PageRead) async -> (cover: ItemImage?, gallery: [ItemImage]) {
         var cover: ItemImage? = nil
         var gallery: [ItemImage] = []
         if read.imageSource == "product" || read.imageSource == "post" {

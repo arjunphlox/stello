@@ -77,7 +77,7 @@ enum EnrichmentService {
             guard item.enrichmentStatus == "text_done" else { return }
         }
 
-        // Force (user-invoked) Enrich re-fetches the source page and asks the Worker's page
+        // Force (user-invoked) Enrich re-fetches the source page and runs the page
         // readers again (an already-typed item is read as its kind): it refreshes the
         // dossier, backfills a missing cover and refreshes `extractedText` so the AI jobs see
         // richer text than the ~200-char summary captured at save time. Auto-enrichment
@@ -95,9 +95,9 @@ enum EnrichmentService {
                 item.updatedAt = .now
             }
             // Without the page the URL and labels still decide (and music reads its oEmbed).
-            let read = await WorkerSorter.read(
+            let read = await PageSorter.read(
                 url: url, page: page, labels: collectionLabels(for: item),
-                asKind: WorkerSorter.asKind(for: item.kind)
+                asKind: PageSorter.asKind(for: item.kind)
             )
             if let read {
                 if applyMusicRead(read, to: item) {
@@ -345,9 +345,9 @@ enum EnrichmentService {
         return moods
     }
 
-    /// Stores a Worker read that confirmed music (a `link` or `music` item only; the
+    /// Stores a read that confirmed music (a `link` or `music` item only; the
     /// music readers rebuild the whole dossier). Returns whether it applied.
-    static func applyMusicRead(_ read: WorkerRead, to item: Item) -> Bool {
+    static func applyMusicRead(_ read: PageRead, to item: Item) -> Bool {
         guard read.kind == .music, let meta = read.metadataJSON,
               item.kind == ItemKind.music.rawValue || item.kind == ItemKind.link.rawValue || item.kind.isEmpty
         else { return false }
@@ -423,7 +423,7 @@ enum EnrichmentService {
 
     // MARK: - Fresh read (force Enrich)
 
-    /// Moves an earlier build's filing on: the Worker answers these only under its
+    /// Moves an earlier build's filing on: the readers answer these only under their
     /// migration rules (Framer Marketplace product, Figma Community tool, course page filed
     /// as an article).
     private static let migrations: Set<String> = ["product>resource", "tool>resource", "article>course"]
@@ -431,11 +431,11 @@ enum EnrichmentService {
     /// Whether a fresh read may be stored on the item: the same kind, a plain link becoming
     /// a reader kind, or a migration. Curated kinds (typeface, website, individual, …) are
     /// never flipped.
-    static func canApply(_ read: WorkerRead, to item: Item) -> Bool {
+    static func canApply(_ read: PageRead, to item: Item) -> Bool {
         let current = item.kind.isEmpty ? ItemKind.link.rawValue : item.kind
         guard read.kind != .link, read.metadataJSON != nil else { return false }
         if read.kind.rawValue == current { return true }
-        if current == ItemKind.link.rawValue { return WorkerSorter.linkKinds.contains(read.kind) }
+        if current == ItemKind.link.rawValue { return PageSorter.linkKinds.contains(read.kind) }
         return migrations.contains("\(current)>\(read.kind.rawValue)")
     }
 
@@ -443,7 +443,7 @@ enum EnrichmentService {
     /// rate-limited GitHub, tombstone) never erases what was read before; guesses survive
     /// until a value is read in their place; "price when saved" is a snapshot; the AI-art
     /// fields belong to `applyPostAIArtIfNeeded`; a post title the user edited is kept.
-    static func applyFreshRead(_ read: WorkerRead, to item: Item, context: ModelContext) async {
+    static func applyFreshRead(_ read: PageRead, to item: Item, context: ModelContext) async {
         guard read.kind != .music, canApply(read, to: item) else { return }
         // A migration (product → resource, …) starts fresh: the old kind's dossier is a
         // different shape and must not leak into the new one.

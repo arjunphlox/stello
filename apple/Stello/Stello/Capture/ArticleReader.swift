@@ -9,8 +9,8 @@ nonisolated struct ArticleFacts: Sendable, Equatable {
 }
 
 /// On-device helpers for article items: the summary / tech-stack digest the on-device job fills gaps with, and
-/// the merge a fresh read goes through on Enrich. The page readers themselves live on the
-/// Worker (`src/lib/readers/article.js`), the one copy shared with web saves.
+/// the merge a fresh read goes through on Enrich. The page readers themselves are
+/// `src/lib/readers/article.js`, run on the device from `stello-engine.js` (`PageSorter`).
 nonisolated enum ArticleReader {
 
     /// Most tech-stack names kept (model or rule-based).

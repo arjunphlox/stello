@@ -26,7 +26,7 @@ final class WebLibraryImporter {
 
     /// `enrichmentStatus` of an imported item whose kind isn't settled yet.
     /// Stored on the item, so the queue survives quits and syncs.
-    nonisolated static let awaitingClassifyStatus = WorkerSorter.unsortedStatus
+    nonisolated static let awaitingClassifyStatus = PageSorter.unsortedStatus
     /// Kind is settled. The background pass will write a summary if it's missing one.
     nonisolated static let awaitingAIStatus = "awaiting_ai"
     /// Nothing left for the background: full Enrich (snippets, why-saved, extra tags)
@@ -130,9 +130,9 @@ final class WebLibraryImporter {
     /// stage keeps its queue on the rows themselves, so it's safe to stop anywhere: the
     /// next launch picks up what's left.
     /// 1. Thumbnails for images whose URL the export already gave.
-    /// 2. Pages for items still needing a kind or a cover: the Worker's rules decide the
-    ///    kind (kind only, no readers, no AI). Imports, web saves and saves made while the
-    ///    Worker was out of reach all wait here.
+    /// 2. Pages for items still needing a kind or a cover: the readers' rules decide the
+    ///    kind on the device (kind only, no field readers, no AI). Imports, web saves and
+    ///    saves made before sorting ran on the device all wait here.
     /// 3. The sample catalog, after a full import.
     /// 4. Summaries for items without one. Full Enrich waits until an item is opened.
     static func classifyPending(
@@ -349,14 +349,14 @@ final class WebLibraryImporter {
         /// Only for a small queue (share-sheet and offline saves): an import is kind only.
         var metadataJSON: String?
         var isGone = false
-        /// The Worker couldn't be reached: the item stays queued for the next launch.
+        /// The readers couldn't run: the item stays queued for the next launch.
         var unsorted = false
         var imageURL: URL?
         var thumbnail: ImportThumbnail?
     }
 
     private nonisolated static func readPage(_ job: PageJob, network: ImportNetwork) async -> PageOutcome {
-        // An unreadable page still goes to the Worker: the URL and labels decide.
+        // An unreadable page still goes to the readers: the URL and labels decide.
         let page = await network.page(job.url)
         let read = await network.classify(job.url, page, job.labels, !job.withFields)
         let kind = read.flatMap { assignableKinds.contains($0.kind) ? $0.kind : nil }
@@ -374,7 +374,7 @@ final class WebLibraryImporter {
         return outcome
     }
 
-    /// One fetch per item that still needs a kind or a cover, then the Worker's kind rules
+    /// One fetch per item that still needs a kind or a cover, then the readers' kind rules
     /// (kind only, no AI). An item whose page can't be read is decided from its URL and
     /// labels; Enrich reads it again later.
     static func readPages(
@@ -389,8 +389,7 @@ final class WebLibraryImporter {
             coverRows[item.persistentModelID] = image
         }
         var seen = Set<PersistentIdentifier>()
-        // Signed out of the web account the Worker can't sort: those items stay queued (no
-        // page fetches) until a launch that's signed in.
+        // A build without the readers can't sort: those items stay queued (no page fetches).
         let sortable = network.canSort() ? itemsAwaitingClassify(in: context) : []
         let candidates = sortable + coverRows.values.compactMap(\.item)
         var jobs: [PageJob] = []
@@ -418,7 +417,7 @@ final class WebLibraryImporter {
             work: { job in await readPage(job, network: network) },
             apply: { outcome in
                 if let item = context.model(for: outcome.job.itemID) as? Item {
-                    // An item the Worker couldn't answer for stays queued for the next launch.
+                    // An item the readers couldn't answer for stays queued for the next launch.
                     if item.enrichmentStatus == awaitingClassifyStatus, !outcome.unsorted {
                         if let kind = outcome.kind { item.kind = kind.rawValue }
                         if let metadataJSON = outcome.metadataJSON, item.metadataJSON == nil {
@@ -704,12 +703,12 @@ extension ItemImage {
 struct ImportNetwork: Sendable {
     var page: @Sendable (URL) async -> PageFetchResult?
     var thumbnail: @Sendable (URL) async -> ImportThumbnail?
-    /// Whether the Worker can be asked at all (signed in to the web account).
-    var canSort: @Sendable () -> Bool = { WorkerSorter.canSort }
-    /// The Worker's rules for a page (nil page = couldn't be read; `kindOnly` skips the
-    /// field readers); nil when the Worker can't be reached.
-    var classify: @Sendable (URL, PageFetchResult?, [String], Bool) async -> WorkerRead? = { url, page, labels, kindOnly in
-        await WorkerSorter.read(url: url, page: page, labels: labels, kindOnly: kindOnly)
+    /// Whether the readers ship in this bundle.
+    var canSort: @Sendable () -> Bool = { PageSorter.canSort }
+    /// The readers' rules for a page, on the device (nil page = couldn't be read;
+    /// `kindOnly` skips the field readers); nil when the readers can't run.
+    var classify: @Sendable (URL, PageFetchResult?, [String], Bool) async -> PageRead? = { url, page, labels, kindOnly in
+        await PageSorter.read(url: url, page: page, labels: labels, kindOnly: kindOnly)
     }
 
     nonisolated static let live = ImportNetwork(

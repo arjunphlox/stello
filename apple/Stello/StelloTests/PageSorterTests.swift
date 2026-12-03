@@ -3,7 +3,7 @@ import Foundation
 import SwiftData
 @testable import Stello
 
-/// Tool metadata as the Worker's tool reader sends it: its empty shape always carries these
+/// Tool metadata as the tool reader sends it: its empty shape always carries these
 /// keys (`src/lib/readers/tool.js`), which `ToolMeta`'s synthesized decoder requires.
 private func toolMetadata(_ fields: [String: Any]) -> [String: Any] {
     var meta: [String: Any] = ["platforms": [String](), "platformsAreGuess": false, "pricingIsGuess": false, "topics": [String]()]
@@ -11,14 +11,14 @@ private func toolMetadata(_ fields: [String: Any]) -> [String: Any] {
     return meta
 }
 
-// MARK: - WorkerRead parsing
+// MARK: - PageRead parsing
 
-@Suite("Worker read: /api/classify answers")
-struct WorkerReadParsingTests {
+@Suite("Page read: reader answers")
+struct PageReadParsingTests {
 
     @Test("Kind, trimmed text fields, gone status, confidence")
     func fields() throws {
-        let read = try #require(WorkerRead(json: [
+        let read = try #require(PageRead(json: [
             "kind": "tool",
             "title": "  Things 3 ",
             "summary": "",
@@ -37,7 +37,7 @@ struct WorkerReadParsingTests {
 
     @Test("Metadata object becomes a JSON string the meta structs decode")
     func metadataJSON() throws {
-        let read = try #require(WorkerRead(json: [
+        let read = try #require(PageRead(json: [
             "kind": "tool",
             "metadata": toolMetadata(["name": "Things 3", "platforms": ["macOS", "iOS"], "subtype": "app"]),
         ]))
@@ -48,20 +48,20 @@ struct WorkerReadParsingTests {
         #expect(meta.platforms == ["macOS", "iOS"])
         #expect(meta.subtype == "app")
         // A partial object (keys the Swift struct requires missing) doesn't decode.
-        let partial = try #require(WorkerRead(json: ["kind": "tool", "metadata": ["name": "Things 3"]]))
+        let partial = try #require(PageRead(json: ["kind": "tool", "metadata": ["name": "Things 3"]]))
         #expect(partial.meta(ToolMeta.self) == nil)
     }
 
     @Test("No metadata, or null, leaves metadataJSON nil")
     func noMetadata() throws {
-        #expect(try #require(WorkerRead(json: ["kind": "link"])).metadataJSON == nil)
-        #expect(try #require(WorkerRead(json: ["kind": "link", "metadata": NSNull()])).metadataJSON == nil)
-        #expect(try #require(WorkerRead(json: ["kind": "link"])).meta(ToolMeta.self) == nil)
+        #expect(try #require(PageRead(json: ["kind": "link"])).metadataJSON == nil)
+        #expect(try #require(PageRead(json: ["kind": "link", "metadata": NSNull()])).metadataJSON == nil)
+        #expect(try #require(PageRead(json: ["kind": "link"])).meta(ToolMeta.self) == nil)
     }
 
     @Test("Images: urls in order, source, fallbacks; bad entries dropped; og by default")
     func images() throws {
-        let read = try #require(WorkerRead(json: [
+        let read = try #require(PageRead(json: [
             "kind": "book",
             "images": [
                 "urls": ["https://example.com/cover.jpg", "https://example.com/2.jpg"],
@@ -73,7 +73,7 @@ struct WorkerReadParsingTests {
         #expect(read.imageSource == "product")
         #expect(read.fallbackImageURLs.count == 1)
 
-        let bare = try #require(WorkerRead(json: ["kind": "article"]))
+        let bare = try #require(PageRead(json: ["kind": "article"]))
         #expect(bare.imageURLs.isEmpty)
         #expect(bare.imageSource == "og")
         #expect(bare.fallbackImageURLs.isEmpty)
@@ -83,10 +83,69 @@ struct WorkerReadParsingTests {
 
     @Test("An error answer, a missing or unknown kind → nil")
     func errors() {
-        #expect(WorkerRead(json: ["error": "Unauthorized"]) == nil)
-        #expect(WorkerRead(json: ["error": "bad html", "kind": "article"]) == nil)
-        #expect(WorkerRead(json: [:]) == nil)
-        #expect(WorkerRead(json: ["kind": "spaceship"]) == nil)
+        #expect(PageRead(json: ["error": "Unauthorized"]) == nil)
+        #expect(PageRead(json: ["error": "bad html", "kind": "article"]) == nil)
+        #expect(PageRead(json: [:]) == nil)
+        #expect(PageRead(json: ["kind": "spaceship"]) == nil)
+    }
+}
+
+// MARK: - Sorting on the device
+
+/// The readers run in JavaScriptCore from the bundled `stello-engine.js`: no account, no
+/// Worker. These pages need no lookups, so nothing here touches the network.
+@Suite("Page sorter: the readers on the device")
+struct PageSorterEngineTests {
+
+    private func page(_ html: String, status: Int = 200) -> PageFetchResult {
+        PageFetchResult(html: html, og: CaptureService.parseOG(html: html, baseURL: URL(string: "https://example.com/")!), statusCode: status)
+    }
+
+    @Test("The engine ships in the app bundle")
+    func bundled() {
+        #expect(PageSorter.canSort)
+    }
+
+    @Test("A Course JSON-LD page sorts as a course, with fields")
+    func course() async throws {
+        let html = #"<html><head><script type="application/ld+json">{"@type":"Course","name":"Motion basics","provider":{"@type":"Organization","name":"Motion Lab"}}</script></head><body></body></html>"#
+        let read = try #require(await PageSorter.read(url: URL(string: "https://example.com/motion-basics")!, page: page(html)))
+        #expect(read.kind == .course)
+        #expect(read.title == "Motion basics")
+        #expect(read.metadataJSON?.contains("Motion Lab") == true)
+    }
+
+    @Test("Kind only (import): no fields")
+    func kindOnly() async throws {
+        let html = #"<html><head><meta property="og:type" content="article"><meta property="og:title" content="Notes"></head><body><p>Text</p></body></html>"#
+        let read = try #require(await PageSorter.read(url: URL(string: "https://example.com/notes/one")!, page: page(html), kindOnly: true))
+        #expect(read.metadataJSON == nil)
+    }
+
+    @Test("No page: the URL decides (an Instagram post), and a gone page is marked")
+    func urlOnlyAndGone() async throws {
+        let post = try #require(await PageSorter.read(url: URL(string: "https://www.instagram.com/p/C1abcDEF/")!, page: nil))
+        #expect(post.kind == .post)
+        let gone = try #require(await PageSorter.read(url: URL(string: "https://example.org/old")!, page: page("<html><head><title>Not found</title></head></html>", status: 404)))
+        #expect(gone.isGone)
+    }
+
+    @Test("Many reads at once all answer")
+    func concurrent() async {
+        let urls = (0..<40).map { URL(string: "https://example.com/p/\($0)")! }
+        let kinds = await withTaskGroup(of: ItemKind?.self) { group in
+            for url in urls { group.addTask { await PageSorter.read(url: url, page: nil, kindOnly: true)?.kind } }
+            return await group.reduce(into: [ItemKind?]()) { $0.append($1) }
+        }
+        #expect(kinds.count == 40)
+        #expect(kinds.allSatisfy { $0 == .link })
+    }
+
+    @Test("Text decodes like the web: UTF-8, a cut character dropped, else Windows-1252")
+    func decode() {
+        #expect(SorterEngine.decode(Data("café".utf8)) == "café")
+        #expect(SorterEngine.decode(Data("café".utf8).dropLast()) == "caf")
+        #expect(SorterEngine.decode(Data([0x63, 0x61, 0x66, 0xE9, 0x20, 0x41, 0x42, 0x43, 0x44])) == "café ABCD")
     }
 }
 
@@ -95,10 +154,10 @@ struct WorkerReadParsingTests {
 @Suite("Enrich: which fresh reads may be stored")
 struct EnrichmentCanApplyTests {
 
-    private func read(_ kind: String, metadata: [String: Any]? = [:]) -> WorkerRead {
+    private func read(_ kind: String, metadata: [String: Any]? = [:]) -> PageRead {
         var json: [String: Any] = ["kind": kind]
         if let metadata { json["metadata"] = metadata }
-        return WorkerRead(json: json)!
+        return PageRead(json: json)!
     }
 
     @Test("A plain link may become a tool; an empty kind counts as a link")

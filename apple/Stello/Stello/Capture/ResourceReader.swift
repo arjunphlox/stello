@@ -1,7 +1,7 @@
 import Foundation
 
-/// The merge a fresh resource read goes through on Enrich. The page readers themselves live on
-/// the Worker (`src/lib/readers/resource.js`), the one copy shared with web saves.
+/// The merge a fresh resource read goes through on Enrich. The page readers themselves are
+/// `src/lib/readers/resource.js`, run on the device from `stello-engine.js` (`PageSorter`).
 nonisolated enum ResourceReader {
 
     /// A refetch that reads less (bot wall, login interstitial) never erases what capture read.
