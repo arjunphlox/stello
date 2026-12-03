@@ -173,6 +173,8 @@ struct TimeGridView: View {
     @State private var fullArmed = false
     /// The scale a trackpad zoom asks for in the full view (before friction).
     @State private var fullRaw: CGFloat?
+    /// Where the last full-view zoom held still, for its spring back past 8×.
+    @State private var fullAnchor: CGPoint?
     /// The picture the detail view shows when it isn't the cover (picked in the Details panel's pictures).
     private var fullImageID: PersistentIdentifier? { DetailViewState.shared.id }
     // Constellation (TimeGridConstellation.swift): the calendar's layout kept while the
@@ -353,10 +355,33 @@ struct TimeGridView: View {
         return c
     }
 
+    /// `clampedFullScreen`, but while a finger still pulls, the picture stretches past its
+    /// edges (Feel.rubber) instead of stopping dead, with one tap as it crosses (`tap`).
+    private func stretchedFullScreen(_ raw: TimeGridCamera, tap: Bool = true) -> TimeGridCamera {
+        let c = clampedFullScreen(raw)
+        let dx = raw.x - c.x, dy = raw.y - c.y
+        if tap { feelLimit(abs(dx) > 0.5 || abs(dy) > 0.5) }
+        return TimeGridCamera(x: c.x + Feel.rubber(dx, span: size.width),
+                              y: c.y + Feel.rubber(dy, span: size.height), k: raw.k)
+    }
+
+    /// After a stretch in the full view: back inside the edges and 8×. False when nothing was past.
+    @discardableResult
+    private func fullSpringBack() -> Bool {
+        pastLimit = false
+        let f = fullScreenCamera().k
+        var t = cam
+        if cam.k > f * Self.fullMax { t.zoom(to: f * Self.fullMax, anchor: fullAnchor ?? CGPoint(x: size.width / 2, y: size.height / 2)) }
+        t = clampedFullScreen(t)
+        guard abs(t.x - cam.x) > 0.5 || abs(t.y - cam.y) > 0.5 || abs(t.k - cam.k) > 0.0001 else { return false }
+        fly(to: t, duration: Feel.springBack)
+        return true
+    }
+
     private static let fullMax: CGFloat = 8, fullExit: CGFloat = 0.75
 
     private func setFullScreen(_ on: Bool) {
-        fullScreen = on; fullEntering = false; fullArmed = false; fullRaw = nil
+        fullScreen = on; fullEntering = false; fullArmed = false; fullRaw = nil; fullAnchor = nil; pastLimit = false
         DetailViewState.shared.fullView = on
         if !on, full != nil { DetailViewState.shared.poke() }
     }
@@ -374,21 +399,29 @@ struct TimeGridView: View {
     }
 
     /// A zoom in the full view: raw is the scale the fingers ask for. Under the fit it
-    /// moves less and less (friction); past the line out, a haptic tap.
+    /// moves less and less (friction), with no wall at the bottom; past the line out, a
+    /// haptic tap. Past 8× it stretches (a tap as it crosses) and springs back on release.
     private func fullZoom(raw: CGFloat, anchor: CGPoint) {
-        let f = fullScreenCamera().k
+        let f = fullScreenCamera().k, hi = f * Self.fullMax
+        fullAnchor = anchor
         var k: CGFloat
         if fullEntering {
             if raw >= f { fullEntering = false }
-            k = max(detailCamera().k, min(f * Self.fullMax, raw))
+            k = max(detailCamera().k, min(hi, raw))
+        } else if raw >= f {
+            k = Feel.rubberScale(raw, lo: f, hi: hi)
+            feelLimit(raw > hi)
         } else {
-            k = raw >= f ? min(f * Self.fullMax, raw) : f * max(0.6, pow(raw / f, 0.35))
+            var s = pow(raw / f, 0.35)
+            if s < 0.6 { s = 0.6 * exp(Feel.rubber(log(s / 0.6), span: 0.3)) }   // soft, never a wall
+            k = f * s
             let armed = raw / f < Self.fullExit
             if armed != fullArmed { fullArmed = armed; if armed { Feel.tap(.edge) } }
         }
         var c = cam
         c.zoom(to: k, anchor: anchor)
-        cam = clampedFullScreen(c)
+        // the picture may drift a little past its edges under the fingers; it settles on release
+        cam = stretchedFullScreen(c, tap: false)
     }
 
     /// Fingers off: out to the detail view, or back to the fit.
@@ -402,7 +435,8 @@ struct TimeGridView: View {
             return
         }
         if armed { exitFullScreen(); return }
-        if cam.k < f { fly(to: fullScreenCamera(), duration: 0.32) }
+        if cam.k < f { pastLimit = false; fly(to: fullScreenCamera(), duration: 0.32); return }
+        fullSpringBack()
     }
 
     private var fullItem: Item? {
@@ -1180,7 +1214,8 @@ struct TimeGridView: View {
         case let .glide(a, v):
             let tt = min(t, m.duration)
             let f = (1 - exp(-TimeGridMotion.friction * tt)) / TimeGridMotion.friction
-            return clamped(TimeGridCamera(x: a.x + v.dx * f, y: a.y + v.dy * f, k: a.k))
+            let g = TimeGridCamera(x: a.x + v.dx * f, y: a.y + v.dy * f, k: a.k)
+            return fullScreen ? clampedFullScreen(g) : clamped(g)
         }
     }
 
@@ -1285,7 +1320,7 @@ struct TimeGridView: View {
                 if pinchStart != nil { return }
                 if conDrag != nil || (panStart == nil && conBeginDrag(at: v.startLocation)) { conDragMove(v.translation); return }
                 if panStart == nil {
-                    interrupt(); panStart = cam; focused = true
+                    interrupt(); panStart = cam; focused = true; Feel.warm()
                     // the full view pans the picture; a drag in the detail view goes back to the calendar
                     if !fullScreen { filled = false; leaveFull() }
                 }
@@ -1293,7 +1328,7 @@ struct TimeGridView: View {
                 var c = s
                 c.y += v.translation.height
                 c.x += v.translation.width
-                if fullScreen { cam = clampedFullScreen(c); return }
+                if fullScreen { cam = stretchedFullScreen(c); return }
                 cam = stretched(c)
                 pulse()
             }
@@ -1301,8 +1336,7 @@ struct TimeGridView: View {
                 if conDrag != nil { conDrop(); return }
                 guard panStart != nil else { return }
                 panStart = nil
-                if fullScreen { return }
-                if springBack() { return }
+                if fullScreen ? fullSpringBack() : springBack() { return }
                 var vel = CGVector(dx: v.velocity.width, dy: v.velocity.height)
                 let sp = hypot(vel.dx, vel.dy)
                 if sp > 3200 { vel.dx *= 3200 / sp; vel.dy *= 3200 / sp }
@@ -1317,7 +1351,7 @@ struct TimeGridView: View {
                 if pinchStart == nil {
                     // a still open save ignores a pinch's first wobble; zooming in goes to the full view
                     if open && !fullScreen && abs(v.magnification - 1) < 0.03 { return }
-                    interrupt(); pinchStart = cam; panStart = nil
+                    interrupt(); pinchStart = cam; panStart = nil; Feel.warm()
                     if open && !fullScreen && v.magnification > 1 { setFullScreen(true); fullEntering = true }
                     else if !fullScreen { filled = false; leaveFull() }
                 }
@@ -1367,17 +1401,41 @@ struct TimeGridView: View {
         if zooms, (filled || full != nil) {
             // ⌘/⌃ + scroll on what's open: in, to the full view; in the full view, zoom with friction
             let dy = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY : e.scrollingDeltaY * 8
+            // Only the fingers zoom (as in the grid): the trackpad's coasting after they
+            // lift kept zooming the picture (Dec 3 2026).
+            if !e.momentumPhase.isEmpty { return }
             if !fullScreen && dy > 0 { setFullScreen(true); fullEntering = true }
             if fullScreen {
-                let raw = (fullRaw ?? cam.k) * exp(dy * 0.01)
+                let f = fullScreenCamera().k
+                // kept near the ends, so turning back answers at once
+                let raw = min(f * Self.fullMax * 2, max(f * 0.05, (fullRaw ?? cam.k) * exp(max(-40, min(40, dy)) * 0.01)))
                 fullZoom(raw: raw, anchor: p); fullRaw = raw
                 endSoon { endFullZoom() }
                 return
             }
         }
         if fullScreen {   // plain scroll pans the picture
-            c.x += e.scrollingDeltaX * m; c.y += e.scrollingDeltaY * m
-            cam = clampedFullScreen(c)
+            let dx = e.scrollingDeltaX * m, dy = e.scrollingDeltaY * m
+            guard e.hasPreciseScrollingDeltas else {   // mouse wheel: no stretch
+                c.x += dx; c.y += dy
+                cam = clampedFullScreen(c)
+                return
+            }
+            if !e.momentumPhase.isEmpty {
+                // coasting: stops at the edges; if the fingers left it stretched, spring back now
+                if coastBlocked { return }
+                if pastLimit { scrollRaw = nil; coastBlocked = fullSpringBack(); return }
+                c.x += dx; c.y += dy
+                cam = clampedFullScreen(c)
+                return
+            }
+            // fingers on the trackpad: stretch past the edges, spring back on lift
+            var r = scrollRaw ?? cam
+            r.x += dx; r.y += dy
+            scrollRaw = r
+            cam = stretchedFullScreen(r)
+            if e.phase == .ended || e.phase == .cancelled { scrollRaw = nil; coastBlocked = fullSpringBack() }
+            endSoon { if scrollRaw != nil { scrollRaw = nil; fullSpringBack() } }
             return
         }
         if zooms {
@@ -1434,7 +1492,13 @@ struct TimeGridView: View {
         let step: CGFloat = 240
         let centre = CGPoint(x: size.width / 2, y: size.height / 2)
         func move(_ dx: CGFloat, _ dy: CGFloat) {
-            if fullScreen { cam = clampedFullScreen(TimeGridCamera(x: cam.x + dx, y: cam.y + dy, k: cam.k)); return }
+            if fullScreen {   // glide there; a tap when the picture's edge stops it
+                let c = currentCam(at: .now)
+                let want = TimeGridCamera(x: c.x + dx, y: c.y + dy, k: c.k), t = clampedFullScreen(want)
+                if abs(t.x - want.x) > 0.5 || abs(t.y - want.y) > 0.5 { Feel.tap(.edge) }
+                fly(to: t, duration: 0.24)
+                return
+            }
             if full != nil { return }
             filled = false
             var c = currentCam(at: .now)
@@ -1459,7 +1523,11 @@ struct TimeGridView: View {
             switch press.characters {
             case "h", "H": goRecent(fill: true)
             case "+" where fullScreen, "=" where fullScreen:
-                interrupt(); fullZoom(raw: cam.k * 1.25, anchor: centre); fullArmed = false
+                interrupt()
+                let hi = fullScreenCamera().k * Self.fullMax
+                if cam.k >= hi * 0.999 { Feel.tap(.edge) }
+                fullZoom(raw: min(hi, cam.k * 1.25), anchor: centre); fullArmed = false
+                cam = clampedFullScreen(cam); pastLimit = false
             case "+" where filled || full != nil, "=" where filled || full != nil:
                 enterFullScreen()
             case "+", "=":
@@ -1469,7 +1537,7 @@ struct TimeGridView: View {
             case "-" where fullScreen, "_" where fullScreen:
                 interrupt()
                 let f = fullScreenCamera().k
-                if cam.k <= f * 1.01 { exitFullScreen() } else { fullZoom(raw: max(f, cam.k / 1.25), anchor: centre); fullArmed = false }
+                if cam.k <= f * 1.01 { exitFullScreen() } else { fullZoom(raw: max(f, cam.k / 1.25), anchor: centre); fullArmed = false; cam = clampedFullScreen(cam) }
             case "-", "_":
                 interrupt(); filled = false; leaveFull()
                 var c = cam; c.zoom(to: max(minK(size), c.k / 1.25), anchor: centre); cam = clamped(c)

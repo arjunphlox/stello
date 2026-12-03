@@ -53,6 +53,22 @@ enum Feel {
         case drop
     }
 
+    #if os(iOS)
+    // Kept and prepared, so a tap lands on time and at full strength; a generator made at
+    // the moment it fires can arrive late and faint (Arjun, Dec 3 2026: "very subtle").
+    @MainActor private static let tickGen = UIImpactFeedbackGenerator(style: .light)
+    @MainActor private static let edgeGen = UIImpactFeedbackGenerator(style: .rigid)
+    @MainActor private static let liftGen = UIImpactFeedbackGenerator(style: .heavy)
+    @MainActor private static let dropGen = UIImpactFeedbackGenerator(style: .medium)
+    #endif
+
+    /// Wakes the haptic engine as a gesture starts, so its first tap isn't late.
+    @MainActor static func warm() {
+        #if os(iOS)
+        tickGen.prepare(); edgeGen.prepare()
+        #endif
+    }
+
     @MainActor static func tap(_ kind: Kind) {
         #if os(macOS)
         // Only a Force Touch trackpad with a finger on it feels this; mice ignore it.
@@ -64,12 +80,16 @@ enum Feel {
         }
         NSHapticFeedbackManager.defaultPerformer.perform(p, performanceTime: .now)
         #else
+        // iPhone only: iPads have no haptic motor.
+        let g: UIImpactFeedbackGenerator
         switch kind {
-        case .tick: UISelectionFeedbackGenerator().selectionChanged()
-        case .edge: UIImpactFeedbackGenerator(style: .rigid).impactOccurred(intensity: 0.6)
-        case .lift: UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        case .drop: UIImpactFeedbackGenerator(style: .soft).impactOccurred()
+        case .tick: g = tickGen
+        case .edge: g = edgeGen
+        case .lift: g = liftGen
+        case .drop: g = dropGen
         }
+        g.impactOccurred(intensity: 1)
+        g.prepare()   // ready for the next one
         #endif
     }
 }
