@@ -52,6 +52,7 @@ Moved out of `CLAUDE.md` on 2026-12-02 so it loads only when needed. The one-par
 ## Maintenance Scripts
 
 - `node scripts/export-folder.mjs --out <folder>` — read-only export of the library into the folder format v2 (pairs through /pair.html; a v1 folder must be converted first)
+- `scripts/testflight.sh <ios|macos> <archive|upload>` — Release archive with the released Xcode (/Applications/Xcode.app, refuses a beta) in a /tmp scratch folder; `archive` stops at a local export check, `upload` sends the build to App Store Connect. Never installs or launches.
 - `node scripts/convert-folder-v2.mjs --dir <folder> [--apply]` — one-time v1 → v2 folder conversion (trial by default; `--apply` keeps v1 in `.stello-v1/`)
 
 ## Ideas
