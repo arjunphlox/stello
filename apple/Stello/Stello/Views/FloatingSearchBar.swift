@@ -53,11 +53,7 @@ struct GridBottomControlBar: View {
             .overlay(alignment: .topTrailing) { FolderAttentionDot() }
             .accessibilityIdentifier("bottom.settings")   // StelloUITests/TopBarLaunchTests
             .popover(isPresented: settingsPopover ?? .constant(false), arrowEdge: .top) {
-                ScrollView {
-                    UserPreferencesContent()
-                        .formStyle(.grouped)
-                        .padding(.bottom, 16)
-                }
+                SettingsScroll(bottom: 16)
                 .frame(width: 380, height: 560)
                 .environment(\.appTheme, theme)
                 .environment(UserProfileStore.shared)

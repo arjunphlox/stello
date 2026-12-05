@@ -130,10 +130,26 @@ struct SidePanelView: View {
 /// User Preferences body for the side panel — profile + theme + iCloud status + About.
 struct SettingsPanelContent: View {
     var body: some View {
+        SettingsScroll(bottom: 24)
+    }
+}
+
+/// Settings in a popover or the side panel. On iPad and iPhone the Form scrolls by itself:
+/// inside a ScrollView it has no height and draws nothing (blank Settings on iPad, Dec 5 2026).
+struct SettingsScroll: View {
+    let bottom: CGFloat
+
+    var body: some View {
+        #if os(macOS)
         ScrollView {
             UserPreferencesContent()
                 .formStyle(.grouped)
-                .padding(.bottom, 24)
+                .padding(.bottom, bottom)
         }
+        #else
+        UserPreferencesContent()
+            .formStyle(.grouped)
+            .contentMargins(.bottom, bottom, for: .scrollContent)
+        #endif
     }
 }
