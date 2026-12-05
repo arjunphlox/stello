@@ -38,4 +38,24 @@ final class TopBarLaunchTests: XCTestCase {
             // the test (a final terminate cost ~5 minutes of tear-down on Xcode 27.3 beta)
         }
     }
+
+    /// Tapping the picture shows Settings with its Folders section (Dec 5 2026: on iPad the
+    /// Settings card drew blank, so a new device couldn't reach Allow access). Run on an iPad
+    /// simulator too: iPad opens Settings as a card over the bottom bar, iPhone as a sheet.
+    func testSettingsShowsFolders() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-screenshotCleanStore"]
+        app.launch()
+        let picture = app.descendants(matching: .any)["bottom.settings"].firstMatch
+        XCTAssertTrue(picture.waitForExistence(timeout: 15), "Settings picture missing")
+        picture.tap()
+        let addFolder = app.buttons["Add folder…"].firstMatch
+        XCTAssertTrue(addFolder.waitForExistence(timeout: 5), "Settings shows no Folders section")
+        // The card animates in: wait for the button to settle on screen.
+        let onScreen = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: addFolder)
+        wait(for: [onScreen], timeout: 5)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
 }

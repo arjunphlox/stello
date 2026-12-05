@@ -52,7 +52,7 @@ struct GridBottomControlBar: View {
             .id(profile.avatarRevision)
             .overlay(alignment: .topTrailing) { FolderAttentionDot() }
             .accessibilityIdentifier("bottom.settings")   // StelloUITests/TopBarLaunchTests
-            .popover(isPresented: settingsPopover ?? .constant(false), arrowEdge: .top) {
+            .popover(isPresented: settingsPopover ?? .constant(false), arrowEdge: StelloLayout.bottomBarPopoverEdge) {
                 SettingsScroll(bottom: 16)
                 .frame(width: 380, height: 560)
                 .environment(\.appTheme, theme)
@@ -83,7 +83,7 @@ struct GridBottomControlBar: View {
                 label: "Add",
                 action: { if let p = addPopover { p.wrappedValue.toggle() } else { onAdd() } }
             )
-            .popover(isPresented: addPopover ?? .constant(false), arrowEdge: .top) {
+            .popover(isPresented: addPopover ?? .constant(false), arrowEdge: StelloLayout.bottomBarPopoverEdge) {
                 CaptureContent(onComplete: { addPopover?.wrappedValue = false })
                     .frame(width: 380, height: 520)
                     .environment(\.appTheme, theme)

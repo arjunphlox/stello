@@ -149,6 +149,7 @@ struct SettingsScroll: View {
         #else
         UserPreferencesContent()
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)   // the panel's own colour, as on the Mac
             .contentMargins(.bottom, bottom, for: .scrollContent)
         #endif
     }

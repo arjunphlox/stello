@@ -67,7 +67,7 @@ struct UnsavedPill: View {
             .fixedSize()
             .help("\(changes) not saved to \(place)")
             .accessibilityLabel("\(changes) not saved to \(place)")
-            .popover(isPresented: $open, arrowEdge: .top) {
+            .popover(isPresented: $open, arrowEdge: StelloLayout.bottomBarPopoverEdge) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("\(changes) not saved to \(place)")
                         .font(.karst(size: 15))

@@ -1,10 +1,20 @@
 import CoreGraphics
+import SwiftUI
 #if os(iOS)
 import UIKit
 #endif
 
 /// Shared layout constants — mirrors web `.content-inner` / `.header` from `style.css`.
 enum StelloLayout {
+    /// Popovers from the bottom bar (Settings, Add, not saved) open above it. On iPad an
+    /// arrow on the popover's top edge put it below the bar, off the screen (Dec 5 2026).
+    /// The Mac keeps the edge it had.
+    #if os(macOS)
+    static let bottomBarPopoverEdge: Edge = .top
+    #else
+    static let bottomBarPopoverEdge: Edge = .bottom
+    #endif
+
     /// Edge gutter: 12 on every side and size (Arjun, Dec 3 2026: more room for
     /// content; was 20). Kept as a function of width for callers.
     static var gutter: CGFloat = 12
