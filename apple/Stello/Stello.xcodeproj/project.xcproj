@@ -276,6 +276,7 @@
           "path": "Sync",
           "children": [
             { "path": "ProfileSync.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "Sharing.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "SyncAPI.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "SyncBridge.swift", "target-membership": [ "Stello/compile-sources" ] },
             {
@@ -457,6 +458,7 @@
         { "path": "SearchBlobTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "SearchQueryTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "ProfileSyncTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
+        { "path": "SharingTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "CanvasDocTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "CanvasFileFixtures.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "CanvasFileTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
