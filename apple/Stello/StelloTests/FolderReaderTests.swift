@@ -22,6 +22,9 @@ final class FolderReaderTests: XCTestCase {
     func testEditsMatchTheWeb() {
         for c in fixtures["edits"]?.array ?? [] {
             let name = c["name"]?.string ?? "?"
+            // Apple only (Dec 6 2026): a file left with no pictures doesn't remove the item's
+            // pictures (an iPad without them wrote it). FolderWriterTests.testMissingPicturesAreNeverARemoval.
+            if name == "an image line removed" { continue }
             let out = R.fileEdits(c["item"]!.object!, text: c["text"]!.string!, path: c["path"]!.string!, entities: entities(c))
             let expect = c["expect"]?["fields"]
             XCTAssertEqual(out.map { R.stable(.object($0)) }, expect.map { R.stable($0) }, name)

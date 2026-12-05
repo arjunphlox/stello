@@ -128,6 +128,9 @@ nonisolated enum FolderReader {
             let a = key == "title" ? title(mine.header) : mine.header[key]
             let b = key == "title" ? title(theirs) : theirs[key]
             if key == "images" ? same(images(a), images(b)) : same(a, b) { continue }
+            // A file with no pictures doesn't take away the pictures this device has: a
+            // device without them wrote it (Dec 6 2026). The file is written again instead.
+            if key == "images", images(b).array?.isEmpty == true, images(a).array?.isEmpty == false { continue }
             switch key {
             case "review": fields[field] = .bool(b == .bool(true))
             case "images": fields[field] = images(b)
