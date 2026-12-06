@@ -8,13 +8,25 @@ enum ItemFilter {
         selectedTagNames: Set<String>,
         selectedWeekKey: String? = nil,
         needsReviewOnly: Bool = false,
+        colour: String? = nil,
+        onlyIDs: Set<UUID>? = nil,
         now: Date = .now
     ) -> [Item] {
         var result = items
 
+        // A search that is a colour ("#3b5bdb", "#fc0") looks for it in the covers
+        // (ColourMatch), like a colour picked in the detail view.
+        let searchColour = ColourMatch.normalized(searchText)
+        if let hex = colour ?? searchColour, let lab = ColourMatch.lab(hex) {
+            result = result.filter { ColourMatch.holds($0.palette, lab) }
+        }
+        if let onlyIDs {
+            result = result.filter { onlyIDs.contains($0.id) }
+        }
+
         // Every word appears somewhere in the item's text, in any order. A time
         // phrase ("from March", "last week") narrows by the date saved.
-        let query = SearchQuery.parse(searchText)
+        let query = SearchQuery.parse(searchColour == nil ? searchText : "")
         if !query.isEmpty {
             result = result.filter { item in
                 guard query.matchesTime(item.addedAt, now: now) else { return false }
