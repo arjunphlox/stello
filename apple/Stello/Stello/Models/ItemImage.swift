@@ -133,7 +133,86 @@ nonisolated final class FolderCovers: @unchecked Sendable {
     func url(for id: UUID) -> URL? { lock.withLock { map[id] } }
     func has(_ id: UUID) -> Bool { url(for: id) != nil }
     func all() -> [UUID: URL] { lock.withLock { map } }
-    func replace(_ new: [UUID: URL]) { lock.withLock { map = new } }
+    func replace(_ new: [UUID: URL]) {
+        lock.withLock { map = new }
+        bringHereOnce()
+    }
+
+    // MARK: Bringing the covers to this device
+
+    private var asked = false
+
+    /// Once per launch, off the main thread: asks iCloud to bring every cover file to this
+    /// device, so a card scrolled into view finds its picture already here (like a Files
+    /// folder that has been opened), not a download started only when it shows.
+    private func bringHereOnce() {
+        let urls: [URL]? = lock.withLock {
+            guard !asked, !map.isEmpty else { return nil }
+            asked = true
+            return Array(map.values)
+        }
+        guard let urls else { return }
+        Task.detached(priority: .utility) {
+            var away = 0
+            for url in urls where !Self.isLocal(url) {
+                away += 1
+                try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+            }
+            FolderCovers.shared.noteStart(covers: urls.count, notHere: away)
+        }
+    }
+
+    // MARK: What happened to the covers, for checking on a device
+
+    private var counts = (local: 0, cloud: 0, none: 0)
+    private var started = (covers: 0, notHere: 0)
+    private var stalls = (count: 0, worst: 0)
+
+    func note(local: Bool = false, cloud: Bool = false) {
+        lock.withLock {
+            if local { counts.local += 1 } else if cloud { counts.cloud += 1 } else { counts.none += 1 }
+        }
+    }
+
+    /// Application Support/covers-last.txt, every 15 s for the first 3 minutes: how many
+    /// cover files weren't on this device at launch, how many are still away, and how the
+    /// cards' pictures came (from the file here, iCloud's thumbnail, or not yet).
+    fileprivate func noteStart(covers: Int, notHere: Int) {
+        lock.withLock { started = (covers, notHere) }
+        // The main thread, while the person pans: how often it didn't answer for 100 ms.
+        Task.detached(priority: .utility) {
+            let until = ContinuousClock.now + .seconds(180)
+            while ContinuousClock.now < until {
+                let asked = ContinuousClock.now
+                await MainActor.run { }
+                let c = (ContinuousClock.now - asked).components
+                let ms = Int(c.seconds) * 1_000 + Int(c.attoseconds / 1_000_000_000_000_000)
+                FolderCovers.shared.lock.withLock {
+                    if ms >= 100 { FolderCovers.shared.stalls.count += 1 }
+                    FolderCovers.shared.stalls.worst = max(FolderCovers.shared.stalls.worst, ms)
+                }
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+        }
+        Task.detached(priority: .utility) {
+            for _ in 0..<12 {
+                try? await Task.sleep(for: .seconds(15))
+                let urls = FolderCovers.shared.all().values
+                let still = urls.reduce(0) { $0 + (Self.isLocal($1) ? 0 : 1) }
+                let (c, st, stall) = FolderCovers.shared.lock.withLock {
+                    (FolderCovers.shared.counts, FolderCovers.shared.started, FolderCovers.shared.stalls)
+                }
+                let line = "\(ISO8601DateFormatter().string(from: .now)) covers=\(st.covers) away_at_launch=\(st.notHere) away_now=\(still) drawn_from_file=\(c.local) drawn_from_icloud_thumb=\(c.cloud) not_drawn=\(c.none) main_stalls_over_100ms=\(stall.count) worst_stall_ms=\(stall.worst)\n"
+                guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+                let url = dir.appendingPathComponent("covers-last.txt")
+                if let h = try? FileHandle(forWritingTo: url), (try? h.seekToEnd()) ?? 0 < 100_000 {
+                    h.write(Data(line.utf8)); try? h.close()
+                } else {
+                    try? line.write(to: url, atomically: true, encoding: .utf8)
+                }
+            }
+        }
+    }
 
     /// The base cache key of an item's folder cover (`CoverImageCache`).
     static func key(_ id: UUID) -> String { "\(id.uuidString)-file" }
@@ -330,7 +409,10 @@ enum CoverImageCache {
         var image = await Task.detached(priority: .userInitiated) { () -> CGImage? in
             fileThumbnail(url, maxPixels: maxPixels)
         }.value
-        if image == nil { image = await FolderCovers.cloudThumbnail(url, maxPixels: maxPixels).flatMap(ownPixels) }
+        if image != nil { FolderCovers.shared.note(local: true) } else {
+            image = await FolderCovers.cloudThumbnail(url, maxPixels: maxPixels).flatMap(ownPixels)
+            FolderCovers.shared.note(cloud: image != nil)
+        }
         if let image { keep(image, key: key, maxPixels: maxPixels, cover: base) }
         return image
     }
