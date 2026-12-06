@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 /// Bottom control row — account, search, Filter, Add (web order, PR #99) — floats over the grid.
 /// Folders live in Settings, behind the picture (Arjun, Dec 3 2026); a dot on the picture
