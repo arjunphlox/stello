@@ -121,6 +121,23 @@ final class FolderSources {
            let saved = try? JSONDecoder().decode([Folder].self, from: data) {
             folders = saved.sorted { $0.addedAt < $1.addedAt }
         }
+        // Stello Dev forgets any folder it must not use (only Dev's own list; the folder and
+        // its files are never touched).
+        // Inline, not `forget`: that publishes to the Safari extension, which reads
+        // `shared` (still being made here). Launch publishes the list again anyway.
+        let refused = folders.filter { Self.devRefuses(place: $0.displayPath, name: $0.name) }
+        if !refused.isEmpty {
+            for folder in refused {
+                folderLog.error("Stello Dev: forgot \(folder.displayPath, privacy: .public), test copies can't use it")
+                for url in [Self.indexURL(folder.id), Self.foundURL(folder.id), Self.unreadURL(folder.id), Self.brokenURL(folder.id)] {
+                    try? FileManager.default.removeItem(at: url)
+                }
+            }
+            let gone = Set(refused.map(\.id))
+            folders.removeAll { gone.contains($0.id) }
+            if !folders.isEmpty, !folders.contains(where: { $0.takesSaves == true }) { folders[0].takesSaves = true }
+            persist()
+        }
         for folder in folders {
             indexes[folder.id] = Self.loadIndex(folder.id)
             if folder.ingest == true { found[folder.id] = Self.loadFound(folder.id) }
@@ -174,15 +191,19 @@ final class FolderSources {
 
     // MARK: - Actions
 
-    enum AddResult { case added, duplicate(String), covered(String), covers(String), failed }
+    enum AddResult { case added, duplicate(String), covered(String), covers(String), devRefused, failed }
 
     /// Whether a picked folder can be added (checked before asking what to read from it).
-    func check(url: URL) -> AddResult? { clash(with: url, except: nil) }
+    func check(url: URL) -> AddResult? {
+        if Self.devRefuses(url) { return .devRefused }
+        return clash(with: url, except: nil)
+    }
 
     /// Adds a folder the person picked (from `.fileImporter`), then reads it. `ingest`: the
     /// answer to "Stello items only, or also its other files?".
     @discardableResult
     func add(url: URL, ingest: Bool = false) -> AddResult {
+        if Self.devRefuses(url) { return .devRefused }
         if let clash = clash(with: url, except: nil) { return clash }
         guard let bookmark = Self.makeBookmark(url) else { return .failed }
         let folder = Folder(id: UUID(), name: url.lastPathComponent, bookmark: bookmark,
@@ -202,6 +223,7 @@ final class FolderSources {
     @discardableResult
     func replace(_ id: UUID, with url: URL) -> AddResult {
         guard let i = folders.firstIndex(where: { $0.id == id }) else { return .failed }
+        if Self.devRefuses(url) { return .devRefused }
         if let clash = clash(with: url, except: id) { return clash }
         guard let bookmark = Self.makeBookmark(url) else { return .failed }
         folders[i].bookmark = bookmark
@@ -546,6 +568,35 @@ final class FolderSources {
         return true
     }
 
+    // MARK: - Stello Dev stays out of real folders
+
+    /// Stello Dev (every Debug build) never reads or writes the person's real library. On
+    /// Dec 6 2026 a test copy listed iCloud Drive/Stello Library and, 12 s after launch,
+    /// rewrote 48 item files there. So Dev can't use a folder in iCloud Drive or another
+    /// cloud drive, or any folder named "Stello Library": test folders live on the device
+    /// itself (on the Mac, ~/Documents or /tmp). The real app (Release) is never limited.
+    nonisolated static func devRefuses(_ url: URL) -> Bool {
+        let path = url.standardizedFileURL.resolvingSymlinksInPath().path
+        let cloud = path.contains("/Library/Mobile Documents/") || path.contains("/Library/CloudStorage/")
+        return devRefuses(place: cloud ? "iCloud Drive" : displayPath(url), name: url.lastPathComponent)
+    }
+
+    nonisolated static let devRefusedMessage = "Stello Dev is a test copy: it can’t use iCloud Drive, cloud drives or a Stello Library. Pick a folder on this device."
+
+    nonisolated static func devRefuses(place: String, name: String) -> Bool {
+        AppIdentity.isDev && refusedForTestCopies(place: place, name: name)
+    }
+
+    /// The rule itself, apart from which build runs (tests run as Dev and check it directly).
+    nonisolated static func refusedForTestCopies(place: String, name: String) -> Bool {
+        if name.caseInsensitiveCompare("Stello Library") == .orderedSame { return true }
+        if isShareable(place) { return true }   // iCloud Drive
+        for drive in ["Dropbox", "Google Drive", "OneDrive", "Box", "pCloud"] where place == drive || place.hasPrefix(drive + "/") {
+            return true
+        }
+        return place.contains("/Library/CloudStorage/") || place.contains("/Library/Mobile Documents/")
+    }
+
     // MARK: - Helpers
 
     private func clash(with url: URL, except: UUID?) -> AddResult? {
@@ -628,6 +679,8 @@ final class FolderSources {
         #endif
         guard let url = try? URL(resolvingBookmarkData: folder.bookmark, options: options,
                                  relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
+        // Belt and braces: Stello Dev never opens a real folder, whatever its list says.
+        if Self.devRefuses(url) { return nil }
         // Kept open while Stello runs, so panels can reveal files at any time.
         let scoped = url.startAccessingSecurityScopedResource()
         if stale || !scoped {
@@ -1010,6 +1063,8 @@ extension FolderSources {
 
     /// The shared list as iCloud holds it now.
     var sharedFolders: [SharedFolder] {
+        // Stello Dev has no iCloud: it never offers, shares or forgets the real folders.
+        if AppIdentity.isDev { return [] }
         guard let data = NSUbiquitousKeyValueStore.default.data(forKey: Self.sharedKey),
               let list = try? JSONDecoder().decode([SharedFolder].self, from: data) else { return [] }
         return list
@@ -1023,6 +1078,7 @@ extension FolderSources {
     }
 
     private func saveShared(_ list: [SharedFolder]) {
+        if AppIdentity.isDev { return }
         guard let data = try? JSONEncoder().encode(list) else { return }
         NSUbiquitousKeyValueStore.default.set(data, forKey: Self.sharedKey)
         NSUbiquitousKeyValueStore.default.synchronize()
@@ -1045,6 +1101,7 @@ extension FolderSources {
 
     /// At launch: listen for changes from the other devices and bring both lists in step.
     func startSharing() {
+        if AppIdentity.isDev { return }
         NotificationCenter.default.addObserver(
             forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
             object: NSUbiquitousKeyValueStore.default, queue: .main

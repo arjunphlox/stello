@@ -38,6 +38,21 @@ struct GridBottomControlBar: View {
         row.frame(maxWidth: .infinity)
     }
 
+    /// The Settings popover's width; its anchor below keeps it inside the window.
+    static let settingsWidth: CGFloat = 380
+
+    /// On the Mac a popover is centred on its button, and the profile picture sits at the
+    /// window's left edge, so Settings hung half outside the window (Dec 6 2026). There it
+    /// is anchored to a strip as wide as the popover, starting at the picture, so its left
+    /// edge lines up with the picture's. iPad keeps its popover inside the window itself.
+    static func settingsAnchor(_ button: CGFloat) -> PopoverAttachmentAnchor {
+        #if os(macOS)
+        return .rect(.rect(CGRect(x: 0, y: 0, width: settingsWidth, height: button)))
+        #else
+        return .rect(.bounds)
+        #endif
+    }
+
     private var row: some View {
         HStack(spacing: StelloLayout.controlBarSpacing) {
             StelloGlassIconButton(
@@ -53,9 +68,10 @@ struct GridBottomControlBar: View {
             .id(profile.avatarRevision)
             .overlay(alignment: .topTrailing) { FolderAttentionDot() }
             .accessibilityIdentifier("bottom.settings")   // StelloUITests/TopBarLaunchTests
-            .popover(isPresented: settingsPopover ?? .constant(false), arrowEdge: StelloLayout.bottomBarPopoverEdge) {
+            .popover(isPresented: settingsPopover ?? .constant(false), attachmentAnchor: Self.settingsAnchor(buttonSize),
+                      arrowEdge: StelloLayout.bottomBarPopoverEdge) {
                 SettingsScroll(bottom: 16)
-                .frame(width: 380, height: 560)
+                .frame(width: Self.settingsWidth, height: 560)
                 .environment(\.appTheme, theme)
                 .environment(UserProfileStore.shared)
                 .preferredColorScheme(theme.colorScheme)
