@@ -410,6 +410,15 @@ struct BulkMenuItems: View {
                 }
             }
             #endif
+            // Side by side: 2 to 4 saves at one height (CompareView, web Compare).
+            if (2...SaveFinders.compareMax).contains(items.count) {
+                Button {
+                    SaveFinders.shared.compare(items)
+                    selection.clear()
+                } label: {
+                    Label("Compare Side by Side", systemImage: "rectangle.split.3x1")
+                }
+            }
             Button {
                 let n = BulkActions.addToCanvas(items)
                 selection.say(n == 0 ? "Already on the canvas" : (n == 1 ? "Added 1 item to the canvas" : "Added \(n) items to the canvas"))

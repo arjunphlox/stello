@@ -123,6 +123,8 @@ struct MasonryGridView: View {
     @State private var filterCacheToken: UInt = 0
     /// Selection for bulk actions (the calendar's ⌘/⇧-click and Select).
     @State private var selection = GridSelection.shared
+    /// Colour search, the Cover's news and side by side (SaveFinders.swift).
+    @State private var finders = SaveFinders.shared
 
     /// Ring headroom for the 4pt outset selection ring. Applied vertically inside the
     /// card stack; horizontally it lives in the HorizontalOutsetClip boundaries so the
@@ -143,7 +145,9 @@ struct MasonryGridView: View {
             allItems,
             searchText: searchText,
             selectedTagNames: selectedTagNames,
-            needsReviewOnly: needsReviewOnly
+            needsReviewOnly: needsReviewOnly,
+            colour: finders.colour,
+            onlyIDs: finders.newsIDs
         )
         cachedTagFilteredItems = tagFiltered
         // The calendar dims what doesn't match.
@@ -171,6 +175,15 @@ struct MasonryGridView: View {
         .background {
             theme.background.ignoresSafeArea()
         }
+        // Side by side (the selection's Compare Side by Side), over the whole main screen.
+        .overlay {
+            if let list = finders.comparing {
+                CompareView(items: list) { finders.comparing = nil }
+                    .environment(\.appTheme, theme)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: finders.comparing != nil)
         #if os(iOS)
         .navigationBarHidden(true)
         // Compact: the grid runs edge to edge (top and bottom) and places the header
@@ -226,6 +239,8 @@ struct MasonryGridView: View {
             if open { libraryWindow?.loadAll() }
         }
         .onChange(of: needsReviewOnly) { _, _ in refreshFilterCaches() }
+        .onChange(of: finders.colour) { _, _ in refreshFilterCaches() }
+        .onChange(of: finders.newsIDs) { _, _ in refreshFilterCaches() }
         // Reviewing an item flips needsReview at the store layer; the cached filter results
         // must follow so a just-reviewed card leaves the "Needs review"-filtered grid live.
         .background {
@@ -272,9 +287,12 @@ struct MasonryGridView: View {
                 kindArrange: CanvasStore.shared.arrange == .kind,
                 showSlugs: CanvasStore.shared.arrange == .free ? nil : CanvasStore.shared.shownSlugs,
                 inlineDetails: isCompactPhone && inlineDetails,
-                filterChips: (needsReviewOnly ? [Self.needsReviewChip] : []) + selectedTagNames.sorted(),
+                filterChips: (finders.newsIDs != nil ? [SaveFinders.newsChip] : []) + (finders.colourChip.map { [$0] } ?? [])
+                    + (needsReviewOnly ? [Self.needsReviewChip] : []) + selectedTagNames.sorted(),
                 onRemoveFilter: { name in
-                    if name == Self.needsReviewChip { needsReviewOnly = false } else { selectedTagNames.remove(name) }
+                    if name == SaveFinders.newsChip { finders.newsIDs = nil }
+                    else if name == finders.colourChip { finders.colour = nil }
+                    else if name == Self.needsReviewChip { needsReviewOnly = false } else { selectedTagNames.remove(name) }
                 }
             )
             .frame(width: viewport.size.width, height: viewport.size.height)
@@ -400,7 +418,7 @@ struct MasonryGridView: View {
         let pops = !isCompactPhone
         return GridBottomControlBar(
             searchText: $searchText,
-            hasActiveFilters: !selectedTagNames.isEmpty || needsReviewOnly,
+            hasActiveFilters: !selectedTagNames.isEmpty || needsReviewOnly || finders.colour != nil || finders.newsIDs != nil,
             isFilterPanelOpen: panelContent == .filters,
             isImportPanelOpen: panelContent == .import,
             isSettingsPanelOpen: panelContent == .settings,
