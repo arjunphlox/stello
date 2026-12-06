@@ -599,6 +599,7 @@
         "CURRENT_PROJECT_VERSION": "1",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_FILE": "StelloShare/Info.plist",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "$(inherited) STELLO_SHARE_EXTENSION",
         "INFOPLIST_KEY_CFBundleDisplayName": "$(STELLO_SHARE_NAME_$(CONFIGURATION))",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",
         "LD_RUNPATH_SEARCH_PATHS": [
@@ -637,6 +638,7 @@
         "ENABLE_APP_SANDBOX": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_FILE": "StelloShareMac/Info.plist",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "$(inherited) STELLO_SHARE_EXTENSION",
         "INFOPLIST_KEY_CFBundleDisplayName": "$(STELLO_NAME)",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",
         "LD_RUNPATH_SEARCH_PATHS": [
