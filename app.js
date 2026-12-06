@@ -51,7 +51,49 @@
   let needsReviewOnly = false;
   let offlineOnly = false;   // filter: items whose images are kept on this device
   let searchQuery = '';
+  let colourFilter = null;   // '#rrggbb': saves whose cover holds a colour near it (their pixel colours)
+  let newsFilter = null;     // { ids: Set, since }: what arrived or changed in the folders (Cover strip)
   let relatedIndex = {};     // slug -> Set of related slugs
+
+  // --- Colour search (the cover's pixel colours, `palette` in each item file) ---
+  // Same rule on the Apple apps (ColourMatch.swift): a save holds a colour when one of its
+  // cover's main colours is within ΔE 20 of it (CIE76 in Lab, about "clearly the same hue").
+  const HEX_RE = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
+  const COLOUR_NEAR = 20;
+  function normHex(h) {
+    const v = String(h || '').trim().toLowerCase();
+    if (!HEX_RE.test(v)) return null;
+    return v.length === 4 ? '#' + [...v.slice(1)].map(c => c + c).join('') : v;
+  }
+  function hexLab(hex) {
+    const n = parseInt(hex.slice(1), 16);
+    const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    const r = lin((n >> 16) & 255), g = lin((n >> 8) & 255), b = lin(n & 255);
+    const f = (t) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+    const x = f((r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047);
+    const y = f(r * 0.2126 + g * 0.7152 + b * 0.0722);
+    const z = f((r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883);
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+  }
+  const _paletteLabs = new WeakMap();
+  function paletteOf(item) {
+    return Array.isArray(item.palette) ? item.palette.map(normHex).filter(Boolean) : [];
+  }
+  function holdsColour(item, lab) {
+    let labs = _paletteLabs.get(item);
+    if (!labs) { labs = paletteOf(item).map(hexLab); _paletteLabs.set(item, labs); }
+    return labs.some(l => Math.hypot(l[0] - lab[0], l[1] - lab[1], l[2] - lab[2]) <= COLOUR_NEAR);
+  }
+  function setColourFilter(hex) {
+    colourFilter = normHex(hex);
+    renderActiveFilters();
+    renderGrid();
+  }
+  function setNewsFilter(ids, since) {
+    newsFilter = ids ? { ids: new Set([...ids].map(id => String(id).toLowerCase())), since } : null;
+    renderActiveFilters();
+    renderGrid();
+  }
 
   // --- Category colors (for pills) ---
   const CAT_CLASS = {
@@ -350,6 +392,15 @@
       toggleTag: (tag) => { const i = activeTags.indexOf(tag); if (i >= 0) activeTags.splice(i, 1); else activeTags.push(tag); renderTagDrawer(); renderActiveFilters(); renderGrid(); },
       needsReview: () => needsReviewOnly,
       setNeedsReview: (on) => setNeedsReview(on),
+      // Colour search and the Cover's "new in your folders" strip.
+      colour: () => colourFilter,
+      setColour: (hex) => setColourFilter(hex),
+      setNews: (ids, since) => setNewsFilter(ids, since),
+      itemById: (id) => itemsBySlug[slugById.get(String(id).toLowerCase())] || null,
+      // Selecting cards (the calendar paints them and a tap adds or removes one while selecting).
+      selecting: () => GridSelect.isOn(),
+      isSelected: (slug) => GridSelect.has(slug),
+      toggleSelect: (slug) => GridSelect.toggle(slug),
       offlineOnly: () => offlineOnly,
       setOfflineOnly: (on) => setOfflineOnly(on),
       toolOpen: () => PanelManager.state.tool,
@@ -817,8 +868,14 @@
 
   // --- Grid ---
   function getFilteredItems() {
+    // A search that is a colour ("#3b5bdb", "#fc0") looks for that colour in the covers.
+    const qHex = normHex(searchQuery);
+    const colour = colourFilter || qHex;
+    const lab = colour ? hexLab(colour) : null;
     return shownItems().filter(item => {
-      if (searchQuery && !searchBlob(item).includes(searchQuery.toLowerCase())) return false;
+      if (searchQuery && !qHex && !searchBlob(item).includes(searchQuery.toLowerCase())) return false;
+      if (lab && !holdsColour(item, lab)) return false;
+      if (newsFilter && !newsFilter.ids.has(String(item.id).toLowerCase())) return false;
       if (needsReviewOnly && !isAwaitingReview(item)) return false;
       if (offlineOnly && !(window.StelloOffline && StelloOffline.isOffline(item.slug))) return false;
       if (selectedWeek && getWeekKey(item.added_at) !== selectedWeek) return false;
@@ -894,7 +951,7 @@
   const renderedCount = 0;         // no grid cards are rendered any more
   const cardWidth = 250;
 
-  const isSearchActive = () => !!(searchQuery || activeTags.length > 0 || selectedWeek);
+  const isSearchActive = () => !!(searchQuery || activeTags.length > 0 || selectedWeek || colourFilter || newsFilter);
 
   function estimateCardHeight(item) {
     const w = cardWidth;
@@ -974,7 +1031,7 @@
 
   function updateFilterButtonState() {
     const btn = document.getElementById('filter-panel-btn');
-    if (btn) btn.classList.toggle('has-filters', activeTags.length > 0 || !!selectedWeek || needsReviewOnly || offlineOnly);
+    if (btn) btn.classList.toggle('has-filters', activeTags.length > 0 || !!selectedWeek || needsReviewOnly || offlineOnly || !!colourFilter || !!newsFilter);
   }
 
   function sortItemsByAddedAt(arr) {
@@ -1423,6 +1480,9 @@
       }).join('')}</div>`);
     }
 
+    out += coloursCardHTML(item);
+    out += usedInCardHTML(item);
+
     if (panel.kind !== 'post') {
       const linkEmpty = panel.kind === 'link' && !panel.header.mainText && !notesBody(item)
         && !tags.length && !suggestions.length;
@@ -1441,6 +1501,52 @@
         ${item.enrichment_error ? `<div class="sub-error">${icon('warning')}${escHtml(item.enrichment_error)}</div>` : ''}`);
     }
     return out;
+  }
+
+  // Colours: the cover's main colours (read from its pixels on the Apple apps). A tap shows
+  // every save that holds that colour. Same card on the Apple apps (CardSubcards.swift).
+  function coloursCardHTML(item) {
+    const pal = paletteOf(item);
+    if (!pal.length) return '';
+    return subCardHTML('Colours', `<div class="sub-swatches">${pal.map(h =>
+      `<button type="button" class="sub-swatch js-colour" data-hex="${h}" style="background:${h}" title="Saves with ${h}" aria-label="Show saves with colour ${h}"></button>`).join('')}</div>`);
+  }
+
+  // Used in: the canvases and saved views (projects/*.canvas) that hold this save, and
+  // written notes that link to it. One tap opens each.
+  let viewsListed = false;
+  function usedIn(item) {
+    const out = [];
+    const S = window.StelloCanvas && window.StelloCanvas.store;
+    if (S) {
+      if (!viewsListed && S.list) {   // each view's saves, read from the folder once per visit
+        viewsListed = true;
+        Promise.resolve(S.list()).then(() => { const s = PanelManager.getOpenSlug(); if (s) PanelManager.refreshItem(s); }).catch(() => {});
+      }
+      for (const v of S.known()) {
+        const slugs = S.slugsOf ? S.slugsOf(v.id) : null;
+        if (slugs && slugs.includes(item.slug)) out.push({ view: v.id, name: v.name || 'Untitled canvas' });
+      }
+    }
+    // Notes: a written note whose text holds this save's link or its file name.
+    const marks = [];
+    if (item.source_url) marks.push(item.source_url);
+    if (item.slug) marks.push(`[[${item.slug}]]`, `${item.slug}.md`);
+    if (marks.length) {
+      for (const n of allItems) {
+        if (n === item || n.source_url || !n.body_markdown || n.plain) continue;
+        if (marks.some(m => n.body_markdown.includes(m))) out.push({ note: n.slug, name: n.title || 'Note' });
+        if (out.length >= 24) break;
+      }
+    }
+    return out;
+  }
+  function usedInCardHTML(item) {
+    const list = usedIn(item);
+    if (!list.length) return '';
+    return subCardHTML('Used in', `<div class="sub-chips">${list.map(u => u.view
+      ? `<button type="button" class="sub-ref js-used-view" data-view="${escAttr(u.view)}">${escHtml(u.name)}</button>`
+      : `<button type="button" class="sub-ref js-open-ref" data-slug="${escAttr(u.note)}">${escHtml(u.name)}</button>`).join('')}</div>`);
   }
 
   // The whole panel body: top images, header, Summary, the kind's cards,
@@ -1504,7 +1610,19 @@
         return;
       }
       const ref = t.closest('.js-open-ref');
-      if (ref) { PanelManager.open(ref.dataset.slug); return; }
+      if (ref) { if (!(window.StelloCalendar && window.StelloCalendar.openItem(ref.dataset.slug))) PanelManager.open(ref.dataset.slug); return; }
+      // Colours: back to the saves, showing those that hold the colour.
+      const sw = t.closest('.js-colour');
+      if (sw) {
+        if (window.StelloCalendar && window.StelloCalendar.closeItem) window.StelloCalendar.closeItem(); else PanelManager.close();
+        setColourFilter(sw.dataset.hex);
+        return;
+      }
+      const usedView = t.closest('.js-used-view');
+      if (usedView) {
+        if (window.StelloCalendar && window.StelloCalendar.showView) window.StelloCalendar.showView(usedView.dataset.view);
+        return;
+      }
 
       const accept = t.closest('.js-accept-reason');
       if (accept) { refresh(await postItemUpdate(slug, { add_intents: [accept.dataset.reason] })); return; }
@@ -2118,6 +2236,7 @@
     function changed() {
       const on = isOn();
       html.classList.toggle('is-selecting', on);
+      document.dispatchEvent(new CustomEvent('stello:selection'));
       if (!$bar) return;
       $bar.parentElement.classList.toggle('is-selecting', on);
       $bar.querySelector('.select-count').textContent = on ? `${selected.size} selected` : '';
@@ -2398,6 +2517,8 @@
       const links = list.filter(i => i.source_url);
       const out = [];
       if (links.length) out.push({ id: 'open-links', label: links.length === 1 ? 'Open Link' : `Open ${links.length} Links` });
+      // Side by side: 2 to 4 saves at the same height (Compare in BulkActions).
+      if (n >= 2 && n <= Compare.MAX) out.push({ id: 'compare', label: 'Compare Side by Side' });
       if (window.StelloCanvas) out.push({ id: 'canvas', label: 'Add to Canvas' });
       out.push({ id: 'tags', label: 'Edit Tags…' });
       if (list.some(isAwaitingReview)) out.push({ id: 'reviewed', label: 'Mark Reviewed' });
@@ -2430,6 +2551,7 @@
       const n = list.length;
       switch (action) {
         case 'open-links': return openLinks(list.filter(i => i.source_url));
+        case 'compare': GridSelect.clear(); return Compare.open(list);
         case 'canvas':
           if (window.StelloCanvas && window.StelloCanvas.addMany) window.StelloCanvas.addMany(list.map(i => i.slug));
           return;
@@ -2552,6 +2674,96 @@
 
 
     return { entries, run, pool, openLinks, copyForFigma, figmaSVG };
+  })();
+
+  // ---- Side by side: 2 to 4 saves at the same height, with size, colours and source ----
+  // Opened from the selection's menu. Same on the Apple apps (CompareView.swift).
+  const Compare = (function () {
+    const MAX = 4;
+    let $el = null, lastFocus = null;
+    let close = function () {
+      if (!$el) return;
+      $el.remove(); $el = null;
+      document.removeEventListener('keydown', onKey, true);
+      if (lastFocus && lastFocus.focus) lastFocus.focus({ preventScroll: true });
+    };
+    function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); close(); } }
+    function sizeText(w, h) { return w && h ? `${w} × ${h} px` : ''; }
+    function colHTML(item) {
+      const pal = paletteOf(item);
+      const src = item.domain || (item.source_url ? window.StelloPanel.displayLink(item) : '');
+      const w = item.image_width, h = item.image_height;
+      const picHTML = item.has_image && item.image_path
+        ? `<img src="${escAttr(pic(item.image_path))}" alt="" decoding="async" draggable="false"${w && h ? ` width="${w}" height="${h}"` : ''}>`
+        : `<div class="cmp-glyph">${glyphTileHTML((KIND_GLYPH[item.kind] || 'link'), 'none')}</div>`;
+      return `<figure class="cmp-col" data-slug="${escAttr(item.slug)}">
+        <button type="button" class="cmp-pic js-cmp-open" aria-label="Open ${escAttr(item.title || 'save')}">${picHTML}</button>
+        <figcaption>
+          <div class="cmp-title">${escHtml(item.title || src || 'Untitled')}</div>
+          <div class="cmp-line cmp-size">${escHtml(sizeText(w, h))}</div>
+          ${pal.length ? `<div class="cmp-swatches">${pal.map(hx => `<i style="background:${hx}" title="${hx}"></i>`).join('')}</div>` : ''}
+          ${src ? (item.source_url
+            ? `<a class="cmp-line" href="${escAttr(item.source_url)}" target="_blank" rel="noopener">${escHtml(src)}</a>`
+            : `<div class="cmp-line">${escHtml(src)}</div>`) : ''}
+        </figcaption>
+      </figure>`;
+    }
+    function open(list) {
+      list = list.filter(Boolean).slice(0, MAX);
+      if (list.length < 2) return;
+      close();
+      lastFocus = document.activeElement;
+      $el = document.createElement('div');
+      $el.className = 'cmp-overlay';
+      $el.setAttribute('role', 'dialog');
+      $el.setAttribute('aria-modal', 'true');
+      $el.setAttribute('aria-label', 'Side by side');
+      $el.style.setProperty('--cmp-n', list.length);
+      $el.innerHTML = `<div class="cmp-top">
+          <span class="cmp-head">Side by side</span>
+          <button type="button" class="bar-btn cmp-close" title="Close (Esc)" aria-label="Close">${icon('x')}</button>
+        </div>
+        <div class="cmp-row">${list.map(colHTML).join('')}</div>`;
+      document.body.appendChild($el);
+      // One height for all: as tall as fits, so every picture shows whole, side by side.
+      const aspects = list.map(it => (it.image_width && it.image_height ? it.image_width / it.image_height : 0.8));
+      const fit = () => {
+        if (!$el) return;
+        const row = $el.querySelector('.cmp-row'), r = row.getBoundingClientRect();
+        const phone = innerWidth <= 600;
+        const room = r.width - 12 * (list.length - 1);
+        const byWidth = phone ? Infinity : room / aspects.reduce((a, b) => a + Math.min(b, 2), 0);
+        const h = Math.max(120, Math.min(r.height - 90, byWidth, phone ? innerHeight * 0.46 : Infinity));
+        row.style.setProperty('--cmp-h', Math.floor(h) + 'px');
+      };
+      // Pictures with no stored size: the real size (and shape) comes once each loads.
+      $el.querySelectorAll('.cmp-col').forEach((col, k) => {
+        const img = col.querySelector('img'), line = col.querySelector('.cmp-size');
+        if (!img) return;
+        const got = () => {
+          if (img.naturalWidth <= 1) return;
+          if (!line.textContent) line.textContent = sizeText(img.naturalWidth, img.naturalHeight);
+          aspects[k] = img.naturalWidth / img.naturalHeight; fit();
+        };
+        if (img.complete) got(); else img.addEventListener('load', got);
+      });
+      fit();
+      addEventListener('resize', fit);
+      const stop = close;
+      close = () => { removeEventListener('resize', fit); close = stop; stop(); };
+      $el.addEventListener('click', (e) => {
+        if (e.target.closest('.cmp-close') || e.target === $el) { close(); return; }
+        const o = e.target.closest('.js-cmp-open');
+        if (o) {
+          const slug = o.closest('.cmp-col').dataset.slug;
+          close();
+          if (!(window.StelloCalendar && window.StelloCalendar.openItem(slug))) PanelManager.open(slug);
+        }
+      });
+      document.addEventListener('keydown', onKey, true);
+      $el.querySelector('.cmp-close').focus({ preventScroll: true });
+    }
+    return { open, close: () => close(), MAX };
   })();
 
   // ---- Edit Tags (for the grid selection): add a tag to all, or remove one from all ----
@@ -2734,10 +2946,16 @@
   // --- Active filter pills ---
   function renderActiveFilters() {
     updateFilterButtonState();
-    if (activeTags.length === 0 && !selectedWeek && !needsReviewOnly && !offlineOnly) {
+    if (activeTags.length === 0 && !selectedWeek && !needsReviewOnly && !offlineOnly && !colourFilter && !newsFilter) {
       $activeFilters.innerHTML = '';
       return;
     }
+    const colourPill = colourFilter
+      ? `<span class="active-filter-pill active-filter-colour" data-colour="1" title="Saves whose picture holds this colour"><i class="filter-swatch" style="background:${colourFilter}"></i>${colourFilter} <span class="x">&times;</span></span>`
+      : '';
+    const newsPill = newsFilter
+      ? `<span class="active-filter-pill active-filter-news" data-news="1">New in your folders <span class="x">&times;</span></span>`
+      : '';
     const reviewPill = needsReviewOnly
       ? `<span class="active-filter-pill active-filter-review" data-review="1">Needs review <span class="x">&times;</span></span>`
       : '';
@@ -2747,7 +2965,7 @@
     const weekPill = selectedWeek
       ? `<span class="active-filter-pill active-filter-week" data-week="${selectedWeek}">${escHtml(weekLabelFor(selectedWeek))} <span class="x">&times;</span></span>`
       : '';
-    $activeFilters.innerHTML = reviewPill + offlinePill + weekPill + activeTags.map((at, i) =>
+    $activeFilters.innerHTML = newsPill + colourPill + reviewPill + offlinePill + weekPill + activeTags.map((at, i) =>
       `<span class="active-filter-pill" data-idx="${i}">${escHtml(at)} <span class="x">&times;</span></span>`
     ).join('') + `<button class="clear-filters-btn" id="clear-filters">Clear all</button>`;
   }
@@ -2919,6 +3137,8 @@
         activeTags = [];
         needsReviewOnly = false;
         offlineOnly = false;
+        colourFilter = null;
+        newsFilter = null;
         syncReviewToggle();
         renderTagDrawer();
         if (selectedWeek) { setWeekFilter(null); return; }
@@ -2929,6 +3149,8 @@
       const pill = e.target.closest('.active-filter-pill');
       if (!pill) return;
       if (pill.dataset.week) { setWeekFilter(null); return; }
+      if (pill.dataset.colour) { setColourFilter(null); return; }
+      if (pill.dataset.news) { setNewsFilter(null); return; }
       if (pill.dataset.offline) { setOfflineOnly(false); return; }
       if (pill.dataset.review) { setNeedsReview(false); return; }
       const idx = parseInt(pill.dataset.idx, 10);
