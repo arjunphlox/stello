@@ -205,14 +205,38 @@ final class LookAlikeFilter {
 
     private(set) var targetID: UUID?
     private(set) var title = ""
+    /// Every picture saved more than once (the view menu's Copies), instead of one save's look-alikes.
+    private(set) var copiesOn = false
+    private(set) var copyGroups = 0
     /// The slugs to show (the save first); nil while the fingerprints are read.
     private(set) var slugs: Set<String>?
 
-    var isOn: Bool { targetID != nil }
-    var chip: String? { isOn ? "Looks like “\(Self.short(title))”" : nil }
+    var isOn: Bool { targetID != nil || copiesOn }
+    var chip: String? {
+        if copiesOn { return copyGroups > 0 ? "Copies · \(copyGroups)" : "Copies" }
+        return targetID != nil ? "Looks like “\(Self.short(title))”" : nil
+    }
+
+    /// The view menu's Copies: the canvas shows every save whose picture is saved more than
+    /// once, with a removable "Copies · N" chip (no sheet, Arjun Dec 6 2026). Each save's
+    /// detail card says which copy is the better one.
+    func showCopies(_ container: ModelContainer) {
+        targetID = nil
+        title = ""
+        copiesOn = true
+        slugs = []
+        Task {
+            await LookAlikes.shared.prepare(container)
+            guard copiesOn, let m = LookAlikes.shared.matrix else { return }
+            let groups = LookAlikes.shared.allCopies()
+            copyGroups = groups.count
+            slugs = Set(groups.flatMap { $0 }.compactMap { m.row[$0].map { m.entries[$0].slug } })
+        }
+    }
 
     func show(_ item: Item) {
         guard let container = item.modelContext?.container else { return }
+        copiesOn = false
         targetID = item.id
         title = item.title
         slugs = [item.slug]
@@ -226,9 +250,32 @@ final class LookAlikeFilter {
     }
 
     func clear() {
+        copiesOn = false
+        copyGroups = 0
         targetID = nil
         title = ""
         slugs = nil
+    }
+
+    /// The better of two copies: the bigger picture, then the one with a link, then the
+    /// one with more details, then the older one.
+    static func better(_ a: Item, _ b: Item) -> Bool {
+        let pa = pixels(a), pb = pixels(b)
+        if pa != pb { return pa > pb }
+        let la = !(a.sourceURL ?? "").isEmpty, lb = !(b.sourceURL ?? "").isEmpty
+        if la != lb { return la }
+        let da = details(a), db = details(b)
+        if da != db { return da > db }
+        return a.addedAt < b.addedAt
+    }
+
+    private static func pixels(_ item: Item) -> Int {
+        guard let img = item.coverImage, let w = img.width, let h = img.height else { return 0 }
+        return w * h
+    }
+
+    private static func details(_ item: Item) -> Int {
+        item.tags.count + (item.snippets?.count ?? 0) + ((item.bodyMarkdown ?? "").isEmpty ? 0 : 3)
     }
 
     static func short(_ title: String) -> String {

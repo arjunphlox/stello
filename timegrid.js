@@ -1121,7 +1121,8 @@
     h += `<div class="yr">Show</div><button type="button" role="menuitemradio" aria-checked="${allOn}" data-show="all">All<span>${shownSlugs.size}${allOn ? CHECK : ''}</span></button>`;
     h += views.map(c => `<button type="button" role="menuitemradio" aria-checked="${c.id === SHOW}" data-show="${esc(c.id)}">${esc(c.name)}<span>${countOf(c)}${c.id === SHOW ? CHECK : ''}</span></button>`).join('');
     h += `<form class="tg-save"><input type="text" maxlength="80" placeholder="New view" aria-label="New view name"><button type="submit">Add</button></form>`;
-    if (App.openCopies) h += `<button type="button" role="menuitem" data-copies="1">Copies…<span></span></button>`;   // look-alikes, Dec 6 2026
+    // Copies (look-alikes, Dec 6 2026): a filter on the canvas with a "Copies · N" chip, not a dialog.
+    if (App.toggleCopies) h += `<button type="button" role="menuitemcheckbox" aria-checked="${App.copiesOn()}" data-copies="1">Copies<span>${App.copiesOn() ? CHECK : ''}</span></button>`;
     h += `<div class="yr">Arrange</div>` + [['time', 'Time'], ['kind', 'Kind'], ['free', 'Free']].map(([k, t]) => {
       const off = k === 'free' && SHOW === 'all', on = !cover && arr() === k;
       return `<button type="button" role="menuitemradio" aria-checked="${on}" data-arr="${k}"${off ? ' disabled' : ''}>${t}<span>${on ? CHECK : off ? 'Pick a view' : ''}</span></button>`;
@@ -1241,7 +1242,7 @@
   function onMenu(e) {
     const b = e.target.closest('button'); if (!b || b.closest('form')) return;
     if (b.dataset.cover) { closeMenu(); goCover(); return; }
-    if (b.dataset.copies) { closeMenu(); App.openCopies(); return; }
+    if (b.dataset.copies) { closeMenu(); const on = App.copiesOn(); Promise.resolve(App.toggleCopies()).then(() => { if (!on) setTimeout(toNewestMatch, 200); }); return; }
     if (b.dataset.con) { closeMenu(); conMenuAct(b); return; }
     if (b.dataset.show) { closeMenu(); if (b.dataset.show !== SHOW) setShow(b.dataset.show); return; }
     if (b.dataset.arr) { closeMenu(); if (b.dataset.arr !== arr()) setArrange(b.dataset.arr); return; }
@@ -1257,6 +1258,17 @@
     unfill();
     const i = L.bySlug.get(it.slug), c = i == null ? null : L.cards[i];
     if (c) flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 800, () => glow(c));
+  }
+  // Copies on (look-alikes, Dec 6 2026): the view goes to the newest matching save, as a
+  // jump from the menu does, so the copies are in sight rather than off screen.
+  function toNewestMatch() {
+    const f = App.filtered(); if (!f || !f.length || !matchSet) return;
+    const it = f.reduce((a, b) => (String(b.added_at || '') > String(a.added_at || '') ? b : a));
+    const y = isoWeekYear(new Date(it.added_at))[0];
+    if (y !== YEAR) setYear(y);
+    unfill();
+    const i = L.bySlug.get(it.slug), c = i == null ? null : L.cards[i];
+    if (c) flyTo(c.x + c.w / 2, c.y + c.h / 2, Math.min(outS(c), Math.max(minS(), VW * .9 / (6 * (COL + GAP)))), 800, () => glow(c));
   }
   function glow(c) { const i = L.bySlug.get(c.it.slug), r = rendered.get(i); if (r) { r.el.classList.add('glow'); setTimeout(() => r.el.classList.remove('glow'), 900); } }
   function goRecent(fill) {

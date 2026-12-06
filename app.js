@@ -356,7 +356,8 @@
       closeTool: () => PanelManager.closeTool(),
       openSlug: () => PanelManager.getOpenSlug(),
       // A touch hold on a grid card (canvas.js): while selecting, the selection's menu.
-      openCopies: () => CopiesUI.open(),
+      copiesOn: () => LookAlike.copiesOn(),
+      toggleCopies: () => (LookAlike.copiesOn() ? LookAlike.clear() : LookAlike.showCopies()),
       openCardMenu: (slug, x, y, more) => plainNote(slug) ? undefined : (!more && GridSelect.isOn() ? GridSelect.holdAt(slug, x, y) : CardMenu.openAt(slug, x, y, more)),
       closeCardMenu: () => CardMenu.close(),
       thumbHTML: canvasThumbHTML,
@@ -1489,6 +1490,11 @@
       const lookOpen = t.closest('.js-look-open');
       if (lookOpen) { PanelManager.open(lookOpen.dataset.slug); return; }
       if (t.closest('.js-look-all')) { LookAlike.show(slug); return; }
+      if (t.closest('.js-look-delete')) {
+        const yes = await confirmDialog({ title: `Delete “${item.title || 'this save'}”?`, body: "Its file moves to the folder's Trash.", ok: 'Delete', danger: true });
+        if (yes) deleteItem(slug);
+        return;
+      }
 
       const preview = t.closest('.js-preview');
       if (preview) {
@@ -1932,7 +1938,7 @@
   // Nothing is read until one of these is used.
   const LookAlike = (function () {
     let L = null, loading = null, ix = null, ixFor = null, groups = null;
-    let target = null;          // { slug, title }
+    let target = null;          // { slug, title }, or { copies: n } for the view menu's Copies
     let slugs = null;           // Set of slugs shown, or null
     const PANEL_LIMIT = 8, MAX_SHOWN = 60;
     function load() {
@@ -1952,6 +1958,19 @@
       slugs = new Set([slug, ...L.similar(index(), item.id, MAX_SHOWN).map((x) => x.slug)]);
       renderActiveFilters();
       renderGrid();
+    }
+    // The view menu's Copies: the canvas shows every save whose picture is saved more than
+    // once, with a removable "Copies · N" chip (no dialog, Arjun Dec 6 2026). Each save's
+    // panel card says which copy is the better one.
+    async function showCopies() {
+      target = { copies: 0 }; slugs = new Set();
+      renderActiveFilters(); renderGrid();
+      await load();
+      if (!target || !('copies' in target)) return;
+      const g = allGroups();
+      target = { copies: g.length };
+      slugs = new Set(g.flat().map((id) => ix.slugs[ix.row.get(id)]));
+      renderActiveFilters(); renderGrid();
     }
     function clear(render = true) {
       target = null; slugs = null;
@@ -1984,83 +2003,30 @@
       const alike = L.similar(ix, item.id, PANEL_LIMIT + copies.length).map((x) => x.id).filter((id) => !copies.includes(id));
       const shown = [...copies, ...alike].slice(0, PANEL_LIMIT).map(byId).filter(Boolean);
       if (!shown.length) return '';
+      // Which copy to keep, said where the copies are (no separate list).
+      const best = copies.length ? [item, ...copies.map(byId).filter(Boolean)].reduce((a, b) => (L.better(b, a) ? b : a)) : null;
       const thumbs = shown.map((it) => {
         const copy = copies.includes(String(it.id).toLowerCase());
         const label = (copy ? 'Copy: ' : '') + (it.title || 'Save');
         return `<button type="button" class="sub-thumb js-look-open" data-slug="${escAttr(it.slug)}" title="${escAttr(label)}" aria-label="${escAttr(label)}">
-          ${it.image_path ? `<img src="${escAttr(pic(it.image_path))}" onerror="this.style.visibility='hidden'" alt="">` : ''}${copy ? '<span class="sub-look-copy">Copy</span>' : ''}
+          ${it.image_path ? `<img src="${escAttr(pic(it.image_path))}" onerror="this.style.visibility='hidden'" alt="">` : ''}${copy ? `<span class="sub-look-copy">${it === best ? 'Better copy' : 'Copy'}</span>` : ''}
         </button>`;
       }).join('');
       return `<section class="sub-card is-full sub-looks" aria-label="Looks like">
         <h3 class="sub-card-title">${copies.length ? 'Copies and look-alikes' : 'Looks like'}</h3>
         <div class="sub-thumbs">${thumbs}</div>
+        ${best ? `<p class="sub-look-better">${best === item ? 'This is the better copy.' : `A better copy is saved. <button type="button" class="sub-look-delete js-look-delete" data-slug="${escAttr(item.slug)}">Delete this copy…</button>`}</p>` : ''}
         <button type="button" class="sub-pics-cover js-look-all">Show all in the grid</button>
       </section>`;
     }
     return {
       show, clear, cardHTML, load,
       on: () => !!target,
-      chip: () => `Looks like “${short(target && target.title)}”`,
+      copiesOn: () => !!(target && 'copies' in target),
+      showCopies,
+      chip: () => target && 'copies' in target ? (target.copies ? `Copies · ${target.copies}` : 'Copies') : `Looks like “${short(target && target.title)}”`,
       get slugs() { return slugs; },
-      // The copies list: [[item, …]], the better copy first, newest group first.
-      async copyList() {
-        await load();
-        await new Promise((r) => setTimeout(r, 0));
-        return allGroups().map((g) => g.map(byId).filter(Boolean).sort((a, b) => (L.better(a, b) ? -1 : L.better(b, a) ? 1 : 0)))
-          .filter((g) => g.length > 1)
-          .sort((a, b) => String(b[0].added_at || '').localeCompare(String(a[0].added_at || '')));
-      },
     };
-  })();
-
-  // The copies list (look-alikes, Dec 6 2026): saves of the same picture, a row per
-  // picture, the better copy marked. Deleting a copy asks first; its file goes to .trash.
-  const CopiesUI = (function () {
-    let wrap = null;
-    function close() { if (wrap) { wrap.remove(); wrap = null; document.removeEventListener('keydown', onKey, true); } }
-    function onKey(e) { if (e.key === 'Escape' && !document.querySelector('.bulk-confirm')) { e.preventDefault(); e.stopImmediatePropagation(); close(); } }
-    const detail = (it) => [it.image_width && it.image_height ? `${it.image_width}×${it.image_height}` : '', it.domain || (it.source_url ? '' : 'No link')].filter(Boolean).join(' · ');
-    function body(groups) {
-      if (!groups) return '<p class="copies-note">Reading pictures…</p>';
-      if (!groups.length) return `<p class="copies-note">${allItems.some((i) => i.look) ? 'No two saves hold the same picture.' : 'Pictures are still being read by the Stello app on your Mac, iPad or iPhone. Copies show here once they are.'}</p>`;
-      return `<p class="copies-note">${groups.length} pictures saved more than once. The better copy is marked.</p>` + groups.map((g) => `<div class="copies-row">${g.map((it, i) => `
-        <div class="copies-item">
-          <button type="button" class="copies-pic js-copy-open" data-slug="${escAttr(it.slug)}" aria-label="Open ${escAttr(it.title || 'save')}">${it.image_path ? `<img src="${escAttr(pic(it.image_path))}" alt="" onerror="this.style.visibility='hidden'">` : ''}</button>
-          <div class="copies-title">${escHtml(it.title || 'Untitled')}</div>
-          <div class="copies-detail">${escHtml(detail(it))}</div>
-          ${i === 0 ? '<div class="copies-better">Better copy</div>' : `<button type="button" class="copies-delete js-copy-delete" data-slug="${escAttr(it.slug)}">Delete…</button>`}
-        </div>`).join('')}</div>`).join('');
-    }
-    async function fill() {
-      const groups = await LookAlike.copyList();
-      if (wrap) wrap.querySelector('.copies-body').innerHTML = body(groups);
-    }
-    function open() {
-      close();
-      wrap = document.createElement('div');
-      wrap.className = 'bulk-confirm-overlay';
-      wrap.innerHTML = `<div class="copies-sheet bulk-dialog" role="dialog" aria-modal="true" aria-labelledby="copies-title">
-        <div class="copies-head"><h2 id="copies-title">Copies</h2><button type="button" class="copies-done">Done</button></div>
-        <div class="copies-body">${body(null)}</div></div>`;
-      document.body.appendChild(wrap);
-      document.addEventListener('keydown', onKey, true);
-      wrap.addEventListener('click', async (e) => {
-        if (e.target === wrap || e.target.closest('.copies-done')) { close(); return; }
-        const o = e.target.closest('.js-copy-open');
-        if (o) { close(); PanelManager.open(o.dataset.slug); return; }
-        const d = e.target.closest('.js-copy-delete');
-        if (d) {
-          const it = itemsBySlug[d.dataset.slug]; if (!it) return;
-          const yes = await confirmDialog({ title: `Delete “${it.title || 'this save'}”?`, body: "Its file moves to the folder's Trash.", ok: 'Delete', danger: true });
-          if (!yes) return;
-          await deleteItem(it.slug);
-          fill();
-        }
-      });
-      wrap.querySelector('.copies-done').focus();
-      fill();
-    }
-    return { open, close };
   })();
 
   const CardMenu = (function () {

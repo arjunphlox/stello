@@ -14,6 +14,9 @@ struct LookAlikeCard: View {
     @State private var lookAlikes = LookAlikes.shared
     @State private var shown: [Shown] = []
     @State private var copyCount = 0
+    /// The better copy of this save's picture (maybe this save itself); nil with no copies.
+    @State private var betterID: UUID?
+    @State private var asking = false
 
     static let limit = 8
 
@@ -37,12 +40,32 @@ struct LookAlikeCard: View {
                             }
                         }
                     }
+                    if let betterID {
+                        // Which copy to keep, said where the copies are (no separate list).
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(betterID == item.id ? "This is the better copy." : "A better copy is saved.")
+                                .font(.karst(.subheadline))
+                                .foregroundStyle(theme.textSecondary)
+                            if betterID != item.id {
+                                Button("Delete this copy…") { asking = true }
+                                    .buttonStyle(.plain)
+                                    .font(.karst(.subheadline, weight: .medium))
+                                    .foregroundStyle(.red)
+                            }
+                        }
+                    }
                     Button("Show all in the grid") { LookAlikeFilter.shared.show(item) }
                         .buttonStyle(.plain)
                         .font(.karst(.subheadline, weight: .medium))
                         .foregroundStyle(theme.textPrimary)
                 }
             }
+        }
+        .confirmationDialog("Delete “\(LookAlikeFilter.short(item.title))”?", isPresented: $asking, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) { _ = BulkActions.delete([item], context: context) }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Its file moves to the folder's Trash.")
         }
         .task(id: TaskKey(id: item.id, version: lookAlikes.version, hasPrint: item.lookPrint != nil)) { await load() }
     }
@@ -55,7 +78,7 @@ struct LookAlikeCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(alignment: .bottomLeading) {
                 if s.isCopy {
-                    Text("Copy")
+                    Text(s.id == betterID ? "Better" : "Copy")
                         .font(.karst(.caption2, weight: .semibold))
                         .padding(.horizontal, 5).padding(.vertical, 2)
                         .background(.thinMaterial, in: Capsule())
@@ -72,6 +95,8 @@ struct LookAlikeCard: View {
         let ids = Array((copies + alike).prefix(Self.limit))
         let found = fetch(ids)
         copyCount = copies.count
+        let group = [item] + copies.compactMap { found[$0] }
+        betterID = copies.isEmpty ? nil : group.reduce(item) { LookAlikeFilter.better($1, $0) ? $1 : $0 }.id
         shown = ids.compactMap { id in found[id].map { Shown(item: $0, isCopy: copies.contains(id)) } }
     }
 
