@@ -74,8 +74,9 @@ struct ItemCardView: View {
     /// No cover bytes in the library: the cover file in the folder, drawn straight from
     /// there (`FolderCovers`, Dec 6 2026).
     private var folderCover: URL? {
-        guard shownImage == nil, (primaryImage?.renderableByteCount ?? 0) == 0 else { return nil }
-        return FolderCovers.shared.url(for: item.id)
+        guard shownImage == nil, let url = FolderCovers.shared.url(for: item.id),
+              (primaryImage?.renderableByteCount ?? 0) == 0 else { return nil }
+        return url
     }
 
     /// The cover, whatever size it's drawn at.

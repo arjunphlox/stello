@@ -2319,6 +2319,11 @@ final class TimeGridCovers {
                 for pid in g.unreadable { ItemImage.noteNotRenderable(pid) }
                 guard let item = items[g.id] else { continue }
                 if g.waiting { waitUntil[g.id] = .now + 3; waited = true; continue }
+                // Drawn from the folder's cover file: nothing to check on the main thread.
+                if let file = g.base, file == FolderCovers.key(g.id) {
+                    base[g.id] = Entry(key: file, width: columnWidth, px: g.px)
+                    continue
+                }
                 guard let cover = item.coverImage, let n = cover.renderableByteCount else {
                     // No bytes in the library: drawn from the folder's cover file, if any.
                     let file = g.base == FolderCovers.key(g.id) ? g.base : nil
@@ -2409,7 +2414,9 @@ final class TimeGridCovers {
                 var pickPrimary = false
                 for image in item.images ?? [] {
                     autoreleasepool {
-                        guard let data = image.data, !data.isEmpty else { return }
+                        // No bytes here: noted, so cards don't load the row on the main
+                        // thread to learn the same (they draw the folder's cover file).
+                        guard let data = image.data, !data.isEmpty else { unreadable.append(image.persistentModelID); return }
                         guard image.sourceURL != nil || CoverImageDecoder.canDecode(data) else {
                             unreadable.append(image.persistentModelID)
                             return
