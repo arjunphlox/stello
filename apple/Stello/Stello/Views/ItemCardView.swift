@@ -66,6 +66,7 @@ struct ItemCardView: View {
     /// The key whose bitmap has arrived, which redraws the card from the cache.
     @State private var decodedCoverKey: String?
     @State private var undecodableCoverKey: String?
+    @State private var armed = false
 
     @State private var showMarkdownExporter = false
     @State private var showImageExporter = false
@@ -173,7 +174,7 @@ struct ItemCardView: View {
         AwaitingReviewFilter.isEligible(item)
     }
 
-    private var showCardOverlays: Bool { resolvedColumns <= 9 }
+    private var showCardOverlays: Bool { resolvedColumns <= 9 && lite & 8 == 0 }
 
     private var scaledTitleSize: CGFloat {
         resolvedColumns <= 5 ? 16 : max(12, 16 - CGFloat(resolvedColumns - 5))
@@ -253,7 +254,12 @@ struct ItemCardView: View {
                 if let s = UserDefaults.standard.string(forKey: "screenshotHoverSlug"), s == item.slug { isHovered = true }
                 #endif
             }
-            .task(id: grid == nil ? coverCacheKey : "") { if grid == nil { await decodeCover() } }
+            .task(id: grid == nil ? coverCacheKey : "") {
+                if grid == nil { await decodeCover() } else if Self.liteMask & 16 != 0 {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    armed = true
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius: Self.visualCornerRadius, style: .continuous))
             .overlay {
                 if isSelected {
@@ -266,20 +272,23 @@ struct ItemCardView: View {
                         .padding(-2)
                 }
             }
-            .onDrop(of: DropImportService.attachDropTypes, isTargeted: $isDropTargeted) { providers in
-                DropImportService.attachToItem(item, from: providers, context: context)
+            .when(lite & 4 == 0) {
+                $0.onDrop(of: DropImportService.attachDropTypes, isTargeted: $isDropTargeted) { providers in
+                    DropImportService.attachToItem(item, from: providers, context: context)
+                }
             }
             .onPreferenceChange(DomainPillHeightKey.self) { domainPillHeight = $0 }
             #if os(macOS)
             .onHover { isHovered = fullView ? false : $0 }
             #endif
             #if os(iOS)
-            .contextMenu(menuItems: { cardContextMenu }, preview: { cardPreview })
+            .when(lite & 1 == 0) { $0.contextMenu(menuItems: { cardContextMenu }, preview: { cardPreview }) }
             // hold, then move: the picture file comes along (Photos' way; Mac: CanvasDragOutMonitor)
-            .modifier(DragOutModifier(item: item))
+            .when(lite & 4 == 0) { $0.modifier(DragOutModifier(item: item)) }
             #else
             .contextMenu { cardContextMenu }
             #endif
+            .when(lite & 2 == 0) { $0
             .fileExporter(
                 isPresented: $showMarkdownExporter,
                 document: MarkdownExportDocument(text: exportMarkdownText),
@@ -298,6 +307,17 @@ struct ItemCardView: View {
                 contentType: .zip,
                 defaultFilename: "\(exportBaseName).zip"
             ) { _ in }
+            }
+    }
+
+    /// Test switch (`-gridLite <bits>`, calendar cards only): 1 no menu, 2 no export
+    /// sheets, 4 no drop or drag, 8 no pill or badges. Times what each costs a zoom.
+    static let liteMask = UserDefaults.standard.integer(forKey: "gridLite")
+    private var lite: Int {
+        guard grid != nil else { return 0 }
+        // 16: the menu, export sheets, drop and drag join a card once it has been in view 0.4 s.
+        if Self.liteMask & 16 != 0 { return armed ? 0 : 7 }
+        return Self.liteMask
     }
 
     @ViewBuilder private var cardContent: some View {
@@ -1084,4 +1104,11 @@ private struct ZipExportDocument: FileDocument {
         .padding()
         .background(Color(hex: "#111110"))
         .environment(\.appTheme, AppTheme(mode: .dark, accent: .amber))
+}
+
+extension View {
+    /// `transform` applied only when `on`.
+    @ViewBuilder func when<V: View>(_ on: Bool, _ transform: (Self) -> V) -> some View {
+        if on { transform(self) } else { self }
+    }
 }

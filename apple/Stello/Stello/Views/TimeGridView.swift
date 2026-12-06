@@ -2597,6 +2597,9 @@ final class TimeGridCovers {
                 if s?.image == nil { blank += 1 } else if CGFloat(s?.image?.width ?? 0) < drawn - 1 && (s?.px ?? 0) < tier { soft += 1 }
             }
             audit.frames += 1
+            let now = ContinuousClock.now
+            if let last = audit.last { audit.maxGapMs = max(audit.maxGapMs, GridLog.ms(now - last)) }
+            audit.last = now
             audit.maxBlank = max(audit.maxBlank, blank)
             audit.maxSoft = max(audit.maxSoft, soft)
             if blank > 0 { audit.blankFrames += 1 }
@@ -2684,7 +2687,8 @@ final class TimeGridCovers {
     /// every frame while the test zoom runs (`-gridBench`).
     struct Audit {
         var on = false
-        var frames = 0, blankFrames = 0, softFrames = 0, maxBlank = 0, maxSoft = 0
+        var frames = 0, blankFrames = 0, softFrames = 0, maxBlank = 0, maxSoft = 0, maxGapMs = 0
+        var last: ContinuousClock.Instant?
     }
 
     struct Batch: @unchecked Sendable {
@@ -3003,7 +3007,7 @@ extension TimeGridView {
         case 3, 5, 7:
             let a = covers.audit
             covers.audit = .init()
-            GridLog.line("bench zoom \(step - 1) frames=\(a.frames) blank_frames=\(a.blankFrames) max_blank=\(a.maxBlank) soft_frames=\(a.softFrames) max_soft=\(a.maxSoft)")
+            GridLog.line("bench zoom \(step - 1) frames=\(a.frames) blank_frames=\(a.blankFrames) max_blank=\(a.maxBlank) soft_frames=\(a.softFrames) max_soft=\(a.maxSoft) worst_frame_ms=\(a.maxGapMs) lite=\(ItemCardView.liteMask)")
         default: break
         }
     }
