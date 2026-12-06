@@ -48,7 +48,7 @@ nonisolated enum ColourMatch {
 
 // MARK: - Shared state
 
-/// What the detail view and the Cover strip ask of the main screen: a colour or the
+/// What the detail view and the search tag row ask of the main screen: a colour or the
 /// news to filter by, a view to show, the detail view to close. `MasonryGridView`
 /// filters with it; `TimeGridView` closes its detail view when `closeToken` moves.
 @MainActor @Observable
@@ -57,8 +57,13 @@ final class SaveFinders {
 
     /// `#rrggbb`: only saves whose cover holds this colour.
     var colour: String?
-    /// Only these saves (the Cover strip's See all).
-    var newsIDs: Set<UUID>?
+    /// Only these saves ("New · N" in the search tag row). Set with `showNews`, cleared with `clearNews`.
+    private(set) var newsIDs: Set<UUID>?
+    /// The newest of them first, for the calendar to fly to; bumped with each `showNews`.
+    private(set) var newsOrder: [UUID] = []
+    private(set) var newsToken = 0
+    /// When "New · N" was tapped: taking the filter off marks everything up to then seen.
+    private var newsSeenAt: Date?
     /// Bumped to close the open detail view (a colour or a view was picked in it).
     private(set) var closeToken = 0
     /// Side by side: the saves on show (2 to 4), nil when closed.
@@ -81,8 +86,24 @@ final class SaveFinders {
         comparing = list
     }
 
+    /// Filter to what arrived or changed in the folders since the last look.
+    func showNews(_ ids: [UUID]) {
+        guard !ids.isEmpty else { return }
+        newsSeenAt = .now
+        newsOrder = ids
+        newsIDs = Set(ids)
+        newsToken &+= 1
+    }
+
+    func clearNews() {
+        if let t = newsSeenAt { FolderNews.shared.markSeen(at: t) }
+        newsSeenAt = nil
+        newsIDs = nil
+        newsOrder = []
+    }
+
     /// The chip each filter shows as in the top bar.
-    static let newsChip = "New in your folders"
+    static let newsChip = "New"
     var colourChip: String? { colour.map { "Colour \($0)" } }
 }
 
@@ -164,8 +185,8 @@ final class FolderNews {
         entries.filter { $0.value.at > seen }.sorted { $0.value.at > $1.value.at }.map { ($0.key, $0.value) }
     }
 
-    func markSeen() {
-        seen = .now
+    func markSeen(at time: Date = .now) {
+        seen = max(seen, time)
         UserDefaults.standard.set(seen, forKey: Self.seenKey)
     }
 

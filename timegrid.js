@@ -303,7 +303,6 @@
       <div id="tg-nav"><button id="tg-prev" class="tg-tb" type="button" aria-label="Older save" title="Older (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><button id="tg-next" class="tg-tb" type="button" aria-label="Newer save" title="Newer (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div>
       <div id="tg-tr"><button id="tg-exp" type="button" aria-label="Export what the canvas shows" title="Export" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14.5V3M8.5 6.5 12 3l3.5 3.5M8.5 9.5h-1A2.5 2.5 0 0 0 5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12a2.5 2.5 0 0 0-2.5-2.5h-1"/></svg></button></div>
       <div id="tg-xmenu" role="menu" aria-label="Export"></div>
-      <div id="tg-news" role="region" aria-label="New in your folders" hidden></div>
       <div id="tg-menu" role="menu" aria-label="Go to a time"></div>
       <div id="tg-a11y" class="sr-only" aria-live="polite"></div>
       <nav id="tg-list" class="sr-only" aria-label="Saves in view, oldest first"><ul></ul></nav>`;
@@ -334,8 +333,7 @@
     subPill = root.querySelector('#tg-yr'); subPh = subPill.querySelector('.ph');
     navEl = root.querySelector('#tg-nav');
     trEl = root.querySelector('#tg-tr'); xmenu = root.querySelector('#tg-xmenu');
-    newsEl = root.querySelector('#tg-news');
-    bindInput(); bindNews();
+    bindInput();
   }
 
   // ---------- render ----------
@@ -559,50 +557,24 @@
     if (on === cover) return;
     cover = on; root.classList.toggle('cover', on);
     if (on) { closeMenu(); swapLabel('Cover', '', 'cover'); }
-    renderNews();
   }
 
-  // ---------- New in your folders (on the Cover) ----------
+  // ---------- New in your folders (a pill in the search tag row) ----------
   // What arrived in the folders, or was changed there by another app, agent or device, since
-  // the last look (folders.js `news`). A tap opens a save; See all shows them all on the
-  // calendar; the cross marks them seen. Apple twin: FolderNews.swift + NewsStrip.
-  const SEEN_KEY = 'stello.news.seen', NEWS_THUMBS = 8;
-  let newsEl = null, newsList = [];
-  const newsSeen = () => +(localStorage.getItem(SEEN_KEY) || 0);
-  function markNewsSeen() { localStorage.setItem(SEEN_KEY, String(Date.now())); renderNews(); }
-  function renderNews() {
-    if (!newsEl) return;
+  // the last look (folders.js `news`). "New · N" filters the canvas to those saves; taking
+  // the filter off marks them seen (app.js setNewsFilter). Apple twin: FolderNews.swift.
+  const SEEN_KEY = 'stello.news.seen';
+  function newsIds() {
     const F = window.StelloFolders;
-    newsList = cover && F && F.news ? F.news(newsSeen()).map(n => ({ ...n, it: App.itemById(n.id) })).filter(n => n.it) : [];
-    if (!newsList.length) { newsEl.hidden = true; newsEl.innerHTML = ''; return; }
-    const esc = App.esc, n = newsList.length, changed = newsList.filter(x => x.how === 'changed').length;
-    const line = changed === n ? `${n} changed` : changed ? `${n - changed} new, ${changed} changed` : `${n} new`;
-    newsEl.innerHTML = `<span class="tg-news-t">New in your folders <span>${line}</span></span>
-      <div class="tg-news-thumbs">${newsList.slice(0, NEWS_THUMBS).map((x, k) => {
-        const it = x.it, t = esc(it.title || it.domain || 'Save');
-        const inner = it.has_image && it.image_path ? `<img src="${esc(App.pic(it.image_path))}" alt="" decoding="async" draggable="false">` : `<span class="g">${App.glyphSVG(it)}</span>`;
-        return `<button type="button" data-k="${k}" title="${t}${x.how === 'changed' ? ' (changed)' : ''}" aria-label="Open ${t}">${inner}</button>`;
-      }).join('')}</div>
-      <button type="button" class="tg-news-all">See all</button>
-      <button type="button" class="tg-news-x" aria-label="Mark as seen" title="Mark as seen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>`;
-    newsEl.hidden = false;
+    if (!F || !F.news) return [];
+    const since = +(localStorage.getItem(SEEN_KEY) || 0);
+    return [...new Set(F.news(since).map(n => n.id))].filter(id => App.itemById(id));
   }
-  function bindNews() {
-    document.addEventListener('stello:news', renderNews);
-    document.addEventListener('stello:loaded', renderNews);
-    let newsT = 0;   // a new file's item can come a moment after the news of it
-    document.addEventListener('stello:folderschange', () => { if (!cover) return; clearTimeout(newsT); newsT = setTimeout(renderNews, 300); });
-    newsEl.addEventListener('pointerdown', e => e.stopPropagation());
-    newsEl.addEventListener('click', e => {
-      const b = e.target.closest('button'); if (!b) return;
-      if (b.classList.contains('tg-news-x')) { markNewsSeen(); return; }
-      if (b.classList.contains('tg-news-all')) {
-        const ids = newsList.map(x => x.id), since = newsSeen();
-        markNewsSeen(); zoomOutStello(); App.setNews(ids, since); return;
-      }
-      const x = newsList[+b.dataset.k]; if (!x) return;
-      const i = L && L.bySlug.get(x.it.slug); if (i != null) fillItem(i); else App.openItem(x.it.slug);
-    });
+  function flyToNews(ids) {   // the newest of them, so the filter never lands on an empty stretch
+    if (!L) return;
+    let best = null;
+    for (const id of ids) { const it = App.itemById(id), i = it && L.bySlug.get(it.slug), c = i != null && L.cards[i]; if (c && (!best || c.d > best.d)) best = c; }
+    if (best) flyTo(best.x + best.w / 2, best.y + best.h / 2, outS(best), 640, () => glow(best));
   }
   const ARR_NAME = { time: 'Time', kind: 'Kind', free: 'Free' };
   let shown = '', subShown = '', pending = null, pendT = 0, labelRAF = null;
@@ -1415,6 +1387,8 @@
     }
     let h = '';
     const fixed = [];
+    const news = App.newsOn && App.newsOn(), newsN = news ? 0 : newsIds().length;
+    if (news || newsN) fixed.push(`<button type="button" data-fx="news" aria-pressed="${!!news}">New${newsN ? `<span>${newsN}</span>` : ''}</button>`);
     if (App.needsReview) fixed.push(`<button type="button" data-fx="review" aria-pressed="${App.needsReview()}">Needs review</button>`);
     if (App.offlineOnly && window.StelloOffline) fixed.push(`<button type="button" data-fx="offline" aria-pressed="${App.offlineOnly()}">Available offline</button>`);
     if (fixed.length && !q) h += `<div class="sg">${fixed.join('')}</div>`;
@@ -1452,7 +1426,11 @@
     sugg.addEventListener('pointerdown', e => e.preventDefault());   // keep focus in the search
     sugg.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.fx === 'review') App.setNeedsReview(!App.needsReview());
+      if (b.dataset.fx === 'news') {
+        if (App.newsOn()) App.setNews(null);
+        else { const ids = newsIds(); unfill(); App.setNews(ids, Date.now()); setTimeout(() => flyToNews(ids), 0); }
+      }
+      else if (b.dataset.fx === 'review') App.setNeedsReview(!App.needsReview());
       else if (b.dataset.fx === 'offline') App.setOfflineOnly(!App.offlineOnly());
       else if (b.dataset.cat) { if (flip.has(b.dataset.cat)) flip.delete(b.dataset.cat); else flip.add(b.dataset.cat); }
       else if (b.dataset.tag) {
@@ -1468,6 +1446,7 @@
       App.closeTool();
     });
     addEventListener('resize', placeSugg);
+    document.addEventListener('stello:news', () => { if (sugg.classList.contains('open')) renderSugg(); });
   }
 
   // ---------- life cycle ----------

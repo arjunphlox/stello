@@ -279,8 +279,9 @@ struct TimeGridActionBar: View {
 }
 
 /// The calendar's search (web `#tg-sugg`): grouped tag pills just above the bar while
-/// search is focused or holds text. Picked tags become chips top-left; Needs review
-/// leads the row. Replaces the filter panel.
+/// search is focused or holds text. Picked tags become chips top-left; "New · N" (what
+/// arrived or changed in the folders since the last look) and Needs review lead the row.
+/// Replaces the filter panel.
 struct TimeGridTagPills: View {
     let allItems: [Item]
     @Binding var searchText: String
@@ -294,6 +295,10 @@ struct TimeGridTagPills: View {
     @State private var tryWords: [Tag] = []
     /// Groups opened or closed by hand, against their default (open when the search matches them).
     @State private var flipped: Set<String> = []
+    @State private var finders = SaveFinders.shared
+    @State private var news = FolderNews.shared
+    /// Every save's id, so news of a save that has gone isn't counted.
+    @State private var itemIDs: Set<UUID> = []
 
     private struct Group: Identifiable { let id: String; let name: String }
     private struct Tag: Identifiable { let id: String; let count: Int }
@@ -308,7 +313,15 @@ struct TimeGridTagPills: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 if q.isEmpty {
-                    group(nil) { pill("Needs review", on: needsReviewOnly) { needsReviewOnly.toggle() } }
+                    let fresh = finders.newsIDs == nil ? news.unseen.map { $0.id }.filter { itemIDs.contains($0) } : []
+                    group(nil) {
+                        if finders.newsIDs != nil {
+                            pill("New", on: true) { finders.clearNews() }
+                        } else if !fresh.isEmpty {
+                            pill("New", count: fresh.count, on: false) { finders.showNews(fresh) }
+                        }
+                        pill("Needs review", on: needsReviewOnly) { needsReviewOnly.toggle() }
+                    }
                 } else if !tryWords.isEmpty {
                     group("Try", id: "try", open: !flipped.contains("try")) {
                         ForEach(tryWords) { t in
@@ -362,6 +375,7 @@ struct TimeGridTagPills: View {
             }
         }
         index = m
+        itemIDs = Set(allItems.map(\.id))
     }
 
     /// A group's tags, and whether the search matched any. With no match it lists its top tags.
