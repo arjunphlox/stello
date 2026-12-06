@@ -122,7 +122,7 @@ extension FolderSources {
                     SyncWire.apply(row, to: item, skipping: [])
                     if fields["images"] != nil { _ = SyncWire.applyImages(row, to: item) }
                     edited += 1
-                    FolderNews.shared.note(itemID, .changed)   // the Cover's "New in your folders"
+                    FolderNews.shared.note(itemID, .changed)   // "New · N" in the search tag row
                     folderLog.notice("read edit \(read.path, privacy: .public): \(fields.keys.joined(separator: ","), privacy: .public)")
                 } else {
                     folderLog.notice("no change found: \(read.path, privacy: .public)")

@@ -2007,6 +2007,20 @@ struct TimeGridView: View {
         }
     }
 
+    private func flyToNews() {
+        if full != nil { closeFull() }
+        let order = SaveFinders.shared.newsOrder
+        guard !order.isEmpty else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(60))   // the filter lands first
+            for id in order {
+                if let idx = items.firstIndex(where: { $0.id == id }), layout.cardOfItem[idx] != nil {
+                    flyToItem(at: idx); return
+                }
+            }
+        }
+    }
+
     private func jump(to m: TimeGridMonth) {
         let y = TimeGridDates.isoWeek(m.newest).year
         if y != year { setYear(y) }
@@ -2730,19 +2744,9 @@ extension TimeGridView {
             .onChange(of: WidgetLinks.shared.openSlug, initial: true) { _, _ in takeWidgetLink() }
             // A colour or a view picked in the detail view: back to the saves (SaveFinders).
             .onChange(of: SaveFinders.shared.closeToken) { _, _ in if full != nil { closeFull() } }
-            // The Cover: what arrived or changed in the folders since the last look.
-            .overlay(alignment: .bottom) {
-                if cover && full == nil {
-                    FolderNewsStrip(compactPhone: isPhone) {
-                        let ids = Set(FolderNews.shared.unseen.map { $0.id })
-                        FolderNews.shared.markSeen()
-                        zoomOutStello()
-                        SaveFinders.shared.newsIDs = ids
-                    }
-                    .padding(.horizontal, inset)
-                    .padding(.bottom, bottomReserve)
-                }
-            }
+            // "New · N" in the search tag row: fly to the newest of them, so the filter never
+            // lands on an empty stretch.
+            .onChange(of: SaveFinders.shared.newsToken) { _, _ in flyToNews() }
             .onChange(of: kindArrange) { _, _ in if !constellation { rearrange() } }
             .onChange(of: showKey) { _, _ in rebuildMonths(); if !constellation { rearrange() } }
             .onChange(of: FolderSources.shared.held.count) { _, _ in rebuildMonths() }
