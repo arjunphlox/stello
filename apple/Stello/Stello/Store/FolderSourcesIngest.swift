@@ -100,6 +100,7 @@ extension FolderSources {
         var made = 0
         // PDFs and videos: each is an item, its Stello file written into this folder.
         var moved = 0
+        var adopted: [Item] = []
         let media = seen.filter { $0.value.stale == true && FolderIngest.fileType($0.key) != nil }
         if !media.isEmpty {
             var byFile: [String: Item] = [:]
@@ -142,8 +143,7 @@ extension FolderSources {
                 // Stello file is written here, so it shows again.
                 if let key = itemID, let item = byID[key], copies(for: item.id).isEmpty {
                     origin[key] = id
-                    item.updatedAt = .now
-                    moved += 1
+                    adopted.append(item)
                 }
                 seen[path] = FoundEntry(modified: rec.modified, size: rec.size, links: [], stale: nil, note: nil, file: itemID)
             }
@@ -188,6 +188,8 @@ extension FolderSources {
             }
             folderLog.info("folder files: \(made) new items")
         }
+        for item in adopted { write(item) }
+        if !adopted.isEmpty { folderLog.info("folder files: \(adopted.count) PDFs or videos taken in") }
         // Written notes get Stello's details at their top, in the same file.
         for (read, note) in notes {
             let noteID = note.id
