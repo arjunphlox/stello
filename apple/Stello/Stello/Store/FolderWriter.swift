@@ -628,13 +628,18 @@ nonisolated enum FolderWriter {
         }
         let primary = images.firstIndex { $0["is_primary"] == .bool(true) }
         let coverAt = primary ?? (images.isEmpty ? nil : 0)
-        let cover = coverAt.flatMap { images[$0]["file"] } ?? .null
+        var cover = coverAt.flatMap { images[$0]["file"] } ?? .null
+        // A device that doesn't have an item's pictures yet (an iPad whose library came
+        // over iCloud without them) keeps the file's pictures: no pictures here means
+        // "not here", never "removed" (Dec 6 2026: ~2,900 files lost their links that way).
+        let keepsFilePictures = images.isEmpty && !prior.isEmpty
+        if keepsFilePictures { cover = existing?.copy.header["cover"] ?? .null }
 
         var header = h
         // The item's link name, only when it differs from the file's own name (folder-write.js).
         if !isPerson, let slug = item["slug"]?.string, !slug.isEmpty, slug != mediaName { header["slug"] = .string(slug) }
         header["cover"] = cover
-        header["images"] = .array(images)
+        header["images"] = .array(keepsFilePictures ? prior : images)
         header["tags"] = .object(tags)
         header["people"] = .array(people)
         header["places"] = .array(places)

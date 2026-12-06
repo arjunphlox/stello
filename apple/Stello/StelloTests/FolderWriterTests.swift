@@ -189,4 +189,37 @@ final class FolderWriterTests: XCTestCase {
         XCTAssertTrue(fm.fileExists(atPath: root.appendingPathComponent("items/2026/12/first-save.md").path))
         XCTAssertTrue(sources.holds(item.id), "the save shows in the grid")
     }
+
+    /// Dec 6 2026: a device without an item's pictures must not take them out of its file,
+    /// and a file without pictures must not take them away from a device that has them.
+    func testMissingPicturesAreNeverARemoval() throws {
+        let id = "0ae96060-6f00-4d6d-aae3-f98e8e3b6463"
+        let picture = #"{"file":"../../../media/t/1.png","path":"/img/x/t/og.png","source":"og","is_primary":true,"role":"cover","width":600,"height":336}"#
+        let linked = """
+        ---
+        id: "\(id)"
+        title: "T"
+        added: "2025-03-27T06:21:58.000Z"
+        cover: "../../../media/t/1.png"
+        images:
+          - \(picture)
+        ---
+        A note.
+
+        """
+        let copy = try XCTUnwrap(W.readCopy(linked))
+        // The iPad's item: no pictures.
+        let bare = W.parse(#"{"id":"\#(id)","title":"T","slug":"t","added_at":"2025-03-27T06:21:58.000Z","images":[]}"#)!.object!
+        var paths = Set<String>()
+        let out = W.itemFile(bare, entities: [], paths: &paths, existing: ("items/2025/03/t.md", copy))
+        XCTAssertEqual(out.header["images"]?.array?.count, 1, "the file keeps its pictures")
+        XCTAssertEqual(out.header["cover"]?.string, "../../../media/t/1.png")
+
+        // The Mac's item has the picture; the file lost it: no edit takes it away.
+        let pictured = W.parse(#"{"id":"\#(id)","title":"T","slug":"t","added_at":"2025-03-27T06:21:58.000Z","images":[{"path":"/img/x/t/og.png","source":"og","is_primary":true,"role":"cover","width":600,"height":336}]}"#)!.object!
+        let stripped = linked.replacingOccurrences(of: "cover: \"../../../media/t/1.png\"\nimages:\n  - \(picture)\n", with: "")
+        XCTAssertFalse(stripped.contains("images:"))
+        let edits = FolderReader.fileEdits(pictured, text: stripped, path: "items/2025/03/t.md", entities: [])
+        XCTAssertNil(edits?["images"], "a file without pictures removes none")
+    }
 }

@@ -81,6 +81,9 @@ final class FolderSources {
     /// Per folder: Stello files that changed since the last read, still to read in full
     /// (`readChanged`). true: take edits; false (a folder's first read): only new items.
     var unread: [UUID: [String: Bool]] = [:]
+    /// Per folder: files opened only for the pictures of items this device lacks them for
+    /// (`findMissingPicturesOnce`); no edits are taken from them.
+    @ObservationIgnored var picturesOnly: [UUID: Set<String>] = [:]
     /// Per folder: Stello files iCloud hasn't downloaded to this device yet. Stello asks for
     /// them and reads the folder again; until then they keep their last known entry.
     private(set) var downloading: [UUID: Int] = [:]
@@ -356,6 +359,7 @@ final class FolderSources {
             }
             if folders[i].ingest == true { ingest(id) }
             readChanged(id)
+            findMissingPicturesOnce(id)
             return
         }
         rebuildLookup()

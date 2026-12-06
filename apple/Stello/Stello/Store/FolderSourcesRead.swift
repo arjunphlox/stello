@@ -29,7 +29,7 @@ extension FolderSources {
         var skip: [String] = []
         let paths = list.compactMap { path, takeEdits -> String? in
             guard let entry = indexes[id]?[path] else { skip.append(path); return nil }
-            if !takeEdits, have.contains(entry.id.lowercased()) { skip.append(path); return nil }
+            if !takeEdits, have.contains(entry.id.lowercased()), picturesOnly[id]?.contains(path) != true { skip.append(path); return nil }
             return path
         }
         if !skip.isEmpty {
@@ -81,7 +81,8 @@ extension FolderSources {
         let files = indexes[id] ?? [:]
         var list = unread[id] ?? [:]
         var log = written
-        var edited = 0, added = 0
+        var edited = 0, added = 0, pictured = 0
+        var repair: [UUID] = []
         // One fetch for the batch instead of one per file.
         let batchIDs = reads.compactMap { files[$0.path].flatMap { UUID(uuidString: $0.id) } }
         var have: [UUID: Item] = [:]
@@ -102,6 +103,13 @@ extension FolderSources {
             }
             let key = itemID.uuidString.lowercased()
             if let item = have[itemID] {
+                // Pictures first, whatever else the file holds (Dec 6 2026).
+                switch takePictures(item, from: read, root: root) {
+                case .filled: pictured += 1
+                case .fileMissesThem: if isWritable(id) { repair.append(itemID) }
+                case .nothing: break
+                }
+                if picturesOnly[id]?.remove(read.path) != nil, !takeEdits { continue }
                 let last = log[key]
                 if let last, last.folderID == id, last.path == read.path, last.modified == read.modified, last.size == read.size {
                     folderLog.notice("Stello's own write: \(read.path, privacy: .public)"); continue
@@ -133,9 +141,21 @@ extension FolderSources {
                 folderLog.notice("read new item \(read.path, privacy: .public)")
             }
         }
-        for path in asked { list[path] = nil }
+        for path in asked { list[path] = nil; picturesOnly[id]?.remove(path) }
         written = log
-        if edited + added > 0 {
+        if picturesOnly[id]?.isEmpty == true, !more {
+            picturesOnly[id] = nil
+            UserDefaults.standard.set(true, forKey: "stello.folderPictures.filled.\(id.uuidString)")
+            folderLog.notice("pictures look-up done")
+        }
+        if pictured > 0 { folderLog.notice("pictures taken from the folder: \(pictured, privacy: .public)") }
+        if !repair.isEmpty {
+            // Files that lost their picture links: this device has the pictures, so write them again.
+            folderLog.notice("files missing their pictures, written again: \(repair.count, privacy: .public)")
+            owe(repair)
+            FolderWriteObserver.shared.poke()
+        }
+        if edited + added + pictured > 0 {
             do { try db.save() } catch {
                 folderLog.error("could not save folder changes: \(error.localizedDescription, privacy: .public)")
                 more = false // no retry loop: the files stay to read on the next folder read
@@ -146,6 +166,75 @@ extension FolderSources {
         unread[id] = list
         Self.saveUnread(id, list)
         if added > 0 { haveStale = true; refreshPlain() }   // files read in: their plain cards become items
+    }
+
+    enum PictureTake { case filled, fileMissesThem, nothing }
+
+    /// An item this device holds without its pictures takes them from its file and the
+    /// folder's media/ (Dec 6 2026: an iPad whose library came over iCloud showed grey
+    /// cards; server sync used to bring the bytes). A file that lists no pictures while
+    /// this device has some is reported, so it can be written again.
+    func takePictures(_ item: Item, from read: ChangedRead, root: URL) -> PictureTake {
+        guard let copy = FolderWriter.readCopy(read.text) else { return .nothing }
+        let listed = copy.header["images"]?.array ?? []
+        let mine = item.images ?? []
+        if listed.isEmpty { return mine.isEmpty ? .nothing : .fileMissesThem }
+        if mine.isEmpty {
+            let list = (FolderReader.plain(FolderReader.images(.array(listed))) as? [[String: Any]]) ?? []
+            guard !list.isEmpty, let row = SyncWire.Row(["id": item.id.uuidString.lowercased(), "images": list]) else { return .nothing }
+            let added = SyncWire.applyImages(row, to: item)
+            addPictures(added, of: read, root: root)
+            return added.isEmpty ? .nothing : .filled
+        }
+        // Picture rows without their bytes: the bytes from media/.
+        let empty = mine.compactMap { image -> (ItemImage, String)? in
+            guard let path = SyncWire.webPath(of: image), image.data == nil else { return nil }
+            return (image, path)
+        }
+        guard !empty.isEmpty else { return .nothing }
+        addPictures(empty, of: read, root: root)
+        return empty.contains { $0.0.data != nil } ? .filled : .nothing
+    }
+
+    /// Once per folder on this device: open the files of items that have no pictures here,
+    /// for their pictures only (no edits taken). Read in the usual batches of 100.
+    func findMissingPicturesOnce(_ id: UUID) {
+        let key = "stello.folderPictures.filled.\(id.uuidString)"
+        guard !UserDefaults.standard.bool(forKey: key), picturesOnly[id] == nil, let container = modelContainer,
+              let files = indexes[id], !files.isEmpty else { return }
+        picturesOnly[id] = []
+        Task.detached(priority: .utility) {
+            let missing = Self.itemsWithoutPictures(container)
+            await MainActor.run {
+                var paths = Set<String>()
+                for (path, entry) in files where missing.contains(entry.id.lowercased()) { paths.insert(path) }
+                folderLog.notice("items without pictures to look up: \(paths.count, privacy: .public)")
+                // Marked done only once every file is read, so a quit midway picks it up again.
+                guard !paths.isEmpty else { UserDefaults.standard.set(true, forKey: key); return }
+                self.picturesOnly[id, default: []].formUnion(paths)
+                var list = self.unread[id] ?? [:]
+                for p in paths where list[p] == nil { list[p] = false }
+                self.unread[id] = list
+                Self.saveUnread(id, list)
+                self.readChanged(id)
+            }
+        }
+    }
+
+    /// Ids (lowercased) of items with no picture rows, or a picture row without bytes.
+    nonisolated static func itemsWithoutPictures(_ container: ModelContainer) -> Set<String> {
+        let db = ModelContext(container)
+        var all = FetchDescriptor<Item>()
+        all.propertiesToFetch = [\.id]
+        let ids = Set(((try? db.fetch(all)) ?? []).map(\.id))
+        var withRows = Set<UUID>(), empty = Set<UUID>()
+        for image in (try? db.fetch(FetchDescriptor<ItemImage>(predicate: #Predicate { $0.data != nil }))) ?? [] {
+            if let i = image.item?.id { withRows.insert(i) }
+        }
+        for image in (try? db.fetch(FetchDescriptor<ItemImage>(predicate: #Predicate { $0.data == nil }))) ?? [] {
+            if let i = image.item?.id { empty.insert(i) }
+        }
+        return Set(ids.subtracting(withRows).union(empty).map { $0.uuidString.lowercased() })
     }
 
     /// Ids (lowercased) of every item this device holds.
