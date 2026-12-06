@@ -98,6 +98,14 @@ The library is every folder the person adds, merged into one grid. Settings list
 - Written notes (Arjun, Nov 28): a Markdown note with about 50 words or more of its own writing (links, headings and code not counted) shows as an item itself. Stello adds its header at the top of that same file; the note's text and its own front-matter keys (Obsidian `aliases`, `created`, …) are kept, and its `tags` become subject tags. Front matter Stello can't keep safely (nested maps, multi-line values, a key Stello uses for something else) leaves the file untouched. The note's web addresses still become items, also when it changes later. Mostly-link notes, text files, sheets and exports stay hidden. The id comes from the note's path (SHA-256), the same on web and Mac. Any header key Stello doesn't write is now kept on every later write.
 - Next (chunk 2): images and PDFs, once the PDF and cover questions are answered.
 
+### Built (phase 2, part 3, chunk 2a: PDFs and videos, Dec 6 2026)
+
+- In a folder that reads its other files, every PDF and video (`.pdf`, `.mp4`, `.mov`, `.m4v`) is one item. Its Stello file is written to `items/<year>/<month>/<name>.md` in that folder with `kind: pdf|video`, a format tag, the file name as title, the file's date, and `meta.file` = the file's place in the folder (folder-relative). The file itself is never read, copied, moved or changed. No AI, no page reads: only the listing's size and date (`fileType` / `fileItemId` / `fileItem` in `src/lib/folder-ingest.js`, twin in `Store/FolderIngest.swift`, same fixtures).
+- Ids come from where the file was first found (SHA-256), the same on every device. A file renamed or moved inside the folder keeps its item: the apps match it by size and date to one that left and change `meta.file` (written like any edit). A file that leaves for good keeps its item; the detail view says it isn't there.
+- Deleting the item in Stello moves its file to `.trash/` with the Stello file, as pictures are. An item deleted in Stello isn't made again while its file stays.
+- Detail view: the web opens the file over the detail view's box (the browser's PDF viewer; a video player), `timegrid.js` `showFileView`. Apple: `Views/FileItemViewer.swift` (PDFKit pages, AVKit player), over the box and outside the canvas gestures. Apple cards draw the file itself through Quick Look (`FolderCovers`), never downloading a whole video for a card; the web card shows the kind glyph.
+- Not yet: pictures (images) as items; web card covers for PDFs and videos.
+
 ## Folder-only finish, step 4: iPad and iPhone (Dec 3 2026)
 
 - iPad and iPhone show only items with a file in an added folder, like the Mac (`FolderSources.showsOnlyFolders` is on for every Apple device). Items that exist only in a library copy (from the web or the sync bridge) no longer show; Settings › Folders lists them with "Add them to <folder>".
