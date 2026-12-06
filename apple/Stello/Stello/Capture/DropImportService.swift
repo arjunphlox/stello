@@ -112,6 +112,7 @@ enum DropImportService {
         context: ModelContext,
         coordinator: EnrichmentCoordinator
     ) -> Bool {
+        if DragOut.fromStello(providers) { return false }   // a save dragged out, let go over Stello
         Task {
             for provider in providers {
                 guard let url = await loadFileURL(from: provider) else { continue }
@@ -143,6 +144,7 @@ enum DropImportService {
         from providers: [NSItemProvider],
         context: ModelContext
     ) -> Bool {
+        if DragOut.fromStello(providers) { return false }   // a save dragged out, let go over a card
         Task {
             for provider in providers {
                 guard let url = await loadFileURL(from: provider) else { continue }

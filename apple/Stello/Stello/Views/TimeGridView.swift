@@ -472,6 +472,29 @@ struct TimeGridView: View {
         return items[layout.cards[i].index]
     }
 
+    /// The save a held drag takes out as a file (Mac): the open picture, or the card under
+    /// the pointer. Ghosts and plain cards (no item) stay put.
+    private func dragOutItem(at p: CGPoint) -> Item? {
+        let c = currentCam(at: .now)
+        if let i = full {
+            return c.toScreen(fullRect(i)).contains(p) ? fullItem : nil
+        }
+        guard !filled, conDrag == nil, let i = layout.card(at: c.toWorld(p)), i < layout.cards.count,
+              !layout.ghosts.contains(i), layout.cards[i].index < items.count else { return nil }
+        let item = items[layout.cards[i].index]
+        return item.modelContext != nil ? item : nil
+    }
+
+    /// The card the space bar opens: the one under the pointer, else the only selected card.
+    private func peekCard() -> Int? {
+        if let h = hoverCard, h < layout.cards.count, !layout.ghosts.contains(h) { return h }
+        let picked = GridSelection.shared.ids
+        guard picked.count == 1, let id = picked.first else { return nil }
+        return layout.cards.indices.first { j in
+            !layout.ghosts.contains(j) && layout.cards[j].index < items.count && items[layout.cards[j].index].id == id
+        }
+    }
+
     private func openFull(_ i: Int, animated: Bool = true) {
         guard i < layout.cards.count, layout.cards[i].index < items.count else { return }
         filled = false
@@ -833,6 +856,7 @@ struct TimeGridView: View {
         .simultaneousGesture(SpatialTapGesture(count: 1).onEnded { _ in if full != nil { DetailViewState.shared.poke() } })
         #if os(macOS)
         .background { CanvasScrollMonitor { e, p in scroll(e, at: p) } }
+        .background { CanvasDragOutMonitor { dragOutItem(at: $0) } }
         #endif
         .focusable()
         .focused($focused)
@@ -1672,6 +1696,9 @@ struct TimeGridView: View {
         case .leftArrow where full != nil: stepFull(-1)
         case .rightArrow where full != nil: stepFull(1)
         case .return where full != nil, .space where full != nil: if let item = fullItem { onOpen(item) }
+        case .space:   // Quick Look's habit: the card under the pointer, else the one selected card
+            guard let i = peekCard() else { return .ignored }
+            openFull(i)
         case .upArrow: move(0, step)
         case .downArrow: move(0, -step)
         case .leftArrow: move(step, 0)
