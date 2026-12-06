@@ -201,6 +201,7 @@ struct TimeGridView: View {
     @State private var conSuggest: ConSuggest?
     @State private var conFeatures = ConFeatures()
     @State private var savePrompt = false
+    /// The copies list (look-alikes, Dec 6 2026).
     @State private var saveName = ""
     @State private var renameGroup: String?
     /// Group sum-ups (on-device model): groups being summed up, and the name it suggested.
@@ -757,7 +758,10 @@ struct TimeGridView: View {
         // save re-checks the dates (relayout skips when nothing moved). Not in body:
         // folding 10k dates on every body pass slowed panning (10k check p95 63 ms).
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave).debounce(for: .milliseconds(300), scheduler: RunLoop.main)) { _ in relayout() }
-        .onChange(of: matches) { _, _ in matchVersion &+= 1; if constellation { layout = conLayout() }; updateLabel(force: true) }
+        .onChange(of: matches) { _, _ in
+            matchVersion &+= 1; if constellation { layout = conLayout() }; updateLabel(force: true)
+            if LookAlikeFilter.shared.jump, let m = matches, !m.isEmpty { LookAlikeFilter.shared.jump = false; toNewestMatch(m) }
+        }
         .onChange(of: fullStep) { _, st in
             guard let st else { return }
             if st.delta == 0 { closeFull() } else { stepFull(st.delta) }
@@ -767,6 +771,7 @@ struct TimeGridView: View {
         .onAppear { installScaleCheck() }
         #endif
         .task { await rotateTaglines() }
+        .onAppear { if ProcessInfo.processInfo.arguments.contains("-screenshotCopies") { LookAlikeFilter.shared.toggleCopies(context.container) } }
         .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .zip,
                       defaultFilename: exportName) { result in
             if case .failure(let e) = result { CanvasStore.shared.notice = "Export failed: \(e.localizedDescription)" }
@@ -1293,6 +1298,15 @@ struct TimeGridView: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Arrange, or go to a time or kind")
+    }
+
+    /// The newest save in `m`, brought into view (its year, then a fly to it), so the
+    /// copies are in sight rather than off screen.
+    private func toNewestMatch(_ m: Set<String>) {
+        guard let idx = items.indices.filter({ m.contains(items[$0].slug) }).max(by: { items[$0].addedAt < items[$1].addedAt }) else { return }
+        let y = TimeGridDates.isoWeek(items[idx].addedAt).year
+        if y != year { setYear(y) }
+        flyToItem(at: idx)
     }
 
     /// Cover always goes home: All, by time, this year, the Stello card filling the window.

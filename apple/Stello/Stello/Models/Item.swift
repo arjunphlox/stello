@@ -24,6 +24,12 @@ final class Item {
     /// `ImageInsights.version` once the background pass has read this item's cover
     /// (0 = not yet). Bumping the version re-reads every item.
     var imageInsightsVersion: Int = 0
+    /// The cover's picture fingerprint for look-alikes and copies (`LookPrint`, Dec 6 2026):
+    /// `v2:` + base64 of 768 signed bytes from Apple Vision. Written to the item's file as
+    /// `look`, so the web compares the same fingerprints.
+    var lookPrint: String?
+    /// `LookPrint.version` once the look-alike pass has read this item's cover (0 = not yet).
+    var lookVersion: Int = 0
     /// `active`, or `gone` when the source page answered 404/410 (item + saved image kept).
     var status: String = "active"
     var needsReview: Bool = true
@@ -124,6 +130,11 @@ extension Item {
         guard let json = paletteJSON, let list = try? JSONDecoder().decode([String].self, from: Data(json.utf8)) else { return [] }
         return list
     }
+
+    /// Bump to make every cover's fingerprint again (`lookVersion`, `LookPrint`).
+    nonisolated static let currentLookVersion = 1
+    /// The fingerprint's prefix: Vision's feature-print revision. Others can't be compared.
+    nonisolated static let lookPrefix = "v2:"
 
     /// `paletteJSON` for a list of colours; nil when there are none.
     nonisolated static func encodePalette(_ hexes: [String]) -> String? {

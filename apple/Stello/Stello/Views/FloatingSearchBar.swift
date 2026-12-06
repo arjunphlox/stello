@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 /// Bottom control row — account, search, Filter, Add (web order, PR #99) — floats over the grid.
 /// Folders live in Settings, behind the picture (Arjun, Dec 3 2026); a dot on the picture
@@ -279,9 +280,9 @@ struct TimeGridActionBar: View {
 }
 
 /// The calendar's search (web `#tg-sugg`): grouped tag pills just above the bar while
-/// search is focused or holds text. Picked tags become chips top-left; "New · N" (what
-/// arrived or changed in the folders since the last look) and Needs review lead the row.
-/// Replaces the filter panel.
+/// search is focused or holds text. Picked tags become chips top-left; Copies (pictures
+/// saved more than once), "New · N" (what arrived or changed in the folders since the last
+/// look) and Needs review lead the row. Replaces the filter panel.
 struct TimeGridTagPills: View {
     let allItems: [Item]
     @Binding var searchText: String
@@ -289,6 +290,7 @@ struct TimeGridTagPills: View {
     @Binding var needsReviewOnly: Bool
 
     @Environment(\.appTheme) private var theme
+    @Environment(\.modelContext) private var context
     @State private var index: [String: (category: String, count: Int)] = [:]
     @State private var indexKey = ""
     /// Words from the on-device model that find something (see `SearchSuggestions`).
@@ -314,7 +316,12 @@ struct TimeGridTagPills: View {
             HStack(spacing: 8) {
                 if q.isEmpty {
                     let fresh = finders.newsIDs == nil ? news.unseen.map { $0.id }.filter { itemIDs.contains($0) } : []
+                    // Pictures saved more than once (look-alikes, Dec 6 2026): same filter as the chip.
+                    let copiesOn = LookAlikeFilter.shared.copiesOn
                     group(nil) {
+                        if let n = LookAlikes.shared.copyCount, n > 0 || copiesOn {
+                            pill("Copies", count: n, on: copiesOn) { LookAlikeFilter.shared.toggleCopies(context.container) }
+                        }
                         if finders.newsIDs != nil {
                             pill("New", count: finders.newsIDs?.count, on: true) { finders.clearNews() }
                         } else if !fresh.isEmpty {
@@ -350,6 +357,8 @@ struct TimeGridTagPills: View {
         }
         .onAppear(perform: rebuild)
         .onChange(of: allItems.count) { _, _ in rebuild() }
+        // The Copies count, worked out off the main thread once the row shows.
+        .task(id: LookAlikes.shared.version) { await LookAlikes.shared.countCopies(context.container) }
         // A new search resets the groups opened or closed by hand.
         .onChange(of: q) { _, _ in flipped = [] }
         // Ask the on-device model once typing pauses; a new keystroke cancels the ask.

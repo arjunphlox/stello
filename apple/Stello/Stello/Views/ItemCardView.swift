@@ -779,6 +779,15 @@ struct ItemCardView: View {
             }
         }
 
+        // Dec 6 2026: the grid shows this save and its look-alikes (`LookAlikeFilter`).
+        if item.lookPrint != nil {
+            Button {
+                LookAlikeFilter.shared.show(item)
+            } label: {
+                Label("More like this", systemImage: "square.on.square")
+            }
+        }
+
         Button {
             enrichmentCoordinator.scheduleEnrichment(for: item, context: context, force: true)
         } label: {

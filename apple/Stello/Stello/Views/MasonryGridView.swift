@@ -123,6 +123,7 @@ struct MasonryGridView: View {
     @State private var filterCacheToken: UInt = 0
     /// Selection for bulk actions (the calendar's ⌘/⇧-click and Select).
     @State private var selection = GridSelection.shared
+    @State private var lookAlike = LookAlikeFilter.shared
     /// Colour search, "New · N" and side by side (SaveFinders.swift).
     @State private var finders = SaveFinders.shared
 
@@ -141,7 +142,7 @@ struct MasonryGridView: View {
             }
         }
         #endif
-        let tagFiltered = ItemFilter.apply(
+        var tagFiltered = ItemFilter.apply(
             allItems,
             searchText: searchText,
             selectedTagNames: selectedTagNames,
@@ -149,6 +150,8 @@ struct MasonryGridView: View {
             colour: finders.colour,
             onlyIDs: finders.newsIDs
         )
+        // "More like this": only the save and its look-alikes.
+        if let alike = lookAlike.slugs { tagFiltered = tagFiltered.filter { alike.contains($0.slug) } }
         cachedTagFilteredItems = tagFiltered
         // The calendar dims what doesn't match.
         let narrowed = tagFiltered.count != allItems.count
@@ -239,6 +242,10 @@ struct MasonryGridView: View {
             if open { libraryWindow?.loadAll() }
         }
         .onChange(of: needsReviewOnly) { _, _ in refreshFilterCaches() }
+        .onChange(of: lookAlike.slugs) { _, slugs in
+            if slugs != nil { libraryWindow?.loadAll() }
+            refreshFilterCaches()
+        }
         .onChange(of: finders.colour) { _, _ in refreshFilterCaches() }
         .onChange(of: finders.newsIDs) { _, _ in refreshFilterCaches() }
         // Reviewing an item flips needsReview at the store layer; the cached filter results
@@ -287,10 +294,11 @@ struct MasonryGridView: View {
                 kindArrange: CanvasStore.shared.arrange == .kind,
                 showSlugs: CanvasStore.shared.arrange == .free ? nil : CanvasStore.shared.shownSlugs,
                 inlineDetails: isCompactPhone && inlineDetails,
-                filterChips: (finders.newsIDs != nil ? [SaveFinders.newsChip] : []) + (finders.colourChip.map { [$0] } ?? [])
+                filterChips: [lookAlike.chip].compactMap { $0 } + (finders.newsIDs != nil ? [SaveFinders.newsChip] : []) + (finders.colourChip.map { [$0] } ?? [])
                     + (needsReviewOnly ? [Self.needsReviewChip] : []) + selectedTagNames.sorted(),
                 onRemoveFilter: { name in
-                    if name == SaveFinders.newsChip { finders.clearNews() }
+                    if name == lookAlike.chip { lookAlike.clear() }
+                    else if name == SaveFinders.newsChip { finders.clearNews() }
                     else if name == finders.colourChip { finders.colour = nil }
                     else if name == Self.needsReviewChip { needsReviewOnly = false } else { selectedTagNames.remove(name) }
                 }
