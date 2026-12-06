@@ -74,6 +74,9 @@ nonisolated struct CanvasDoc: Codable, Equatable, Sendable {
     var groups: [Group] = []
     var notes: [Note] = []
     var dismissed: [String] = []
+    /// The view's three-line sum-up (what it holds, its colours, the odd one out), written
+    /// on request by the on-device model (Apple apps); kept in the view's file.
+    var summary: String?
 
     init(name: String = "Library canvas") { self.name = name }
 
@@ -88,6 +91,7 @@ nonisolated struct CanvasDoc: Codable, Equatable, Sendable {
         groups = try c.decodeIfPresent([Group].self, forKey: .groups) ?? []
         notes = try c.decodeIfPresent([Note].self, forKey: .notes) ?? []
         dismissed = try c.decodeIfPresent([String].self, forKey: .dismissed) ?? []
+        summary = try c.decodeIfPresent(String.self, forKey: .summary)
     }
 
     func card(_ slug: String) -> Card? { cards.first { $0.slug == slug } }
