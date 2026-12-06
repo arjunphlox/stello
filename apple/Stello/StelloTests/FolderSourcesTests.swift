@@ -77,6 +77,12 @@ final class FolderSourcesTests: XCTestCase {
         XCTAssertTrue(changedAgain.isEmpty)
     }
 
+    func testCoverPathIsWorkedOutFromTheItemFile() {
+        XCTAssertEqual(FolderSources.coverPath(file: "items/2026/11/a.md", cover: "../../../media/a/1.jpg"), "media/a/1.jpg")
+        XCTAssertEqual(FolderSources.coverPath(file: "a.md", cover: "./media/a/1.jpg"), "media/a/1.jpg")
+        XCTAssertNil(FolderSources.coverPath(file: "a.md", cover: "../outside.jpg"))
+    }
+
     func testDisplayPathNamesTheService() {
         XCTAssertEqual(FolderSources.displayPath(URL(fileURLWithPath: "/Users/a/Library/Mobile Documents/com~apple~CloudDocs/Stello")), "iCloud Drive/Stello")
         XCTAssertEqual(FolderSources.displayPath(URL(fileURLWithPath: "/Users/a/Library/CloudStorage/Dropbox/Stello")), "Dropbox/Stello")
