@@ -1,5 +1,6 @@
 import Foundation
 import ImageIO
+import SwiftData
 import SwiftUI
 import UniformTypeIdentifiers
 #if os(macOS)
