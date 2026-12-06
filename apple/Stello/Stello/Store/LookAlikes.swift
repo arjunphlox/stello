@@ -176,6 +176,22 @@ final class LookAlikes {
         return out
     }
 
+    /// How many pictures are saved more than once; nil until worked out (the search row's
+    /// Copies pill shows once it is).
+    var copyCount: Int? { copies?.count }
+
+    /// Works the copies out off the main thread (comparing every picture takes a moment on a
+    /// big library), so opening search never waits on it.
+    func countCopies(_ container: ModelContainer) async {
+        await prepare(container)
+        guard copies == nil, let m = matrix else { return }
+        let v = version
+        let groups = await Task.detached(priority: .utility) {
+            LookAlikeRules.copyGroups(m.entries, pairs: m.pairs(atLeast: LookAlikeRules.copy)).map { $0.map { m.entries[$0].id } }
+        }.value
+        if version == v, copies == nil { copies = groups }
+    }
+
     /// Every fingerprint, read with its own context so the main thread never waits.
     nonisolated static func read(_ container: ModelContainer) -> LookAlikeMatrix {
         let context = ModelContext(container)
@@ -205,7 +221,7 @@ final class LookAlikeFilter {
 
     private(set) var targetID: UUID?
     private(set) var title = ""
-    /// Every picture saved more than once (the view menu's Copies), instead of one save's look-alikes.
+    /// Every picture saved more than once (the search row's Copies pill), instead of one save's look-alikes.
     private(set) var copiesOn = false
     private(set) var copyGroups = 0
     /// The slugs to show (the save first); nil while the fingerprints are read.
@@ -217,7 +233,17 @@ final class LookAlikeFilter {
         return targetID != nil ? "Looks like “\(Self.short(title))”" : nil
     }
 
-    /// The view menu's Copies: the canvas shows every save whose picture is saved more than
+    /// Set when Copies is turned on, so the canvas goes to the newest copy once they're found.
+    var jump = false
+
+    /// The search row's Copies pill: on, or off when it is on.
+    func toggleCopies(_ container: ModelContainer) {
+        if copiesOn { clear(); return }
+        jump = true
+        showCopies(container)
+    }
+
+    /// The search row's Copies pill: the canvas shows every save whose picture is saved more than
     /// once, with a removable "Copies · N" chip (no sheet, Arjun Dec 6 2026). Each save's
     /// detail card says which copy is the better one.
     func showCopies(_ container: ModelContainer) {
@@ -226,7 +252,7 @@ final class LookAlikeFilter {
         copiesOn = true
         slugs = []
         Task {
-            await LookAlikes.shared.prepare(container)
+            await LookAlikes.shared.countCopies(container)
             guard copiesOn, let m = LookAlikes.shared.matrix else { return }
             let groups = LookAlikes.shared.allCopies()
             copyGroups = groups.count
@@ -250,6 +276,7 @@ final class LookAlikeFilter {
     }
 
     func clear() {
+        jump = false
         copiesOn = false
         copyGroups = 0
         targetID = nil

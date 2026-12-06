@@ -1122,7 +1122,6 @@
     h += views.map(c => `<button type="button" role="menuitemradio" aria-checked="${c.id === SHOW}" data-show="${esc(c.id)}">${esc(c.name)}<span>${countOf(c)}${c.id === SHOW ? CHECK : ''}</span></button>`).join('');
     h += `<form class="tg-save"><input type="text" maxlength="80" placeholder="New view" aria-label="New view name"><button type="submit">Add</button></form>`;
     // Copies (look-alikes, Dec 6 2026): a filter on the canvas with a "Copies · N" chip, not a dialog.
-    if (App.toggleCopies) h += `<button type="button" role="menuitemcheckbox" aria-checked="${App.copiesOn()}" data-copies="1">Copies<span>${App.copiesOn() ? CHECK : ''}</span></button>`;
     h += `<div class="yr">Arrange</div>` + [['time', 'Time'], ['kind', 'Kind'], ['free', 'Free']].map(([k, t]) => {
       const off = k === 'free' && SHOW === 'all', on = !cover && arr() === k;
       return `<button type="button" role="menuitemradio" aria-checked="${on}" data-arr="${k}"${off ? ' disabled' : ''}>${t}<span>${on ? CHECK : off ? 'Pick a view' : ''}</span></button>`;
@@ -1242,7 +1241,6 @@
   function onMenu(e) {
     const b = e.target.closest('button'); if (!b || b.closest('form')) return;
     if (b.dataset.cover) { closeMenu(); goCover(); return; }
-    if (b.dataset.copies) { closeMenu(); const on = App.copiesOn(); Promise.resolve(App.toggleCopies()).then(() => { if (!on) setTimeout(toNewestMatch, 200); }); return; }
     if (b.dataset.con) { closeMenu(); conMenuAct(b); return; }
     if (b.dataset.show) { closeMenu(); if (b.dataset.show !== SHOW) setShow(b.dataset.show); return; }
     if (b.dataset.arr) { closeMenu(); if (b.dataset.arr !== arr()) setArrange(b.dataset.arr); return; }
@@ -1319,6 +1317,11 @@
     const fixed = [];
     if (App.needsReview) fixed.push(`<button type="button" data-fx="review" aria-pressed="${App.needsReview()}">Needs review</button>`);
     if (App.offlineOnly && window.StelloOffline) fixed.push(`<button type="button" data-fx="offline" aria-pressed="${App.offlineOnly()}">Available offline</button>`);
+    if (App.copyCount) {   // saves whose picture is saved more than once (look-alikes, Dec 6 2026)
+      const n = App.copyCount();
+      if (n == null) countCopiesLater();
+      else if (n || App.copiesOn()) fixed.push(`<button type="button" data-fx="copies" aria-pressed="${App.copiesOn()}">Copies<span>${n}</span></button>`);
+    }
     if (fixed.length && !q) h += `<div class="sg">${fixed.join('')}</div>`;
     // each group is a button; it opens its tags beside it. A search opens the groups it matches.
     for (const [cat, name] of CATS) {
@@ -1331,6 +1334,16 @@
     if (!h) h = q ? '<div class="none">No tags match. Search still looks through titles, notes and links.</div>' : '';
     sugg.innerHTML = h;
     placeSugg();
+  }
+  // The copies count needs the library's picture prints compared once: done after the row
+  // shows, then the row draws again with the pill.
+  let copyWait = false, copyFailed = false;
+  function countCopiesLater() {
+    if (copyWait || copyFailed || !App.countCopies) return;
+    copyWait = true;
+    setTimeout(() => App.countCopies()
+      .then(() => { copyWait = false; if (sugg.classList.contains('open')) renderSugg(); })
+      .catch(() => { copyWait = false; copyFailed = true; }), 0);
   }
   function placeSugg() {
     const bar = document.querySelector('.bottom-bar'); if (!bar || !sugg) return;
@@ -1356,6 +1369,10 @@
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.fx === 'review') App.setNeedsReview(!App.needsReview());
       else if (b.dataset.fx === 'offline') App.setOfflineOnly(!App.offlineOnly());
+      else if (b.dataset.fx === 'copies') {
+        const on = App.copiesOn();
+        Promise.resolve(App.toggleCopies()).then(() => { renderSugg(); if (!on) setTimeout(toNewestMatch, 200); });
+      }
       else if (b.dataset.cat) { if (flip.has(b.dataset.cat)) flip.delete(b.dataset.cat); else flip.add(b.dataset.cat); }
       else if (b.dataset.tag) {
         App.toggleTag(b.dataset.tag);

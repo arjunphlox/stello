@@ -358,6 +358,8 @@
       // A touch hold on a grid card (canvas.js): while selecting, the selection's menu.
       copiesOn: () => LookAlike.copiesOn(),
       toggleCopies: () => (LookAlike.copiesOn() ? LookAlike.clear() : LookAlike.showCopies()),
+      copyCount: () => LookAlike.copyCount(),
+      countCopies: () => LookAlike.countCopies(),
       openCardMenu: (slug, x, y, more) => plainNote(slug) ? undefined : (!more && GridSelect.isOn() ? GridSelect.holdAt(slug, x, y) : CardMenu.openAt(slug, x, y, more)),
       closeCardMenu: () => CardMenu.close(),
       thumbHTML: canvasThumbHTML,
@@ -1938,7 +1940,7 @@
   // Nothing is read until one of these is used.
   const LookAlike = (function () {
     let L = null, loading = null, ix = null, ixFor = null, groups = null;
-    let target = null;          // { slug, title }, or { copies: n } for the view menu's Copies
+    let target = null;          // { slug, title }, or { copies: n } for the search row's Copies pill
     let slugs = null;           // Set of slugs shown, or null
     const PANEL_LIMIT = 8, MAX_SHOWN = 60;
     function load() {
@@ -1959,7 +1961,7 @@
       renderActiveFilters();
       renderGrid();
     }
-    // The view menu's Copies: the canvas shows every save whose picture is saved more than
+    // The search row's Copies pill: the canvas shows every save whose picture is saved more than
     // once, with a removable "Copies · N" chip (no dialog, Arjun Dec 6 2026). Each save's
     // panel card says which copy is the better one.
     async function showCopies() {
@@ -2024,6 +2026,9 @@
       on: () => !!target,
       copiesOn: () => !!(target && 'copies' in target),
       showCopies,
+      // The search row's Copies pill: the count once worked out (null until then).
+      copyCount: () => (L && groups && ixFor === allItems ? groups.length : null),
+      countCopies: async () => { await load(); return allGroups().length; },
       chip: () => target && 'copies' in target ? (target.copies ? `Copies · ${target.copies}` : 'Copies') : `Looks like “${short(target && target.title)}”`,
       get slugs() { return slugs; },
     };

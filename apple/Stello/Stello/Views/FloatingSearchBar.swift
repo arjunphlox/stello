@@ -280,7 +280,7 @@ struct TimeGridActionBar: View {
 
 /// The calendar's search (web `#tg-sugg`): grouped tag pills just above the bar while
 /// search is focused or holds text. Picked tags become chips top-left; Needs review
-/// leads the row. Replaces the filter panel.
+/// and Copies lead the row. Replaces the filter panel.
 struct TimeGridTagPills: View {
     let allItems: [Item]
     @Binding var searchText: String
@@ -288,6 +288,7 @@ struct TimeGridTagPills: View {
     @Binding var needsReviewOnly: Bool
 
     @Environment(\.appTheme) private var theme
+    @Environment(\.modelContext) private var context
     @State private var index: [String: (category: String, count: Int)] = [:]
     @State private var indexKey = ""
     /// Words from the on-device model that find something (see `SearchSuggestions`).
@@ -309,6 +310,11 @@ struct TimeGridTagPills: View {
             HStack(spacing: 8) {
                 if q.isEmpty {
                     group(nil) { pill("Needs review", on: needsReviewOnly) { needsReviewOnly.toggle() } }
+                    // Pictures saved more than once (look-alikes, Dec 6 2026): same filter as the chip.
+                    let copiesOn = LookAlikeFilter.shared.copiesOn
+                    if let n = LookAlikes.shared.copyCount, n > 0 || copiesOn {
+                        group(nil) { pill("Copies", count: n, on: copiesOn) { LookAlikeFilter.shared.toggleCopies(context.container) } }
+                    }
                 } else if !tryWords.isEmpty {
                     group("Try", id: "try", open: !flipped.contains("try")) {
                         ForEach(tryWords) { t in
@@ -337,6 +343,8 @@ struct TimeGridTagPills: View {
         }
         .onAppear(perform: rebuild)
         .onChange(of: allItems.count) { _, _ in rebuild() }
+        // The Copies count, worked out off the main thread once the row shows.
+        .task(id: LookAlikes.shared.version) { await LookAlikes.shared.countCopies(context.container) }
         // A new search resets the groups opened or closed by hand.
         .onChange(of: q) { _, _ in flipped = [] }
         // Ask the on-device model once typing pauses; a new keystroke cancels the ask.
