@@ -950,17 +950,21 @@ struct TimeGridView: View {
     private func requestCovers(_ inView: [Int], _ c: TimeGridCamera, _ s: CGSize) {
         let tier = TimeGridCovers.tier(forWidthPixels: Self.col * c.k * displayScale)
         let mid = c.toWorld(CGPoint(x: s.width / 2, y: s.height / 2))
+        let screen = c.toWorld(CGRect(origin: .zero, size: s))
+        let auditing = covers.audit.on
         var near: [(UUID, CGFloat)] = []
+        var onScreen: Set<UUID> = []
         near.reserveCapacity(inView.count)
         for i in inView {
             let card = layout.cards[i]
             guard card.index < items.count, let id = itemID(card.index) else { continue }
             near.append((id, hypot(card.rect.midX - mid.x, card.rect.midY - mid.y)))
+            if auditing, card.rect.intersects(screen) { onScreen.insert(id) }
         }
         near.sort { $0.1 < $1.1 }
         let ids = near.map(\.0)
         let container = context.container
-        Task { @MainActor in covers.load(ids, tier: tier, container: container) }
+        Task { @MainActor in covers.load(ids, tier: tier, onScreen: onScreen, container: container) }
     }
 
     private func itemID(_ idx: Int) -> UUID? {
@@ -2488,7 +2492,7 @@ final class TimeGridCoverSlot {
 /// Near zoom: the calendar cards' pictures. Each is made once per size tier, off the main
 /// thread on every core, nearest the middle of the screen first, and kept on disk
 /// (`CoverTierDisk`), so the next launch reads a small file instead of the full cover.
-/// Tiers double (512, 1024, 2048 px wide), so a card's bitmap is never smaller than it is
+/// Tiers double (128 to 2048 px wide), so a card's bitmap is never smaller than it is
 /// drawn and never more than twice its size: a pinch inside a tier decodes nothing, and
 /// crossing one keeps the old bitmap on screen until the sharper one lands. Bitmaps are
 /// held here under a byte budget; the cards in view are never let go (Dec 6 2026).
@@ -2504,7 +2508,10 @@ final class TimeGridCovers {
     @ObservationIgnored private var tier = 512
     @ObservationIgnored private var pending: [UUID] = []
     @ObservationIgnored private var inFlight: Set<UUID> = []
-    @ObservationIgnored private var busy = false
+    /// Batches running at once: a small batch is mostly the database fetch, so a few
+    /// overlap to keep every core busy.
+    @ObservationIgnored private var running = 0
+    static let lanes = 3
     /// The tier an item's picture couldn't be made at (unreadable bytes).
     @ObservationIgnored private var failedAt: [UUID: Int] = [:]
     /// Folder covers iCloud hasn't brought here yet: tried again after this time.
@@ -2515,7 +2522,7 @@ final class TimeGridCovers {
     @ObservationIgnored var audit = Audit()
     @ObservationIgnored private var loggedFirst = false
 
-    static let tiers = [512, 1024, 2048]
+    static let tiers = [128, 256, 512, 1024, 2048]
     /// ~256 MB, less on a device with under 8 GB.
     static let budget = Int(min(256 << 20, ProcessInfo.processInfo.physicalMemory / 32))
     static let batch = max(8, ProcessInfo.processInfo.activeProcessorCount * 2)
@@ -2552,15 +2559,17 @@ final class TimeGridCovers {
 
     /// The cards in view, nearest the middle first, and the tier they're drawn at.
     /// What's on screen now replaces whatever was still waiting.
-    func load(_ ids: [UUID], tier: Int, container: ModelContainer) {
+    func load(_ ids: [UUID], tier: Int, onScreen: Set<UUID> = [], container: ModelContainer) {
         if !loggedFirst { loggedFirst = true; GridLog.line("first cards placed=\(ids.count) tier=\(tier) batch=\(Self.batch) budget=\(Self.budget >> 20)MB") }
         inView = ids
         inViewSet = Set(ids)
         self.tier = tier
-        pending = ids.filter { needs($0, tier) }
+        // Cards with no picture yet come before sharper copies of ones already drawn.
+        let want = ids.filter { needs($0, tier) }
+        pending = want.filter { slots[$0]?.image == nil } + want.filter { slots[$0]?.image != nil }
         if audit.on {
             var blank = 0, soft = 0
-            for id in ids {
+            for id in ids where onScreen.contains(id) {
                 let s = slots[id]
                 if s?.none == true || failedAt[id] != nil || waitUntil[id] != nil { continue }
                 if s?.image == nil { blank += 1 } else if (s?.px ?? 0) < tier { soft += 1 }
@@ -2579,11 +2588,14 @@ final class TimeGridCovers {
     var allSharp: Bool { inView.allSatisfy { sharp($0, tier) } }
 
     private func pump(_ container: ModelContainer) {
-        guard !busy, !pending.isEmpty else { return }
+        while running < Self.lanes, !pending.isEmpty { startBatch(container) }
+    }
+
+    private func startBatch(_ container: ModelContainer) {
         let ids = Array(pending.prefix(Self.batch))
         pending.removeFirst(ids.count)
         let tier = self.tier
-        busy = true
+        running += 1
         inFlight.formUnion(ids)
         Task { @MainActor in
             let began = ContinuousClock.now
@@ -2595,7 +2607,7 @@ final class TimeGridCovers {
             for id in r.failed { failedAt[id] = tier }
             for id in r.waiting { waitUntil[id] = .now + 3 }
             inFlight.subtract(ids)
-            busy = false
+            running -= 1
             GridLog.line("batch tier=\(tier) asked=\(ids.count) disk=\(r.fromDisk) made=\(r.made) none=\(r.none.count) waiting=\(r.waiting.count) failed=\(r.failed.count) ms=\(GridLog.ms(ContinuousClock.now - began)) held=\(heldBytes >> 20)MB")
             if heldBytes > Self.budget { evict(to: Self.budget * 9 / 10) }
             if let since = softSince, allSharp {
@@ -2788,6 +2800,8 @@ nonisolated enum CoverTierDisk {
     static let folder: URL? = {
         guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
         let dir = caches.appendingPathComponent("covers-tier", isDirectory: true)
+        // `-gridCold`: start empty, to time a first launch.
+        if ProcessInfo.processInfo.arguments.contains("-gridCold") { try? FileManager.default.removeItem(at: dir) }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
@@ -2890,7 +2904,7 @@ extension TimeGridView {
     /// logs to grid-last.txt and saves screenshots (Application Support/grid-shot-*.png):
     /// A, the newest saves at a 160-pt column, until every picture in view is sharp; B, a
     /// 1.5 s zoom in to the closest grid zoom, counting blank and soft cards on each frame;
-    /// C, the same zoom back out. The task only waits (it holds an old copy of the view);
+    /// C, the same zoom back out; D, a zoom out to a 40-pt column (the most cards). The task only waits (it holds an old copy of the view);
     /// `gridBench` runs each step on the live one.
     func gridBenchWait() async {
         guard ProcessInfo.processInfo.arguments.contains("-gridBench") else { return }
@@ -2907,6 +2921,11 @@ extension TimeGridView {
         benchStep = 5
         Self.gridShot("C")
         await waitSharp("C")
+        benchStep = 6
+        try? await Task.sleep(for: .seconds(1.7))
+        benchStep = 7
+        Self.gridShot("D0")
+        await waitSharp("D")
         GridLog.line("bench done")
     }
 
@@ -2938,16 +2957,16 @@ extension TimeGridView {
             interrupt()
             cam = .centred(on: CGPoint(x: r.midX, y: r.midY), k: kNear, size: size)
             GridLog.line("bench A start k=\(kNear) column_pt=160 cards=\(layout.cards.count)")
-        case 2, 4:
+        case 2, 4, 6:
             covers.audit = .init(on: true)
             var c = cam
-            c.zoom(to: step == 2 ? kClose : kNear, anchor: CGPoint(x: size.width / 2, y: size.height / 2))
+            c.zoom(to: step == 2 ? kClose : step == 4 ? kNear : 40 / TimeGridView.col, anchor: CGPoint(x: size.width / 2, y: size.height / 2))
             fly(to: c, duration: 1.5)
-            GridLog.line("bench zoom \(step == 2 ? "in" : "out") to k=\(c.k)")
-        case 3, 5:
+            GridLog.line("bench zoom \(step) to k=\(c.k)")
+        case 3, 5, 7:
             let a = covers.audit
             covers.audit = .init()
-            GridLog.line("bench zoom \(step == 3 ? "in" : "out") frames=\(a.frames) blank_frames=\(a.blankFrames) max_blank=\(a.maxBlank) soft_frames=\(a.softFrames) max_soft=\(a.maxSoft)")
+            GridLog.line("bench zoom \(step - 1) frames=\(a.frames) blank_frames=\(a.blankFrames) max_blank=\(a.maxBlank) soft_frames=\(a.softFrames) max_soft=\(a.maxSoft)")
         default: break
         }
     }
