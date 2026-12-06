@@ -232,6 +232,14 @@ struct ContentView: View {
                   let match = sortedItems.first(where: { $0.kind == kind }) {
             selectedItem = match
             panelContent = .itemDetail
+        } else if isRegular && args.contains("-screenshotLookAlike") {
+            // The newest save that has a copy, its detail open (look-alikes screenshots).
+            Task { @MainActor in
+                await LookAlikes.shared.prepare(context.container)
+                let ids = Set(LookAlikes.shared.allCopies().flatMap { $0 })
+                let all = (try? context.fetch(FetchDescriptor<Item>(sortBy: [SortDescriptor(\.addedAt, order: .reverse)]))) ?? []
+                if let pick = all.first(where: { ids.contains($0.id) }) { selectedItem = pick; panelContent = .itemDetail }
+            }
         } else if isRegular && args.contains("-screenshotItemPanel"), let first = sortedItems.first {
             selectedItem = first
             panelContent = .itemDetail

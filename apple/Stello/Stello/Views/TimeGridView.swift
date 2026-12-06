@@ -738,6 +738,7 @@ struct TimeGridView: View {
         .onAppear { installScaleCheck() }
         #endif
         .task { await rotateTaglines() }
+        .onAppear { if ProcessInfo.processInfo.arguments.contains("-screenshotCopies") { showCopies = true } }
         .sheet(isPresented: $showCopies) {
             CopiesView(onOpen: onOpen)
                 .environment(\.appTheme, theme)
