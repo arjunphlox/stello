@@ -477,6 +477,29 @@ struct TimeGridView: View {
         return items[layout.cards[i].index]
     }
 
+    /// The save a held drag takes out as a file (Mac): the open picture, or the card under
+    /// the pointer. Ghosts and plain cards (no item) stay put.
+    private func dragOutItem(at p: CGPoint) -> Item? {
+        let c = currentCam(at: .now)
+        if let i = full {
+            return c.toScreen(fullRect(i)).contains(p) ? fullItem : nil
+        }
+        guard !filled, conDrag == nil, let i = layout.card(at: c.toWorld(p)), i < layout.cards.count,
+              !layout.ghosts.contains(i), layout.cards[i].index < items.count else { return nil }
+        let item = items[layout.cards[i].index]
+        return item.modelContext != nil ? item : nil
+    }
+
+    /// The card the space bar opens: the one under the pointer, else the only selected card.
+    private func peekCard() -> Int? {
+        if let h = hoverCard, h < layout.cards.count, !layout.ghosts.contains(h) { return h }
+        let picked = GridSelection.shared.ids
+        guard picked.count == 1, let id = picked.first else { return nil }
+        return layout.cards.indices.first { j in
+            !layout.ghosts.contains(j) && layout.cards[j].index < items.count && items[layout.cards[j].index].id == id
+        }
+    }
+
     private func openFull(_ i: Int, animated: Bool = true) {
         guard i < layout.cards.count, layout.cards[i].index < items.count else { return }
         filled = false
@@ -839,6 +862,7 @@ struct TimeGridView: View {
         .simultaneousGesture(SpatialTapGesture(count: 1).onEnded { _ in if full != nil { DetailViewState.shared.poke() } })
         #if os(macOS)
         .background { CanvasScrollMonitor { e, p in scroll(e, at: p) } }
+        .background { CanvasDragOutMonitor { dragOutItem(at: $0) } }
         #endif
         .focusable()
         .focused($focused)
@@ -1119,7 +1143,12 @@ struct TimeGridView: View {
             ForEach(filterChips, id: \.self) { name in
                 Button { onRemoveFilter(name) } label: {
                     glassPill(HStack(spacing: 6) {
-                        Text(name)
+                        // A colour filter shows its colour (SaveFinders.colourChip "Colour #rrggbb").
+                        if name.hasPrefix("Colour #") {
+                            Circle().fill(Color(hex: String(name.dropFirst(7)))).frame(width: 14, height: 14)
+                                .overlay(Circle().stroke(.white.opacity(0.6), lineWidth: 1))
+                        }
+                        Text(name.hasPrefix("Colour #") ? String(name.dropFirst(7)) : name)
                         Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).opacity(0.7)
                     })
                 }
@@ -1744,6 +1773,9 @@ struct TimeGridView: View {
         case .leftArrow where full != nil: stepFull(-1)
         case .rightArrow where full != nil: stepFull(1)
         case .return where full != nil, .space where full != nil: if let item = fullItem { onOpen(item) }
+        case .space:   // Quick Look's habit: the card under the pointer, else the one selected card
+            guard let i = peekCard() else { return .ignored }
+            openFull(i)
         case .upArrow: move(0, step)
         case .downArrow: move(0, -step)
         case .leftArrow: move(step, 0)
@@ -2231,9 +2263,9 @@ final class TimeGridThumbs {
     @ObservationIgnored private var busy = false
     @ObservationIgnored private var bumpPending = false
     /// 64 px covers a painted column up to 32pt at 2x; far zoom never needs more.
-    static let cap = 700
+    static let cap = 2500   // ~30 MB: a whole zoomed-out year stays drawn while panning
     static let pixels = 64
-    static let batch = 48
+    static let batch = 96
 
     /// Folder covers iCloud hasn't brought here yet: tried again after this time.
     @ObservationIgnored private var waitUntil: [UUID: Date] = [:]
@@ -2256,7 +2288,9 @@ final class TimeGridThumbs {
         busy = true
         inFlight.formUnion(ids)
         Task { @MainActor in
+            let began = ContinuousClock.now
             let (got, waiting) = await Task.detached(priority: .utility) { Self.decodeBatch(ids, container: container) }.value
+            ThumbDiskCache.note(asked: ids.count, got: got.count, waiting: waiting.count, took: ContinuousClock.now - began)
             for (id, img) in got { keep(id, img) }
             for id in waiting { waitUntil[id] = .now + 3 }
             for id in ids where images[id] == nil && !waiting.contains(id) { failed.insert(id) }
@@ -2298,42 +2332,145 @@ final class TimeGridThumbs {
     }
 
     /// The decoded thumbnails, and the items whose folder cover isn't on this device yet.
+    /// What to read comes off the database one item at a time; the pictures are then made
+    /// on every core, and each one is kept on disk (`ThumbDiskCache`), so the next launch
+    /// reads a tiny file instead of decoding the cover again (as Finder keeps its icons).
     nonisolated static func decodeBatch(_ ids: [UUID], container: ModelContainer) -> ([(UUID, CGImage)], Set<UUID>) {
+        struct Job { let id: UUID; let key: String?; let file: URL? }
         let ctx = ModelContext(container)
         ctx.autosaveEnabled = false
         let d = FetchDescriptor<Item>(predicate: #Predicate { ids.contains($0.id) })
         let found = (try? ctx.fetch(d)) ?? []
+        var jobs: [Job] = []
+        var datas: [UUID: [Data]] = [:]
+        for item in found {
+            // Same pick as `Item.coverImage` (primary first), without its main-actor cache.
+            let imgs = (item.images ?? []).sorted { $0.isPrimary && !$1.isPrimary }
+            let file = FolderCovers.shared.url(for: item.id)
+            let key = imgs.isEmpty ? file.flatMap { ThumbDiskCache.fileKey(item.id, $0) }
+                                   : ThumbDiskCache.itemKey(item.id, updated: item.updatedAt)
+            // Bytes are read here (the context isn't shared across threads), but only
+            // when the disk copy is missing.
+            if let key, ThumbDiskCache.has(key) {
+                jobs.append(Job(id: item.id, key: key, file: file))
+                continue
+            }
+            datas[item.id] = imgs.compactMap { $0.data }.filter { !$0.isEmpty }
+            jobs.append(Job(id: item.id, key: key, file: file))
+        }
+        let lock = NSLock()
+        var out: [(UUID, CGImage)] = []
+        var waiting = Set<UUID>()
+        let todo = jobs, bytes = datas
+        DispatchQueue.concurrentPerform(iterations: todo.count) { i in
+            let job = todo[i]
+            var made: CGImage? = job.key.flatMap(ThumbDiskCache.read)
+            let fromDisk = made != nil
+            var away = false
+            if made == nil {
+                for data in bytes[job.id] ?? [] {
+                    made = autoreleasepool { thumb(data) }
+                    if made != nil { break }
+                }
+            }
+            // No bytes in the library: the cover file in the folder.
+            if made == nil, let url = job.file {
+                made = CoverImageCache.fileThumbnail(url, maxPixels: pixels)
+                if made == nil, !FolderCovers.isLocal(url) {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+                    away = true
+                }
+            }
+            if !fromDisk, let made, let key = job.key { ThumbDiskCache.write(made, key: key) }
+            if fromDisk { ThumbDiskCache.hit() }
+            lock.withLock {
+                if let made { out.append((job.id, made)) }
+                if away { waiting.insert(job.id) }
+            }
+        }
+        return (out, waiting)
+    }
+
+    nonisolated private static func thumb(_ data: Data) -> CGImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             kCGImageSourceShouldCacheImmediately: true,
             kCGImageSourceThumbnailMaxPixelSize: pixels,
         ]
-        var out: [(UUID, CGImage)] = []
-        var waiting = Set<UUID>()
-        for item in found {
-            // Same pick as `Item.coverImage` (primary first), without its main-actor cache.
-            let imgs = (item.images ?? []).sorted { $0.isPrimary && !$1.isPrimary }
-            var made: CGImage?
-            for image in imgs {
-                made = autoreleasepool {
-                    guard let data = image.data, !data.isEmpty,
-                          let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-                    return CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary).flatMap(CoverImageCache.ownPixels)
-                }
-                if made != nil { break }
-            }
-            // No bytes in the library: the cover file in the folder.
-            if made == nil, let url = FolderCovers.shared.url(for: item.id) {
-                made = CoverImageCache.fileThumbnail(url, maxPixels: pixels)
-                if made == nil, !FolderCovers.isLocal(url) {
-                    try? FileManager.default.startDownloadingUbiquitousItem(at: url)
-                    waiting.insert(item.id)
-                }
-            }
-            if let made { out.append((item.id, made)) }
+        guard let src = CGImageSourceCreateWithData(data as CFData, nil),
+              let t = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else {
+            return CoverImageCache.svgThumbnail(data: data, maxPixels: pixels)
         }
-        return (out, waiting)
+        return CoverImageCache.ownPixels(t)
+    }
+}
+
+/// Far-zoom thumbnails kept on disk between launches (Caches/thumbs-64), one small PNG a
+/// card, named by what it was made from: the item and its last change for stored bytes,
+/// the cover file's size and date for a folder cover. A changed cover gets a new name, so
+/// a stale picture is never shown. A file iCloud took away still shows its kept thumbnail.
+nonisolated enum ThumbDiskCache {
+    static let folder: URL? = {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let dir = caches.appendingPathComponent("thumbs-64", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    static func itemKey(_ id: UUID, updated: Date) -> String {
+        "\(id.uuidString)-u\(Int(updated.timeIntervalSince1970))"
+    }
+
+    static func fileKey(_ id: UUID, _ url: URL) -> String? {
+        var url = url
+        url.removeAllCachedResourceValues()   // a URL keeps what it read last time
+        guard let v = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
+              let size = v.fileSize, let date = v.contentModificationDate else { return nil }
+        return "\(id.uuidString)-f\(size)-\(Int(date.timeIntervalSince1970 * 1000))"
+    }
+
+    static func url(_ key: String) -> URL? { folder?.appendingPathComponent(key + ".png") }
+
+    static func has(_ key: String) -> Bool { url(key).map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
+
+    static func read(_ key: String) -> CGImage? {
+        guard let url = url(key), let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [kCGImageSourceShouldCacheImmediately: true]
+        return CGImageSourceCreateImageAtIndex(src, 0, options as CFDictionary)
+    }
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var hits = 0
+    nonisolated(unsafe) private static var started: ContinuousClock.Instant?
+    static func hit() { lock.withLock { hits += 1 } }
+
+    /// Application Support/thumbs-last.txt, for the first 3 minutes after launch: each
+    /// far-zoom batch, how many came from disk and how long it took.
+    static func note(asked: Int, got: Int, waiting: Int, took: Duration) {
+        let (h, first): (Int, ContinuousClock.Instant) = lock.withLock {
+            let h = hits; hits = 0
+            if started == nil { started = .now }
+            return (h, started!)
+        }
+        guard ContinuousClock.now - first < .seconds(180),
+              let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+        let ms = Int(took.components.seconds * 1_000 + took.components.attoseconds / 1_000_000_000_000_000)
+        let since = Int((ContinuousClock.now - first).components.seconds)
+        let line = "\(ISO8601DateFormatter().string(from: .now)) t=\(since)s asked=\(asked) got=\(got) from_disk=\(h) waiting=\(waiting) ms=\(ms)\n"
+        let url = dir.appendingPathComponent("thumbs-last.txt")
+        if since > 0, let f = try? FileHandle(forWritingTo: url), (try? f.seekToEnd()) ?? 0 < 200_000 {
+            f.write(Data(line.utf8)); try? f.close()
+        } else {
+            try? line.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
+    static func write(_ image: CGImage, key: String) {
+        guard let url = url(key),
+              let dest = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return }
+        CGImageDestinationAddImage(dest, image, nil)
+        CGImageDestinationFinalize(dest)
     }
 }
 
@@ -2591,6 +2728,21 @@ extension TimeGridView {
             .onChange(of: constellation) { _, on in switchView(on); takeWidgetLink() }
             // A widget was tapped on a save: open it in the detail view.
             .onChange(of: WidgetLinks.shared.openSlug, initial: true) { _, _ in takeWidgetLink() }
+            // A colour or a view picked in the detail view: back to the saves (SaveFinders).
+            .onChange(of: SaveFinders.shared.closeToken) { _, _ in if full != nil { closeFull() } }
+            // The Cover: what arrived or changed in the folders since the last look.
+            .overlay(alignment: .bottom) {
+                if cover && full == nil {
+                    FolderNewsStrip(compactPhone: isPhone) {
+                        let ids = Set(FolderNews.shared.unseen.map { $0.id })
+                        FolderNews.shared.markSeen()
+                        zoomOutStello()
+                        SaveFinders.shared.newsIDs = ids
+                    }
+                    .padding(.horizontal, inset)
+                    .padding(.bottom, bottomReserve)
+                }
+            }
             .onChange(of: kindArrange) { _, _ in if !constellation { rearrange() } }
             .onChange(of: showKey) { _, _ in rebuildMonths(); if !constellation { rearrange() } }
             .onChange(of: FolderSources.shared.held.count) { _, _ in rebuildMonths() }
