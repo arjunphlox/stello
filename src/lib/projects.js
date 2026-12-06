@@ -19,6 +19,7 @@
  *                 region: { slug, rx, ry } = a point on that item's image, as 0–1 fractions
  *                 set:    a "part of" hub; `slugs` are its members
  *     dismissed: [slug]                 — ghost suggestions the user waved away
+ *     summary?:  string                 — Apple apps: the view's three-line sum-up
  *   }
  */
 
@@ -99,6 +100,9 @@ export function normalizeDoc(input) {
     cards, links, groups, notes,
     dismissed: [...new Set(arr(d.dismissed, LIMITS.dismissed).filter(slugOk))],
   };
+  // Apple apps: the view's three-line sum-up (on-device model), kept so the web never drops it.
+  const summary = str(d.summary, 600);
+  if (summary) out.summary = summary;
   // Doc format version (web canvas: 2 = starts empty, items only by drag-in).
   if (Number.isInteger(d.v) && d.v > 0 && d.v < 1000) out.v = d.v;
   return out;

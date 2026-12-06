@@ -373,6 +373,31 @@ struct GroupSumUp: Equatable, Sendable {
     var summary: String
 }
 
+// MARK: - Folder or view sum-up
+
+@available(macOS 27.0, iOS 27.0, *)
+@Generable(description: "Three short lines on what a folder or view of saves holds.")
+struct SetSumUp: Equatable, Sendable {
+
+    @Guide(description: """
+    One plain sentence, 140 characters or fewer: the main kinds of saves and what they are \
+    about, using the kinds, shares and subjects given. Keep the percentages as given.
+    """)
+    var holds: String
+
+    @Guide(description: """
+    One plain sentence, 120 characters or fewer, on its main colours, using only the \
+    colours and shares given. When no colours are given, say the colours are not read yet.
+    """)
+    var colours: String
+
+    @Guide(description: """
+    One plain sentence, 140 characters or fewer, that starts "Odd one out:" then the odd \
+    save's title exactly as given, and why it stands apart, from the reason given.
+    """)
+    var oddOneOut: String
+}
+
 // MARK: - Search suggestions
 
 @available(macOS 27.0, iOS 27.0, *)
@@ -400,6 +425,18 @@ enum EnrichmentInstructions {
     apothecary label)", "Le Labo Santal 33 (typewriter label)", "Diptyque candle (oval \
     label)" → name "Apothecary labels", summary "Fragrance and care brands with \
     old-pharmacy labels; Le Labo leans typewritten, Diptyque and Aesop lean classic."
+    """
+
+    static let setSumUp = """
+    You sum up a folder or view of saves a designer keeps: links, images, products, fonts, \
+    places. You get counted facts. Write three short plain lines from them. Use only the \
+    facts given; never invent saves, numbers or colours; no hype, no "this collection". \
+    Example facts: "312 saves. Kinds: Website 61%, Typeface 22%, Product 9%. Subjects: \
+    branding, packaging, typography. Colours: black 44%, cream 21%, red 9%. Odd one out: \
+    "Sourdough starter guide", the only Article, about baking." → holds "Mostly websites \
+    (61%) and typefaces (22%), about branding, packaging and type.", colours "Mostly \
+    black (44%) and cream (21%), with some red.", oddOneOut "Odd one out: Sourdough \
+    starter guide, the only article, about baking."
     """
 
     static let searchWords = """
@@ -633,6 +670,18 @@ enum EnrichmentRunner {
         let r = response.content
         let clean = { (s: String) in s.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\"“”."))) }
         return GroupSumUp(name: clean(r.name), summary: String(r.summary.trimmingCharacters(in: .whitespacesAndNewlines).prefix(240)))
+    }
+
+    static func sumUpSet(_ facts: String) async throws -> SetSumUp {
+        let session = LanguageModelSession(instructions: EnrichmentInstructions.setSumUp)
+        let response = try await session.respond(
+            to: "Facts:\n\(facts)",
+            generating: SetSumUp.self,
+            options: GenerationOptions(sampling: .greedy)
+        )
+        let r = response.content
+        let clean = { (s: String, n: Int) in String(s.trimmingCharacters(in: .whitespacesAndNewlines).prefix(n)) }
+        return SetSumUp(holds: clean(r.holds, 180), colours: clean(r.colours, 160), oddOneOut: clean(r.oddOneOut, 200))
     }
 
     static func suggestSearchWords(for query: String) async throws -> [String] {

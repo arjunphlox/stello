@@ -67,6 +67,10 @@ struct FolderSourcesSection: View {
     @State private var message: String?
     /// A folder just picked to add: asked once what to read from it (part 3).
     @State private var pendingAdd: URL?
+    /// Sum up a folder (Dec 6 2026): each folder's three lines for this visit, and the one
+    /// being summed up now.
+    @State private var sumUps: [UUID: String] = [:]
+    @State private var summing: UUID?
     private static let otherFiles = "Markdown, text, CSV, bookmark and link files"
     private static let tidy = "Stello may tidy this folder and add Markdown files and folders to it. Nothing already in it is lost or removed."
 
@@ -94,6 +98,14 @@ struct FolderSourcesSection: View {
                             Text(warning)
                                 .font(.karst(.caption))
                                 .foregroundStyle(Color.orange)
+                        }
+                        if summing == folder.id || sumUps[folder.id] != nil {
+                            Text(summing == folder.id ? "Summing up…" : sumUps[folder.id] ?? "")
+                                .font(.karst(.callout))
+                                .foregroundStyle(summing == folder.id ? theme.textSecondary : theme.textPrimary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                                .padding(.top, 4)
                         }
                     }
                     Spacer(minLength: 8)
@@ -165,6 +177,11 @@ struct FolderSourcesSection: View {
         Menu {
             Button(Self.revealLabel) { sources.revealFolder(folder.id) }
                 .disabled(sources.roots[folder.id] == nil)
+            Button(sumUps[folder.id] == nil ? "Sum up" : "Sum up again") { sumUp(folder.id) }
+                .disabled(summing != nil || sources.modelContainer == nil || folder.count == 0)
+            if sumUps[folder.id] != nil {
+                Button("Hide sum-up") { sumUps[folder.id] = nil }
+            }
             if sources.folders.count > 1, sources.savesFolderID != folder.id {
                 Button("Use for new saves") { sources.setSavesFolder(folder.id) }
             }
@@ -191,6 +208,20 @@ struct FolderSourcesSection: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .accessibilityLabel("More for \(folder.name)")
+    }
+
+    /// Three lines on the folder's saves: main kinds and subjects, colours, the odd one out.
+    /// Counted by rules, worded by Apple's on-device model where this device has it.
+    private func sumUp(_ id: UUID) {
+        guard summing == nil, let container = sources.modelContainer else { return }
+        let ids = Set(sources.lookup.compactMap { key, places in places.contains { $0.folderID == id } ? key : nil })
+        let useModel = SetSumUpRunner.modelReady
+        summing = id
+        Task {
+            let text = await SetSumUpRunner.run(container: container, slugs: nil, ids: ids, useModel: useModel)
+            sumUps[id] = text
+            summing = nil
+        }
     }
 
     /// One line when the folder needs you; the fix is "Pick again" in the ⋯ menu.

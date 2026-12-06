@@ -3,6 +3,9 @@ import Foundation
 import ImageIO
 import QuickLookThumbnailing
 import SwiftData
+#if canImport(SwiftDraw)
+import SwiftDraw   // the app only; the share extension shares this file without it
+#endif
 #if os(macOS)
 import AppKit
 #else
@@ -228,6 +231,8 @@ nonisolated final class FolderCovers: @unchecked Sendable {
     /// the file itself is asked for.
     static func cloudThumbnail(_ url: URL, maxPixels: Int) async -> CGImage? {
         try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        // Quick Look fills an SVG's see-through parts with white: wait for the file.
+        if url.pathExtension.lowercased() == "svg" { return nil }
         let side = CGFloat(maxPixels)
         let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: side, height: side),
                                                    scale: 1, representationTypes: .thumbnail)
@@ -373,7 +378,79 @@ enum CoverImageCache {
             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         ) else { return image }
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        if hasAlpha(image) { addBackdropIfLight(ctx, width: w, height: h) }
         return ctx.makeImage() ?? image
+    }
+
+    nonisolated private static func hasAlpha(_ image: CGImage) -> Bool {
+        switch image.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: return false
+        default: return true
+        }
+    }
+
+    /// The card backdrop behind see-through pictures (Arjun picked option A, 2026-12-06).
+    nonisolated static let backdrop = CGColor(srgbRed: 0x1d / 255, green: 0x1d / 255, blue: 0x1f / 255, alpha: 1)
+
+    /// A light picture with see-through parts (such as a white logo on nothing) gets a
+    /// dark backdrop, so it doesn't vanish into the light card. Every other picture is
+    /// left as it is. `ctx` holds premultiplied BGRA pixels (`ownPixels`).
+    nonisolated static func addBackdropIfLight(_ ctx: CGContext, width w: Int, height h: Int) {
+        guard let base = ctx.data?.assumingMemoryBound(to: UInt8.self) else { return }
+        let row = ctx.bytesPerRow
+        let step = max(1, Int((Double(w * h) / 4096).squareRoot()))   // ~4k samples
+        var samples = 0, clear = 0, solid = 0
+        var light = 0.0
+        for y in stride(from: 0, to: h, by: step) {
+            for x in stride(from: 0, to: w, by: step) {
+                let p = base + y * row + x * 4                  // B G R A
+                let a = Int(p[3])
+                samples += 1
+                if a < 128 { clear += 1; continue }
+                solid += 1
+                let r = Double(p[2]), g = Double(p[1]), b = Double(p[0])
+                light += (0.2126 * r + 0.7152 * g + 0.0722 * b) / Double(a)   // unpremultiplied, 0...1
+            }
+        }
+        guard samples > 0, solid > 0,
+              Double(clear) / Double(samples) >= 0.1,
+              light / Double(solid) >= 0.8 else { return }
+        ctx.saveGState()
+        ctx.setBlendMode(.destinationOver)                      // paints behind what's there
+        ctx.setFillColor(backdrop)
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.restoreGState()
+    }
+
+    /// An SVG cover drawn at `maxPixels` on its long side. ImageIO can't read SVG, and
+    /// Quick Look's thumbnail fills the see-through parts with white, so white logos
+    /// came out blank. SwiftDraw draws it with them kept; then the backdrop rule applies.
+    nonisolated static func svgThumbnail(_ url: URL, maxPixels: Int) -> CGImage? {
+        guard url.pathExtension.lowercased() == "svg",
+              let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        return svgThumbnail(data: data, maxPixels: maxPixels)
+    }
+
+    nonisolated static func svgThumbnail(data: Data, maxPixels: Int) -> CGImage? {
+        #if canImport(SwiftDraw)
+        guard let svg = SVG(data: data), svg.size.width > 0, svg.size.height > 0 else { return nil }
+        let k = CGFloat(maxPixels) / max(svg.size.width, svg.size.height)
+        let w = max(1, Int((svg.size.width * k).rounded())), h = max(1, Int((svg.size.height * k).rounded()))
+        guard let ctx = CGContext(
+            data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ) else { return nil }
+        ctx.translateBy(x: 0, y: CGFloat(h))                    // SVG's y runs down
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.draw(svg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.scaleBy(x: 1, y: -1)
+        ctx.translateBy(x: 0, y: -CGFloat(h))
+        addBackdropIfLight(ctx, width: w, height: h)
+        return ctx.makeImage()
+        #else
+        return nil
+        #endif
     }
 
     nonisolated static func decode(_ data: Data, key: String, maxPixels: Int = 1200, cover base: String? = nil) async -> CGImage? {
@@ -386,7 +463,9 @@ enum CoverImageCache {
                 kCGImageSourceThumbnailMaxPixelSize: maxPixels,
             ]
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
-                  let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+                  let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+                return svgThumbnail(data: data, maxPixels: maxPixels)
+            }
             return ownPixels(thumb)
         }.value
         if let image { keep(image, key: key, maxPixels: maxPixels, cover: base) }
@@ -428,7 +507,9 @@ enum CoverImageCache {
         ]
         return autoreleasepool {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                  let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+                  let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+                return svgThumbnail(url, maxPixels: maxPixels)
+            }
             return ownPixels(thumb)
         }
     }

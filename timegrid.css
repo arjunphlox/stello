@@ -224,3 +224,8 @@ html.view-calendar .panel-tool[data-tool="settings"] fieldset:has(#grid-columns)
 .tg-cp.mb { border-style: dashed; cursor: pointer; }
 .tg-cp.mx { width: 24px; justify-content: center; padding: 0; cursor: pointer; }
 .tg-ot .card-kind-line { color: rgba(238,238,236,.65); }
+
+/* Selecting cards (a card's Select, or ⌘/Ctrl-click): selected cards wear the accent ring */
+.tg-card.sel { box-shadow: 0 0 0 3px var(--accent); }
+.tg-card.sel.miss { opacity: 1; }
+

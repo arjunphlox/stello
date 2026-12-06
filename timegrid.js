@@ -356,9 +356,11 @@
     if (c.it.has_image && c.it.image_path) {
       const img = document.createElement('img');
       img.alt = ''; img.decoding = 'async'; img.draggable = false;
+      el.draggable = true;   // hold, then drag: the picture file goes along (dragOut)
       img.src = App.pic(zoomed && zoomed.i === i && shownImg.get(c.it.slug) ? shownImg.get(c.it.slug).path : c.it.image_path);
       img.onload = () => {
         const k = c.it.slug;
+        if (A().needsBackdrop && A().needsBackdrop(img)) { img.classList.add('see-through'); backdrop.add(k); }
         // no stored size: the open picture takes its real shape once it loads
         if (!c.it.image_width && !natDim.has(k) && img.naturalWidth) { natDim.set(k, { w: img.naturalWidth, h: img.naturalHeight }); if (zoomed && zoomed.i === i && L.cards[i] === c) { setZoomEl(i, true); go(zoomed.full ? fullCam() : detailCam(), false, 300); } }
         if (bitmaps.has(k) || loading.has(k) || !window.createImageBitmap) return; loading.add(k); createImageBitmap(img, { resizeWidth: BM_W, resizeQuality: 'low' }).then(bm => keepBitmap(k, bm)).catch(() => {}).finally(() => loading.delete(k)); };
@@ -384,10 +386,18 @@
       want.forEach(i => { if (rendered.has(i)) return; const r = cardEl(L.cards[i], i); rendered.set(i, r); frag.appendChild(r.el); });
       world.appendChild(frag);
       rendered.forEach((r, i) => r.el.classList.toggle('miss', !!matchSet && !matchSet.has(L.cards[i].it.slug)));
+      paintSelected();
     }
+  }
+  /** Selected cards wear a ring (only cards on screen are touched). */
+  function paintSelected() {
+    const on = App.selecting && App.selecting();
+    rendered.forEach((r, i) => r.el.classList.toggle('sel', !!on && App.isSelected(L.cards[i].it.slug)));
   }
   // Far out: each save paints as a tiny bitmap of its image (colour block until it loads)
   const bitmaps = new Map(), loading = new Set(), BM_CAP = 2500, BM_W = 96;
+  const backdrop = new Set();   // saves whose picture is light and see-through (needsBackdrop)
+  const BACKDROP = '#1d1d1f';
   let loadQ = [], inflight = 0, paintSoon = null;
   function wantBitmap(it) {
     if (!it.has_image || !it.image_path || bitmaps.has(it.slug) || loading.has(it.slug) || !window.createImageBitmap) return;
@@ -395,6 +405,7 @@
   }
   function keepBitmap(k, bm) {
     bitmaps.set(k, bm);
+    if (A().needsBackdrop && A().needsBackdrop(bm)) backdrop.add(k);
     if (bitmaps.size > BM_CAP) { const o = bitmaps.keys().next().value, b = bitmaps.get(o); bitmaps.delete(o); if (b && b.close) b.close(); }
     if (painting && !paintSoon) paintSoon = setTimeout(() => { paintSoon = null; if (painting) render(); }, 120);
   }
@@ -402,11 +413,20 @@
     while (inflight < 10 && loadQ.length) {
       const it = loadQ.pop(); inflight++;
       App.picFile(it.image_path).then(b => b || Promise.reject(404))
-        .then(b => createImageBitmap(b, { resizeWidth: BM_W, resizeQuality: 'low' }))
+        .then(b => createImageBitmap(b.type === 'image/svg+xml' ? svgImage(b) : b, { resizeWidth: BM_W, resizeQuality: 'low' }))
         .then(bm => keepBitmap(it.slug, bm))
         .catch(() => { bitmaps.set(it.slug, null); })
         .finally(() => { inflight--; loading.delete(it.slug); pump(); });
     }
+  }
+  // createImageBitmap can't read an SVG file: it reads the <img> the SVG draws into.
+  function svgImage(blob) {
+    return new Promise((ok, no) => {
+      const u = URL.createObjectURL(blob), im = new Image();
+      im.onload = () => { URL.revokeObjectURL(u); ok(im); };
+      im.onerror = () => { URL.revokeObjectURL(u); no(415); };
+      im.src = u;
+    });
   }
   function paint(want) {
     const dpr = devicePixelRatio || 1;
@@ -419,6 +439,7 @@
       ictx.globalAlpha = matchSet && !matchSet.has(c.it.slug) ? .12 : 1;
       const bm = bitmaps.get(c.it.slug);
       if (bm) {   // cover-crop the bitmap into the card
+        if (backdrop.has(c.it.slug)) { ictx.fillStyle = BACKDROP; ictx.fillRect(x, y, w, h); }
         const r = Math.max(w / bm.width, h / bm.height), sw = w / r, sh = h / r;
         ictx.drawImage(bm, (bm.width - sw) / 2, (bm.height - sh) / 2, sw, sh, x, y, w, h);
       } else {
@@ -536,6 +557,24 @@
     if (on === cover) return;
     cover = on; root.classList.toggle('cover', on);
     if (on) { closeMenu(); swapLabel('Cover', '', 'cover'); }
+  }
+
+  // ---------- New in your folders (a pill in the search tag row) ----------
+  // What arrived in the folders, or was changed there by another app, agent or device, since
+  // the last look (folders.js `news`). "New · N" filters the canvas to those saves; taking
+  // the filter off marks them seen (app.js setNewsFilter). Apple twin: FolderNews.swift.
+  const SEEN_KEY = 'stello.news.seen';
+  function newsIds() {
+    const F = window.StelloFolders;
+    if (!F || !F.news) return [];
+    const since = +(localStorage.getItem(SEEN_KEY) || 0);
+    return [...new Set(F.news(since).map(n => n.id))].filter(id => App.itemById(id));
+  }
+  function flyToNews(ids) {   // the newest of them, so the filter never lands on an empty stretch
+    if (!L) return;
+    let best = null;
+    for (const id of ids) { const it = App.itemById(id), i = it && L.bySlug.get(it.slug), c = i != null && L.cards[i]; if (c && (!best || c.d > best.d)) best = c; }
+    if (best) flyTo(best.x + best.w / 2, best.y + best.h / 2, outS(best), 640, () => glow(best));
   }
   const ARR_NAME = { time: 'Time', kind: 'Kind', free: 'Free' };
   let shown = '', subShown = '', pending = null, pendT = 0, labelRAF = null;
@@ -845,6 +884,29 @@
 
   // ---------- input ----------
   const ptrs = new Map(); let drag = null, vel = { x: 0, y: 0 }, glideId = null, samples = [], pressT = null;
+  // Hold a save still, then drag: its picture file leaves Stello, into Figma, Mail or the
+  // desktop (Finder basics, Arjun chose hold-then-drag, Dec 6 2026; Apple twin DragOut.swift).
+  // A quick drag still pans, or moves the save in Free. Mouse and pen; a finger's hold is the menu.
+  const HOLD_MS = 350;
+  let holdT = null, holdOut = null;
+  const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', avif: 'image/avif', heic: 'image/heic' };
+  const fileName = t => { t = String(t || '').replace(/[\\/:?%*|"<>\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim(); return !t || t.startsWith('.') ? 'Stello picture' : t; };
+  function dragOut(e, c, el) {
+    const img = el.querySelector('img'), src = (img && img.currentSrc) || '';
+    if (!/^(blob:|https?:)/.test(src) || !img.naturalWidth) return false;
+    const p = (zoomed && zoomed.slug === c.it.slug && shownImg.get(c.it.slug) && shownImg.get(c.it.slug).path) || c.it.image_path || '';
+    const ext = ((/\.([a-z0-9]+)(?:[?#]|$)/i.exec(p) || [])[1] || 'png').toLowerCase();
+    const dt = e.dataTransfer; dt.effectAllowed = 'copy';
+    dt.setData('DownloadURL', `${MIME[ext] || 'application/octet-stream'}:${fileName(c.it.title || c.it.domain)}.${ext}:${new URL(src, location.href).href}`);
+    if (c.it.source_url) dt.setData('text/uri-list', c.it.source_url);
+    // a small copy of the picture under the pointer
+    const side = 120, k = side / Math.max(img.naturalWidth, img.naturalHeight), cv = document.createElement('canvas');
+    cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+    cv.style.cssText = 'position:fixed;left:-9999px;top:0;border-radius:8px';
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    document.body.appendChild(cv); dt.setDragImage(cv, cv.width / 2, cv.height / 2); setTimeout(() => cv.remove(), 0);
+    return true;
+  }
   function stopGlide() { cancelAnimationFrame(glideId); glideId = null; }
   const local = e => [e.clientX - VX, e.clientY - VY];
   function glide() {
@@ -860,6 +922,12 @@
   }
   let lastTap = { t: 0, x: 0, y: 0, el: null };
   function tap(e, target) {
+    // Selecting (a card's Select, or ⌘/Ctrl-click): a tap adds or removes the card.
+    const sc = !zoomed && target.closest('.tg-card');
+    if (sc && App.toggleSelect && ((App.selecting && App.selecting()) || (e.pointerType === 'mouse' && (e.metaKey || e.ctrlKey)))) {
+      const c = L.cards[+sc.dataset.i]; if (c && !c.ghost) App.toggleSelect(c.it.slug);
+      lastTap = { t: 0, el: null }; return;
+    }
     const el = target.closest('.tg-card, .tg-hdr'), now = performance.now();
     const dbl = el && lastTap.el === el && now - lastTap.t < 340 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 24;
     lastTap = dbl ? { t: 0, el: null } : { t: now, x: e.clientX, y: e.clientY, el };
@@ -875,9 +943,14 @@
       closeMenu();
       stage.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       stopGlide(); if (anim) { cancelAnimationFrame(anim); anim = null; }
-      clearTimeout(pressT);
+      clearTimeout(pressT); clearTimeout(holdT); holdOut = null;
       if (ptrs.size === 1) {
         drag = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, t: e.target }; samples = [];
+        const hc = e.pointerType !== 'touch' && e.target.closest('.tg-card[draggable="true"]'), id = e.pointerId;
+        if (hc && !hc.classList.contains('ghost') && (!zoomed || zoomed.i === +hc.dataset.i)) {
+          // held still: let go of the pointer so the browser's own drag can take the file
+          holdT = setTimeout(() => { if (drag && !drag.moved) { holdOut = +hc.dataset.i; try { stage.releasePointerCapture(id); } catch (_) {} } }, HOLD_MS);
+        }
         // Constellation: a save moves with the pointer (a tap still opens it)
         const cc = VIEW === 'con' && !zoomed && e.target.closest('.tg-card');
         if (cc) { const i = +cc.dataset.i, c = L.cards[i]; drag.card = { i, x0: c.x, y0: c.y }; }
@@ -889,6 +962,7 @@
       } else if (ptrs.size === 2) { const [p, q] = [...ptrs.values()]; drag = { pinch: Math.hypot(p.x - q.x, p.y - q.y), s: cam.s, moved: true, mx: (p.x + q.x) / 2 - VX, my: (p.y + q.y) / 2 - VY }; }
     });
     stage.addEventListener('pointermove', e => {
+      if (holdOut != null) return;   // the browser's drag has the pointer now
       if (!ptrs.has(e.pointerId) || !drag) return;
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (drag.pinch) {
@@ -913,7 +987,8 @@
       apply(); live();
     });
     const endPtr = e => {
-      clearTimeout(pressT);
+      clearTimeout(pressT); clearTimeout(holdT);
+      if (holdOut != null) { holdOut = null; ptrs.delete(e.pointerId); drag = null; stage.classList.remove('dragging'); return; }
       if (e.pointerType !== 'mouse' && hovered != null) { hovered = null; drawOverlay(); }
       if (!ptrs.has(e.pointerId)) return;
       ptrs.delete(e.pointerId); stage.classList.remove('dragging');
@@ -936,6 +1011,13 @@
       } else settle();
     };
     stage.addEventListener('pointerup', endPtr); stage.addEventListener('pointercancel', endPtr);
+    // A drag the browser starts on a save: only after a hold (dragOut); a quick one stays a pan
+    world.addEventListener('dragstart', e => {
+      const el = e.target.closest && e.target.closest('.tg-card'), i = el ? +el.dataset.i : -1;
+      if (i < 0 || i !== holdOut || !L.cards[i] || !dragOut(e, L.cards[i], el)) { e.preventDefault(); holdOut = null; return; }
+      ptrs.clear(); drag = null;
+    });
+    world.addEventListener('dragend', () => { holdOut = null; });
     let wheelT;
     // A wheel burst's own camera, before the edges stretch it. Past an edge, the trackpad's
     // coasting (deltas that keep shrinking) stops pushing and the canvas springs back at once.
@@ -1084,6 +1166,8 @@
     else if (menu.classList.contains('open')) return;
     else if (zoomed && zoomed.i >= 0 && (k === 'ArrowLeft' || k === 'ArrowRight')) stepItem(k === 'ArrowLeft' ? -1 : 1);
     else if (zoomed && zoomed.i >= 0 && (k === 'Enter' || k === ' ')) { const it = L.cards[zoomed.i].it; if (App.openSlug() === it.slug) App.closeItem(); else App.openItem(it.slug); setTimeout(syncActs, 0); }
+    // Quick Look's habit (Dec 6 2026): space opens the save under the pointer in the full view
+    else if (k === ' ' && !zoomed && hovered != null && L.cards[hovered] && !L.cards[hovered].ghost) fillItem(hovered);
     else if (k === 'ArrowUp' || k === 'ArrowDown') { const y0 = cam.y; cam.y += k === 'ArrowUp' ? -step : step; clampCam(); const y = cam.y; cam.y = y0; unfill(); flyTo(cam.x, y, cam.s, 240); }
     else if ((k === 'ArrowLeft' || k === 'ArrowRight') && !zoomed) flyTo(cam.x + (k === 'ArrowLeft' ? -step : step), cam.y, cam.s, 240);
     else if (k === 'h' || k === 'H' || k === 'Home') goRecent(true);
@@ -1315,13 +1399,15 @@
     }
     let h = '';
     const fixed = [];
-    if (App.needsReview) fixed.push(`<button type="button" data-fx="review" aria-pressed="${App.needsReview()}">Needs review</button>`);
-    if (App.offlineOnly && window.StelloOffline) fixed.push(`<button type="button" data-fx="offline" aria-pressed="${App.offlineOnly()}">Available offline</button>`);
+    const news = App.newsOn && App.newsOn(), newsN = news ? App.newsOn() : newsIds().length;
     if (App.copyCount) {   // saves whose picture is saved more than once (look-alikes, Dec 6 2026)
       const n = App.copyCount();
       if (n == null) countCopiesLater();
       else if (n || App.copiesOn()) fixed.push(`<button type="button" data-fx="copies" aria-pressed="${App.copiesOn()}">Copies<span>${n}</span></button>`);
     }
+    if (newsN) fixed.push(`<button type="button" data-fx="news" aria-pressed="${!!news}">New<span>${newsN}</span></button>`);
+    if (App.needsReview) fixed.push(`<button type="button" data-fx="review" aria-pressed="${App.needsReview()}">Needs review</button>`);
+    if (App.offlineOnly && window.StelloOffline) fixed.push(`<button type="button" data-fx="offline" aria-pressed="${App.offlineOnly()}">Available offline</button>`);
     if (fixed.length && !q) h += `<div class="sg">${fixed.join('')}</div>`;
     // each group is a button; it opens its tags beside it. A search opens the groups it matches.
     for (const [cat, name] of CATS) {
@@ -1367,7 +1453,11 @@
     sugg.addEventListener('pointerdown', e => e.preventDefault());   // keep focus in the search
     sugg.addEventListener('click', e => {
       const b = e.target.closest('button'); if (!b) return;
-      if (b.dataset.fx === 'review') App.setNeedsReview(!App.needsReview());
+      if (b.dataset.fx === 'news') {
+        if (App.newsOn()) App.setNews(null);
+        else { const ids = newsIds(); unfill(); App.setNews(ids, Date.now()); setTimeout(() => flyToNews(ids), 0); }
+      }
+      else if (b.dataset.fx === 'review') App.setNeedsReview(!App.needsReview());
       else if (b.dataset.fx === 'offline') App.setOfflineOnly(!App.offlineOnly());
       else if (b.dataset.fx === 'copies') {
         const on = App.copiesOn();
@@ -1387,6 +1477,7 @@
       App.closeTool();
     });
     addEventListener('resize', placeSugg);
+    document.addEventListener('stello:news', () => { if (sugg.classList.contains('open')) renderSugg(); });
   }
 
   // ---------- life cycle ----------
@@ -1886,6 +1977,7 @@
     document.addEventListener('stello:canvas-focus', e => { const slug = e.detail && e.detail.slug; if (!slug) return; const go = () => { const i = L.bySlug.get(slug); if (i != null) { const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); } }; if (VIEW !== 'con') { html.classList.add('view-con'); setTimeout(go, 760); } else go(); });
     document.addEventListener('stello:results', () => { clearTimeout(relayT); relayT = setTimeout(() => relayout(true), 120); });
     document.addEventListener('stello:themechange', () => { if (active && painting) render(); });
+    document.addEventListener('stello:selection', () => { if (active) paintSelected(); });
     document.addEventListener('stello:loaded', () => { if (active && L) drawOverlay(); });
     let rz;
     const onResize = () => { clearTimeout(rz); rz = setTimeout(() => { if (!active) return; const z = zoomed; measure(); placeFrame(); if (z && z.i >= 0) { refit(); syncActs(); return; } clearCards(); layout(); renderGroups(); if (z) refit(); else { clampCam(); apply(); } }, 120); };
@@ -1899,7 +1991,7 @@
       if (RM) { next(); return; }
       otg.classList.add('out'); setTimeout(() => { next(); otg.classList.remove('out'); }, 400);
     }, 4000);
-    window.StelloCalendar = { showPicture: showPictureBySlug, shownPath: slug => { const p = zoomed && zoomed.i >= 0 && zoomed.slug === slug && shownImg.get(slug); return p ? p.path : null; }, _debug: () => ({ L, cam, rendered: rendered.size, painting }), openItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; fillItem(i); return true; }, flyToItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); return true; }, active: () => active };
+    window.StelloCalendar = { showPicture: showPictureBySlug, shownPath: slug => { const p = zoomed && zoomed.i >= 0 && zoomed.slug === slug && shownImg.get(slug); return p ? p.path : null; }, _debug: () => ({ L, cam, rendered: rendered.size, painting }), openItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; fillItem(i); return true; }, closeItem: () => zoomOutItem(), showView: id => setShow(id), flyToItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); return true; }, active: () => active };
   }
   if (window.StelloApp) init();
   else document.addEventListener('stello:ready', init, { once: true });

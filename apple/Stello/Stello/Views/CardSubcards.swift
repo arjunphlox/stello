@@ -120,6 +120,11 @@ struct CardSubcards: View {
 
     @Environment(\.appTheme) private var theme
     @Environment(\.modelContext) private var context
+    @Environment(\.detailOpenItem) private var openDetailItem
+    /// Used in: canvases, saved views and notes holding this save (WhereUsed), read once per save.
+    @State private var uses: [WhereUsed.Use] = []
+    /// The canvas list (each view's saves) is read from the folder once per launch.
+    @MainActor private static var listedViews = false
     @Environment(\.enrichmentCoordinator) private var enrichmentCoordinator
     /// Items that ref chips open, looked up one slug at a time and remembered.
     @State private var refItems = RefItemCache()
@@ -227,6 +232,14 @@ struct CardSubcards: View {
             proxy.size.width
         } action: { _, newWidth in
             gridWidth = newWidth
+        }
+        .task(id: item.slug) {
+            uses = WhereUsed.uses(of: item, context: context)
+            if !Self.listedViews {
+                Self.listedViews = true
+                await CanvasStore.shared.refreshList()
+                uses = WhereUsed.uses(of: item, context: context)
+            }
         }
     }
 
@@ -816,6 +829,8 @@ struct CardSubcards: View {
 
         whySavedSubCard
         tagsSubCard(tags)
+        coloursSubCard
+        usedInSubCard
 
         if panelKind != .post {
             if !snippets.isEmpty {
@@ -974,6 +989,66 @@ struct CardSubcards: View {
                         .background(tag.source == "ai" ? theme.accentSubtle : theme.borderSubtle)
                         .clipShape(Capsule())
                         .opacity(max(0.55, tag.weight))
+                    }
+                }
+            }
+        }
+    }
+
+    /// Colours: the cover's main colours (ImageInsights). A tap shows every save that holds
+    /// that colour (SaveFinders.findColour). Web twin: app.js `coloursCardHTML`.
+    @ViewBuilder
+    private var coloursSubCard: some View {
+        let palette = item.palette.compactMap(ColourMatch.normalized)
+        if !palette.isEmpty {
+            SubCard(title: "Colours") {
+                TagFlowLayout(spacing: 8) {
+                    ForEach(palette, id: \.self) { hex in
+                        Button {
+                            SaveFinders.shared.findColour(hex)
+                        } label: {
+                            Circle()
+                                .fill(Color(hex: hex))
+                                .overlay(Circle().stroke(theme.border, lineWidth: 1))
+                                .frame(width: StelloLayout.pillHeight, height: StelloLayout.pillHeight)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Saves with \(hex)")
+                        .accessibilityLabel("Show saves with colour \(hex)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// Used in: the canvases and saved views that hold this save, and written notes that
+    /// link to it. A tap shows the view, or opens the note. Web twin: app.js `usedInCardHTML`.
+    @ViewBuilder
+    private var usedInSubCard: some View {
+        if !uses.isEmpty {
+            SubCard(title: "Used in") {
+                TagFlowLayout(spacing: 6) {
+                    ForEach(uses) { use in
+                        Button {
+                            switch use.target {
+                            case .view(let id): SaveFinders.shared.showView(id)
+                            case .note(let note): openDetailItem?(note)
+                            }
+                        } label: {
+                            Text(use.name)
+                                .font(.karst(size: StelloLayout.pillFontSize))
+                                .foregroundStyle(theme.accentColor)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .padding(.horizontal, StelloLayout.pillPadding)
+                                .frame(height: StelloLayout.pillHeight)
+                                .background(theme.accentSubtle.opacity(0.35))
+                                .clipShape(Capsule())
+                                .overlay { Capsule().stroke(theme.border, lineWidth: 1) }
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
