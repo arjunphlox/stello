@@ -243,6 +243,7 @@ struct FolderSourcesSection: View {
         case .duplicate(let name): message = "\(name) is already added."
         case .covered(let name): message = "Already covered by \(name)."
         case .covers(let name): message = "That folder holds \(name), which is already added."
+        case .devRefused: message = FolderSources.devRefusedMessage
         case .failed: message = "Couldn’t open that folder."
         }
     }

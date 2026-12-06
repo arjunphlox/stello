@@ -88,4 +88,24 @@ final class FolderSourcesTests: XCTestCase {
         XCTAssertEqual(FolderSources.displayPath(URL(fileURLWithPath: "/Users/a/Library/CloudStorage/Dropbox/Stello")), "Dropbox/Stello")
         XCTAssertEqual(FolderSources.displayPath(URL(fileURLWithPath: "/Users/a/Library/CloudStorage/GoogleDrive-a@b.com/My Drive/Stello")), "Google Drive/My Drive/Stello")
     }
+
+    /// Stello Dev (Debug builds, so these tests) never opens the real library (Dec 6 2026).
+    func testTestCopiesStayOutOfRealFolders() {
+        let refused: [(String, String)] = [
+            ("iCloud Drive/Stello Library", "Stello Library"),
+            ("iCloud Drive/Stello", "Stello"),
+            ("iCloud Drive", "iCloud Drive"),
+            ("Dropbox/Notes", "Notes"),
+            ("~/Documents/Stello Library", "Stello Library"),
+            ("~/Documents/stello library", "stello library"),
+        ]
+        for (place, name) in refused {
+            XCTAssertTrue(FolderSources.refusedForTestCopies(place: place, name: name), place)
+        }
+        XCTAssertFalse(FolderSources.refusedForTestCopies(place: "~/Documents/Stello PDF video test", name: "Stello PDF video test"))
+        XCTAssertFalse(FolderSources.refusedForTestCopies(place: "~/Documents/Stello Dev Library", name: "Stello Dev Library"))
+        XCTAssertTrue(FolderSources.devRefuses(URL(fileURLWithPath: "/Users/a/Library/Mobile Documents/com~apple~CloudDocs/Stello Library")))
+        XCTAssertTrue(FolderSources.devRefuses(URL(fileURLWithPath: "/Users/a/Library/CloudStorage/Dropbox/Stello")))
+        XCTAssertFalse(FolderSources.devRefuses(URL(fileURLWithPath: "/tmp/stello-test-folder")))
+    }
 }

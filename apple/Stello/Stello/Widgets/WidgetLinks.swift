@@ -8,7 +8,15 @@ final class WidgetLinks {
     static let shared = WidgetLinks()
 
     /// A save to open in the detail view. The calendar takes it and sets it back to nil.
-    var openSlug: String?
+    var openSlug: String? {
+        didSet { if openSlug != nil { askedAt = .now } }
+    }
+
+    /// When the link came in. A save Stello hasn't loaded yet (a link that opens the app,
+    /// or a file still being read from a folder) is waited for this long, then dropped.
+    @ObservationIgnored private(set) var askedAt = Date.distantPast
+    static let patience: TimeInterval = 30
+    var waitedTooLong: Bool { Date.now.timeIntervalSince(askedAt) > Self.patience }
 
     /// Returns false for links that aren't Stello's (files dropped on the app, say).
     func handle(_ url: URL) -> Bool {
