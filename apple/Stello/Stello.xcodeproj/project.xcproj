@@ -64,6 +64,7 @@
             { "path": "CanvasPackageExporter.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "CanvasSimilarity.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "CanvasStore.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "SetSumUp.swift", "target-membership": [ "Stello/compile-sources" ] },
           ],
         }, {
           "kind": "group",
@@ -478,6 +479,7 @@
         { "path": "SearchQueryTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "ProfileSyncTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "CanvasDocTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
+        { "path": "SetSumUpTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "CanvasFileFixtures.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "CanvasFileTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "CanvasLayer2Tests.swift", "target-membership": [ "StelloTests/compile-sources" ] },

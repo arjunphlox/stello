@@ -123,7 +123,7 @@ struct MasonryGridView: View {
     @State private var filterCacheToken: UInt = 0
     /// Selection for bulk actions (the calendar's ⌘/⇧-click and Select).
     @State private var selection = GridSelection.shared
-    /// Colour search, the Cover's news and side by side (SaveFinders.swift).
+    /// Colour search, "New · N" and side by side (SaveFinders.swift).
     @State private var finders = SaveFinders.shared
 
     /// Ring headroom for the 4pt outset selection ring. Applied vertically inside the
@@ -290,7 +290,7 @@ struct MasonryGridView: View {
                 filterChips: (finders.newsIDs != nil ? [SaveFinders.newsChip] : []) + (finders.colourChip.map { [$0] } ?? [])
                     + (needsReviewOnly ? [Self.needsReviewChip] : []) + selectedTagNames.sorted(),
                 onRemoveFilter: { name in
-                    if name == SaveFinders.newsChip { finders.newsIDs = nil }
+                    if name == SaveFinders.newsChip { finders.clearNews() }
                     else if name == finders.colourChip { finders.colour = nil }
                     else if name == Self.needsReviewChip { needsReviewOnly = false } else { selectedTagNames.remove(name) }
                 }

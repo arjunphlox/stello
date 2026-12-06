@@ -52,7 +52,7 @@
   let offlineOnly = false;   // filter: items whose images are kept on this device
   let searchQuery = '';
   let colourFilter = null;   // '#rrggbb': saves whose cover holds a colour near it (their pixel colours)
-  let newsFilter = null;     // { ids: Set, since }: what arrived or changed in the folders (Cover strip)
+  let newsFilter = null;     // { ids: Set, seenAt }: what arrived or changed in the folders ("New · N" pill)
   let relatedIndex = {};     // slug -> Set of related slugs
 
   // --- Colour search (the cover's pixel colours, `palette` in each item file) ---
@@ -89,8 +89,10 @@
     renderActiveFilters();
     renderGrid();
   }
-  function setNewsFilter(ids, since) {
-    newsFilter = ids ? { ids: new Set([...ids].map(id => String(id).toLowerCase())), since } : null;
+  // seenAt: when "New · N" was tapped. Taking the filter off marks everything up to then seen.
+  function setNewsFilter(ids, seenAt) {
+    if (!ids && newsFilter && newsFilter.seenAt) localStorage.setItem('stello.news.seen', String(newsFilter.seenAt));
+    newsFilter = ids ? { ids: new Set([...ids].map(id => String(id).toLowerCase())), seenAt } : null;
     renderActiveFilters();
     renderGrid();
   }
@@ -392,10 +394,11 @@
       toggleTag: (tag) => { const i = activeTags.indexOf(tag); if (i >= 0) activeTags.splice(i, 1); else activeTags.push(tag); renderTagDrawer(); renderActiveFilters(); renderGrid(); },
       needsReview: () => needsReviewOnly,
       setNeedsReview: (on) => setNeedsReview(on),
-      // Colour search and the Cover's "new in your folders" strip.
+      // Colour search and the "New · N" pill in the search tag row.
       colour: () => colourFilter,
       setColour: (hex) => setColourFilter(hex),
-      setNews: (ids, since) => setNewsFilter(ids, since),
+      setNews: (ids, seenAt) => setNewsFilter(ids, seenAt),
+      newsOn: () => (newsFilter ? newsFilter.ids.size : 0),   // how many the filter holds, 0 when off
       itemById: (id) => itemsBySlug[slugById.get(String(id).toLowerCase())] || null,
       // Selecting cards (the calendar paints them and a tap adds or removes one while selecting).
       selecting: () => GridSelect.isOn(),
@@ -2986,7 +2989,7 @@
       ? `<span class="active-filter-pill active-filter-colour" data-colour="1" title="Saves whose picture holds this colour"><i class="filter-swatch" style="background:${colourFilter}"></i>${colourFilter} <span class="x">&times;</span></span>`
       : '';
     const newsPill = newsFilter
-      ? `<span class="active-filter-pill active-filter-news" data-news="1">New in your folders <span class="x">&times;</span></span>`
+      ? `<span class="active-filter-pill active-filter-news" data-news="1">New <span class="x">&times;</span></span>`
       : '';
     const reviewPill = needsReviewOnly
       ? `<span class="active-filter-pill active-filter-review" data-review="1">Needs review <span class="x">&times;</span></span>`
@@ -3170,6 +3173,7 @@
         needsReviewOnly = false;
         offlineOnly = false;
         colourFilter = null;
+        if (newsFilter && newsFilter.seenAt) localStorage.setItem('stello.news.seen', String(newsFilter.seenAt));
         newsFilter = null;
         syncReviewToggle();
         renderTagDrawer();

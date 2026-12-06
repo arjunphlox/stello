@@ -2,8 +2,8 @@ import ImageIO
 import SwiftData
 import SwiftUI
 
-// Side by side and the Cover's "New in your folders" strip (SaveFinders.swift).
-// Web twins: app.js `Compare`, timegrid.js `#tg-news`.
+// Side by side (SaveFinders.swift).
+// Web twin: app.js `Compare`.
 
 // MARK: - Side by side
 
@@ -147,115 +147,6 @@ struct CompareView: View {
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
               let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
         return (w, h)
-    }
-}
-
-// MARK: - New in your folders
-
-/// The Cover's strip of what arrived or changed in the folders since the last look
-/// (FolderNews): up to 8 pictures (a tap opens the save), See all (filters the calendar to
-/// them), and a cross that marks them seen.
-struct FolderNewsStrip: View {
-    var compactPhone: Bool
-    var onSeeAll: () -> Void
-
-    @Environment(\.appTheme) private var theme
-    @Environment(\.modelContext) private var context
-    @State private var news = FolderNews.shared
-    @State private var shown: [Item] = []
-
-    private var unseen: [(id: UUID, entry: FolderNews.Entry)] { news.unseen }
-
-    var body: some View {
-        let list = unseen
-        let key = list.map { $0.id.uuidString }.joined()
-        ZStack {
-            // Reads the pictures' saves whenever the news changes (also while nothing shows).
-            Color.clear.frame(width: 1, height: 1)
-                .task(id: key) {
-                    let ids = list.prefix(8).map { $0.id }
-                    guard !ids.isEmpty else { shown = []; return }
-                    let found = (try? context.fetch(FetchDescriptor<Item>(predicate: #Predicate { ids.contains($0.id) }))) ?? []
-                    let order = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, $0) })
-                    shown = found.sorted { (order[$0.id] ?? 0) < (order[$1.id] ?? 0) }
-                }
-            if !list.isEmpty && !shown.isEmpty {
-                HStack(spacing: 8) {
-                    let changed = list.filter { $0.entry.how == .changed }.count
-                    let line = changed == list.count ? "\(list.count) changed"
-                        : changed > 0 ? "\(list.count - changed) new, \(changed) changed" : "\(list.count) new"
-                    HStack(spacing: 6) {
-                        Text("New in your folders").foregroundStyle(theme.textPrimary)
-                        if !compactPhone { Text(line).foregroundStyle(theme.textSecondary) }
-                    }
-                    .font(.karst(size: StelloLayout.pillFontSize))
-                    .lineLimit(1)
-                    .fixedSize()
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(shown) { item in
-                                Button { WidgetLinks.shared.openSlug = item.slug } label: {
-                                    NewsThumb(item: item)
-                                        .frame(width: StelloLayout.pillHeight, height: StelloLayout.pillHeight)
-                                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                                }
-                                .buttonStyle(.plain)
-                                .help(item.title)
-                                .accessibilityLabel("Open \(item.title)")
-                            }
-                        }
-                    }
-                    Button("See all") { onSeeAll() }
-                        .buttonStyle(.plain)
-                        .font(.karst(size: StelloLayout.pillFontSize))
-                        .foregroundStyle(theme.textPrimary)
-                        .padding(.horizontal, StelloLayout.pillPadding)
-                        .frame(height: StelloLayout.pillHeight)
-                        .overlay(Capsule().stroke(theme.border, lineWidth: 1))
-                        .contentShape(Capsule())
-                    Button { news.markSeen() } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(theme.textSecondary)
-                            .frame(width: StelloLayout.pillHeight, height: StelloLayout.pillHeight)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .help("Mark as seen")
-                    .accessibilityLabel("Mark as seen")
-                }
-                .padding(.leading, compactPhone ? 12 : 16)
-                .padding(.trailing, 6)
-                .frame(height: StelloLayout.pillHeight + 16)
-                .background(Capsule().fill(theme.surfaceRaised.opacity(StelloLayout.controlBarGlassFillOpacity)))
-                .overlay(Capsule().stroke(theme.border, lineWidth: 1))
-                .glassEffect(.regular, in: .capsule)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("New in your folders")
-            }
-        }
-    }
-}
-
-/// A small square picture of a save for the news strip.
-private struct NewsThumb: View {
-    let item: Item
-    @Environment(\.appTheme) private var theme
-    @State private var image: CGImage?
-
-    var body: some View {
-        ZStack {
-            theme.surfaceRaised
-            if let image { Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fill) }
-        }
-        .task(id: item.id) {
-            let key = "news-\(item.id.uuidString)"
-            if let data = item.coverImage?.data, !data.isEmpty {
-                image = await CoverImageCache.decode(data, key: key, maxPixels: 160)
-            } else if let url = FolderCovers.shared.url(for: item.id) {
-                image = await CoverImageCache.decodeFile(url, key: key, maxPixels: 160, cover: nil)
-            }
-        }
     }
 }
 
