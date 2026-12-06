@@ -218,9 +218,9 @@ struct TimeGridView: View {
     @State private var conNo: [String: Set<String>] = [:]
     #if DEBUG
     @State private var conShotToken = 0
+    #endif
     /// `-gridBench`: the scripted zoom that times the calendar's pictures (`gridBench`).
     @State private var benchStep = 0
-    #endif
     #if DEBUG
     @State private var shotFull = UserDefaults.standard.integer(forKey: "screenshotCalendarFull") > 0
     #endif
@@ -772,8 +772,6 @@ struct TimeGridView: View {
             if case .failure(let e) = result { CanvasStore.shared.notice = "Export failed: \(e.localizedDescription)" }
             exportDoc = nil
         }
-        .task { await gridBenchWait() }
-        .onChange(of: benchStep) { _, n in gridBench(n) }
         #if DEBUG
         .task { await conScreenshotState() }
         .onChange(of: conShotToken) { _, _ in conShot() }
@@ -2923,6 +2921,11 @@ extension TimeGridView {
         Self.gridShot(name)
     }
 
+    fileprivate func benchHooks<V: View>(_ v: V) -> some View {
+        v.task { await gridBenchWait() }
+            .onChange(of: benchStep) { _, n in gridBench(n) }
+    }
+
     func gridBench(_ step: Int) {
         let kNear = 160 / TimeGridView.col   // a column 160 pt wide
         let kClose = size.width * 0.9 / TimeGridView.col
@@ -2996,7 +2999,7 @@ struct ConSuggest: Equatable {
 extension TimeGridView {
     /// Constellation's and the full view's hooks on the body (split out so the body type-checks quickly).
     fileprivate func conChrome<V: View>(_ v: V) -> some View {
-        v
+        benchHooks(v)
             .onChange(of: constellation) { _, on in switchView(on); takeWidgetLink() }
             // A widget was tapped on a save: open it in the detail view.
             .onChange(of: WidgetLinks.shared.openSlug, initial: true) { _, _ in takeWidgetLink() }
