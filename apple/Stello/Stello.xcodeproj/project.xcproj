@@ -10,6 +10,15 @@
       "Base",
     ],
   },
+  "packages": [
+    {
+      "kind": "remote",
+      "repository": "https://github.com/swhitty/SwiftDraw",
+      "version": {
+        "up-to-next-major-version": "0.31.0",
+      },
+    },
+  ],
   "files": [
     {
       "kind": "group",
@@ -23,9 +32,9 @@
           "path": "AppIdentity.swift",
           "target-membership": [
             "Stello/compile-sources",
-            "StelloSafari/compile-sources",
             "StelloShare/compile-sources",
             "StelloShareMac/compile-sources",
+            "StelloSafari/compile-sources",
             "StelloWidgets/compile-sources",
           ],
         },
@@ -44,8 +53,7 @@
               ],
             },
           ],
-        },
-        {
+        }, {
           "kind": "group",
           "path": "Canvas",
           "children": [
@@ -135,8 +143,7 @@
                 "Stello/compile-sources",
                 "StelloShare/compile-sources",
               ],
-            },
-            {
+            }, {
               "path": "stello-engine.js",
               "target-membership": [
                 "Stello/resources",
@@ -206,9 +213,21 @@
                 { "path": "karst-bolditalic.otf", "target-membership": [ "Stello/resources" ] },
                 { "path": "karst-light.otf", "target-membership": [ "Stello/resources" ] },
                 { "path": "karst-lightitalic.otf", "target-membership": [ "Stello/resources" ] },
-                { "path": "karst-medium.otf", "target-membership": [ "Stello/resources", "StelloWidgets/resources" ] },
+                {
+                  "path": "karst-medium.otf",
+                  "target-membership": [
+                    "Stello/resources",
+                    "StelloWidgets/resources",
+                  ],
+                },
                 { "path": "karst-mediumitalic.otf", "target-membership": [ "Stello/resources" ] },
-                { "path": "karst-regular.otf", "target-membership": [ "Stello/resources", "StelloWidgets/resources" ] },
+                {
+                  "path": "karst-regular.otf",
+                  "target-membership": [
+                    "Stello/resources",
+                    "StelloWidgets/resources",
+                  ],
+                },
                 { "path": "karst-regularitalic.otf", "target-membership": [ "Stello/resources" ] },
                 { "path": "karst-semibold.otf", "target-membership": [ "Stello/resources" ] },
                 { "path": "karst-semibolditalic.otf", "target-membership": [ "Stello/resources" ] },
@@ -236,15 +255,13 @@
                 "Stello/compile-sources",
                 "StelloShare/compile-sources",
               ],
-            },
-            {
+            }, {
               "path": "FolderItemWire.swift",
               "target-membership": [
                 "Stello/compile-sources",
                 "StelloShare/compile-sources",
               ],
-            },
-            {
+            }, {
               "path": "ExtensionFolderWrites.swift",
               "target-membership": [
                 "Stello/compile-sources",
@@ -354,20 +371,18 @@
         {
           "path": "SafariSaves.swift",
           "target-membership": [
-            "StelloSafari/compile-sources",
             "StelloShareMac/compile-sources",
+            "StelloSafari/compile-sources",
           ],
-        },
-        {
+        }, {
           "path": "SafariSaveInbox.swift",
           "target-membership": [
             "Stello/compile-sources",
-            "StelloSafari/compile-sources",
             "StelloShare/compile-sources",
             "StelloShareMac/compile-sources",
+            "StelloSafari/compile-sources",
           ],
-        },
-        {
+        }, {
           "path": "SafariBridgeFiles.swift",
           "target-membership": [
             "Stello/compile-sources",
@@ -432,6 +447,7 @@
         { "path": "AwaitingReviewStripTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "BookKindTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "CaptureTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
+        { "path": "CoverBackdropTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "CourseKindTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "DropImportTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "EnrichmentTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
@@ -512,6 +528,14 @@
           "kind": "copy",
           "name": "Embed Foundation Extensions",
           "bundle-base-path": "plugins-directory",
+        },
+        "frameworks",
+      ],
+      "package-product-members": [
+        {
+          "package": "SwiftDraw",
+          "product-name": "SwiftDraw",
+          "build-phase": { "build-phase": "frameworks" },
         },
       ],
       "build-settings": {
@@ -646,10 +670,6 @@
         "CODE_SIGN_ENTITLEMENTS": "$(STELLO_ENT_$(CONFIGURATION))",
         "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]": "$(STELLO_ENT_IOS_$(CONFIGURATION))",
         "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": "$(STELLO_ENT_IOS_$(CONFIGURATION))",
-        "STELLO_ENT_Debug": "Dev/StelloSafari-Dev.entitlements",
-        "STELLO_ENT_Release": "StelloSafari/StelloSafari.entitlements",
-        "STELLO_ENT_IOS_Debug": "Dev/StelloSafari-iOS-Dev.entitlements",
-        "STELLO_ENT_IOS_Release": "StelloSafari/StelloSafari-iOS.entitlements",
         "CURRENT_PROJECT_VERSION": "1",
         "ENABLE_APP_SANDBOX[sdk=macosx*]": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
@@ -668,13 +688,17 @@
         "REGISTER_APP_GROUPS": "YES",
         "SDKROOT": "auto",
         "SKIP_INSTALL": "YES",
+        "STELLO_ENT_Debug": "Dev/StelloSafari-Dev.entitlements",
+        "STELLO_ENT_IOS_Debug": "Dev/StelloSafari-iOS-Dev.entitlements",
+        "STELLO_ENT_IOS_Release": "StelloSafari/StelloSafari-iOS.entitlements",
+        "STELLO_ENT_Release": "StelloSafari/StelloSafari.entitlements",
         "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator macosx",
         "SUPPORTS_MACCATALYST": "NO",
         "SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD": "NO",
-        "TARGETED_DEVICE_FAMILY": "1,2",
         "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
         "SWIFT_EMIT_LOC_STRINGS": "YES",
         "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
+        "TARGETED_DEVICE_FAMILY": "1,2",
       },
     }, {
       "name": "StelloWidgets",
@@ -690,10 +714,6 @@
         "CODE_SIGN_ENTITLEMENTS": "$(STELLO_ENT_$(CONFIGURATION))",
         "CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*]": "$(STELLO_ENT_IOS_$(CONFIGURATION))",
         "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": "$(STELLO_ENT_IOS_$(CONFIGURATION))",
-        "STELLO_ENT_Debug": "Dev/StelloWidgets-Dev.entitlements",
-        "STELLO_ENT_Release": "StelloWidgets/StelloWidgets.entitlements",
-        "STELLO_ENT_IOS_Debug": "Dev/StelloWidgets-iOS-Dev.entitlements",
-        "STELLO_ENT_IOS_Release": "StelloWidgets/StelloWidgets-iOS.entitlements",
         "CURRENT_PROJECT_VERSION": "1",
         "ENABLE_APP_SANDBOX[sdk=macosx*]": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
@@ -712,13 +732,17 @@
         "REGISTER_APP_GROUPS": "YES",
         "SDKROOT": "auto",
         "SKIP_INSTALL": "YES",
+        "STELLO_ENT_Debug": "Dev/StelloWidgets-Dev.entitlements",
+        "STELLO_ENT_IOS_Debug": "Dev/StelloWidgets-iOS-Dev.entitlements",
+        "STELLO_ENT_IOS_Release": "StelloWidgets/StelloWidgets-iOS.entitlements",
+        "STELLO_ENT_Release": "StelloWidgets/StelloWidgets.entitlements",
         "SUPPORTED_PLATFORMS": "iphoneos iphonesimulator macosx",
         "SUPPORTS_MACCATALYST": "NO",
         "SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD": "NO",
-        "TARGETED_DEVICE_FAMILY": "1,2",
         "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
         "SWIFT_EMIT_LOC_STRINGS": "YES",
         "SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY": "YES",
+        "TARGETED_DEVICE_FAMILY": "1,2",
       },
     }, {
       "name": "StelloTests",
@@ -756,8 +780,7 @@
         "TARGETED_DEVICE_FAMILY": "1,2",
         "TEST_HOST": "$(BUILT_PRODUCTS_DIR)/Stello.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Stello",
       },
-    },
-    {
+    }, {
       "name": "StelloUITests",
       "id": "7B3E9D1F5A2C4E8B6D0F1A39",
       "product": "Products/StelloUITests.xctest",
@@ -848,10 +871,6 @@
     "MTL_FAST_MATH": "YES",
     "ONLY_ACTIVE_ARCH[config=Debug]": "YES",
     "PRODUCT_NAME": "$(TARGET_NAME)",
-    "SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]": "DEBUG",
-    "SWIFT_COMPILATION_MODE[config=Release]": "wholemodule",
-    "SWIFT_OPTIMIZATION_LEVEL[config=Debug]": "-Onone",
-    "SWIFT_OPTIMIZATION_LEVEL[config=Release]": "-O",
     "STELLO_ICON": "$(STELLO_ICON_$(CONFIGURATION))",
     "STELLO_ICON_Debug": "StelloDev",
     "STELLO_ICON_Release": "Stello",
@@ -864,6 +883,10 @@
     "STELLO_URL_SCHEME": "$(STELLO_URL_SCHEME_$(CONFIGURATION))",
     "STELLO_URL_SCHEME_Debug": "stello-dev",
     "STELLO_URL_SCHEME_Release": "stello",
+    "SWIFT_ACTIVE_COMPILATION_CONDITIONS[config=Debug]": "DEBUG",
+    "SWIFT_COMPILATION_MODE[config=Release]": "wholemodule",
+    "SWIFT_OPTIMIZATION_LEVEL[config=Debug]": "-Onone",
+    "SWIFT_OPTIMIZATION_LEVEL[config=Release]": "-O",
     "SWIFT_VERSION": "5.0",
   },
   "last-upgrade": "27.0",
