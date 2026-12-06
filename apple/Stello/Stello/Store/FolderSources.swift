@@ -435,6 +435,10 @@ final class FolderSources {
         for folder in folders.sorted(by: { $0.addedAt < $1.addedAt }) {
             guard let root = roots[folder.id], let seen = found[folder.id] else { continue }
             for (path, entry) in seen {
+                // A PDF or video: its own file holds the item here too.
+                if let f = entry.file, !(out[f]?.contains(where: { $0.folderID == folder.id && $0.found }) ?? false) {
+                    out[f, default: []].append(Location(folderID: folder.id, name: folder.name, fileURL: root.appendingPathComponent(path), found: true))
+                }
                 for l in entry.links {
                     var list = out[l.id, default: []]
                     if !list.contains(where: { $0.folderID == folder.id && $0.found }) {

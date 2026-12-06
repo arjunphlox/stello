@@ -137,6 +137,14 @@ extension FolderSources {
                         }
                     }
                 }
+                // Its item is in the library but in no folder (its folder was removed, or
+                // the file was copied here from one): this folder takes it in, and its
+                // Stello file is written here, so it shows again.
+                if let key = itemID, let item = byID[key], copies(for: item.id).isEmpty {
+                    origin[key] = id
+                    item.updatedAt = .now
+                    moved += 1
+                }
                 seen[path] = FoundEntry(modified: rec.modified, size: rec.size, links: [], stale: nil, note: nil, file: itemID)
             }
         }
