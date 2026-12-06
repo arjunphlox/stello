@@ -368,6 +368,19 @@ final class FolderSources {
         Set(files.values.map(\.id).filter(FolderWriter.isLibraryID)).count
     }
 
+    /// The cover's path in the folder, from its item file's path and the header's `cover`
+    /// (relative to the file). Worked out on the strings only: `standardizedFileURL` asks
+    /// the disk about every folder on the way, and for ~4,500 covers in iCloud Drive that
+    /// held an iPad's launch past its 20 s limit (Dec 6 2026).
+    nonisolated static func coverPath(file: String, cover: String) -> String? {
+        var parts = file.split(separator: "/").dropLast().map(String.init)
+        for part in cover.split(separator: "/") {
+            if part == ".." { guard !parts.isEmpty else { return nil }; parts.removeLast() }
+            else if part != "." { parts.append(String(part)) }
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "/")
+    }
+
     func rebuildLookup() {
         var out: [String: [Location]] = [:]
         // Cover files, for cards to draw straight from the folder (`FolderCovers`). A file
@@ -379,9 +392,8 @@ final class FolderSources {
             for (path, entry) in files {
                 if entry.ent == nil, let uuid = UUID(uuidString: entry.id), covers[uuid] == nil {
                     if let cover = entry.cover {
-                        if !cover.isEmpty {
-                            covers[uuid] = root.appendingPathComponent(path).deletingLastPathComponent()
-                                .appendingPathComponent(cover).standardizedFileURL
+                        if !cover.isEmpty, let rel = Self.coverPath(file: path, cover: cover) {
+                            covers[uuid] = root.appending(path: rel, directoryHint: .notDirectory)
                         }
                     } else if let had = coversBefore[uuid] {
                         covers[uuid] = had
