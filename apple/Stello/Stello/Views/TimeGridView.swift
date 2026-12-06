@@ -218,6 +218,8 @@ struct TimeGridView: View {
     @State private var conNo: [String: Set<String>] = [:]
     #if DEBUG
     @State private var conShotToken = 0
+    /// `-gridBench`: the scripted zoom that times the calendar's pictures (`gridBench`).
+    @State private var benchStep = 0
     #endif
     #if DEBUG
     @State private var shotFull = UserDefaults.standard.integer(forKey: "screenshotCalendarFull") > 0
@@ -615,7 +617,8 @@ struct TimeGridView: View {
         if let i = full, i < layout.cards.count, let item = fullItem {
             let r = c.toScreen(fullRect(i))
             ItemCardView(item: item, resolvedColumns: gridColumns, columnWidth: r.width, coverDrawWidth: r.width,
-                         fullView: true, shownImage: fullShownImage, onOpen: nil)
+                         fullView: true, shownImage: fullShownImage,
+                         gridFallback: covers.slot(item.id).image, onOpen: nil)
                 .frame(width: r.width, height: r.height, alignment: .top)
                 // no box around the picture: its own 12-pt corners, square in the full view
                 .clipShape(RoundedRectangle(cornerRadius: fullScreen ? 0 : radius, style: .continuous))
@@ -769,6 +772,8 @@ struct TimeGridView: View {
             if case .failure(let e) = result { CanvasStore.shared.notice = "Export failed: \(e.localizedDescription)" }
             exportDoc = nil
         }
+        .task { await gridBenchWait() }
+        .onChange(of: benchStep) { _, n in gridBench(n) }
         #if DEBUG
         .task { await conScreenshotState() }
         .onChange(of: conShotToken) { _, _ in conShot() }
@@ -784,7 +789,7 @@ struct TimeGridView: View {
         let painting = !open && (c.k * Self.col < Self.paintColumn || inView.count > Self.cardCap)
         let _ = thumbs.version
         let _ = covers.version
-        let _ = painting ? (c.k * Self.col >= 10 ? requestThumbs(inView) : ()) : requestCovers(inView, k: c.k)
+        let _ = painting ? (c.k * Self.col >= 10 ? requestThumbs(inView) : ()) : requestCovers(inView, c, s)
         ZStack(alignment: .topLeading) {
             // One full-screen canvas (each one costs a screen-size surface): world,
             // brackets and the Stello title; the frame is a plain shape over the cards.
@@ -878,13 +883,6 @@ struct TimeGridView: View {
         [0.5, 1, 2, 4, 8].first { $0 >= k } ?? 8
     }
 
-    /// Zoom rounded up in steps of about 1.2x: covers decode for the size they are
-    /// drawn at on screen, and a small zoom change reuses the bitmap.
-    private func drawZoom(_ k: CGFloat) -> CGFloat {
-        guard k > 0 else { return 1 }
-        return pow(1.2, (log(k) / log(1.2) - 1e-6).rounded(.up))
-    }
-
     static func layoutZoom(_ k: CGFloat) -> CGFloat {
         guard k > 0 else { return 1 }
         return pow(1.04, (log(k) / log(1.04)).rounded())
@@ -910,7 +908,6 @@ struct TimeGridView: View {
 
     private func cardsLayer(_ vis: [Int], _ c: TimeGridCamera) -> some View {
         let bucket = zoomBucket(c.k)
-        let drawWidth = Self.col * drawZoom(c.k)
         let overlays = c.k * Self.col >= 120
         // Cards are laid out at (about) their screen size, so the old card's title,
         // URL pill and badges keep their normal size at any zoom. k0 moves in 4%
@@ -924,23 +921,23 @@ struct TimeGridView: View {
             let card = layout.cards[i]
             guard card.index < items.count else { continue }
             let item = items[card.index]
-            // A card shows once its cover is decoded off the main thread; until then
-            // the world layer draws its colour block.
-            guard let id = itemID(card.index), covers.ready(id, width: drawWidth) else { continue }
+            // Every card in view is placed at once, with its title, pill and badges; its
+            // picture fills in when `TimeGridCovers` has it (the card shows its colour until then).
+            guard let id = itemID(card.index) else { continue }
             shown.append(i)
             let r = card.rect
             if layout.isConstellation { spots = spots &* 31 &+ Int(r.minX) &* 7 &+ Int(r.minY) &+ (layout.ghosts.contains(i) ? 1 : 0) }
             placed.append(TimeGridPlaced(item: item, rect: CGRect(x: r.minX * k0, y: r.minY * k0, width: r.width * k0, height: r.height * k0),
                                          miss: matches.map { !$0.contains(item.slug) } ?? false,
-                                         glow: glowSlug == item.slug, ghost: layout.ghosts.contains(i)))
+                                         glow: glowSlug == item.slug, ghost: layout.ghosts.contains(i),
+                                         slot: covers.slot(id), color: colors[card.index] ?? theme.border))
         }
         return TimeGridCards(
             placed: placed,
-            token: TimeGridCards.Token(ids: shown, bucket: bucket, k0: k0, drawWidth: drawWidth, overlays: overlays,
+            token: TimeGridCards.Token(ids: shown, bucket: bucket, k0: k0, overlays: overlays,
                                        matchVersion: matchVersion,
                                        glow: glowSlug, year: year, count: items.count, spots: spots),
             columnWidth: Self.col * k0,
-            drawWidth: drawWidth,
             overlays: overlays,
             gridColumns: gridColumns,
             onOpen: onOpen
@@ -950,19 +947,22 @@ struct TimeGridView: View {
         .offset(x: c.x, y: c.y)
     }
 
-    private func requestCovers(_ inView: [Int], k: CGFloat) {
-        let width = Self.col * drawZoom(k), scale = displayScale
-        var want: [(UUID, Item)] = []
+    /// The covers for the cards in view, nearest the middle of the screen first, at the
+    /// sharp size for this zoom (`TimeGridCovers.tier`).
+    private func requestCovers(_ inView: [Int], _ c: TimeGridCamera, _ s: CGSize) {
+        let tier = TimeGridCovers.tier(forWidthPixels: Self.col * c.k * displayScale)
+        let mid = c.toWorld(CGPoint(x: s.width / 2, y: s.height / 2))
+        var near: [(UUID, CGFloat)] = []
+        near.reserveCapacity(inView.count)
         for i in inView {
-            let idx = layout.cards[i].index
-            guard let id = itemID(idx) else { continue }
-            if covers.needs(id, width: width), idx < items.count {
-                want.append((id, items[idx])); if want.count >= 96 { break }
-            }
+            let card = layout.cards[i]
+            guard card.index < items.count, let id = itemID(card.index) else { continue }
+            near.append((id, hypot(card.rect.midX - mid.x, card.rect.midY - mid.y)))
         }
-        guard !want.isEmpty else { return }
+        near.sort { $0.1 < $1.1 }
+        let ids = near.map(\.0)
         let container = context.container
-        Task { @MainActor in covers.load(want, columnWidth: width, scale: scale, container: container) }
+        Task { @MainActor in covers.load(ids, tier: tier, container: container) }
     }
 
     private func itemID(_ idx: Int) -> UUID? {
@@ -989,22 +989,8 @@ struct TimeGridView: View {
             // open: 12-pt corners at any zoom, square in the full view (it fills the window)
             ctx.fill(Path(roundedRect: r, cornerRadius: filled ? (fullScreen ? 0 : radius) : 6 * c.k, style: .continuous), with: .color(theme.accentColor))
         }
-        if !painting {
-            for i in inView {
-                let card = layout.cards[i]
-                guard card.index < items.count, let id = itemID(card.index),
-                      !covers.ready(id, width: Self.col * drawZoom(c.k)) else { continue }
-                var g = ctx
-                if let m = matches, !m.contains(items[card.index].slug) { g.opacity = 0.12 }
-                let r = c.toScreen(card.rect)
-                if let img = thumbs.image(id) {
-                    g.draw(Image(decorative: img, scale: 1), in: r)
-                } else {
-                    g.fill(Path(roundedRect: r, cornerRadius: 4 * c.k), with: .color(colors[card.index] ?? theme.border))
-                }
-            }
-            return
-        }
+        // Near: every card is placed over the canvas and draws its own picture or colour.
+        if !painting { return }
         for i in inView {
             let card = layout.cards[i]
             let r = c.toScreen(card.rect)
@@ -2196,6 +2182,8 @@ struct TimeGridPlaced {
     let miss: Bool
     let glow: Bool
     var ghost = false
+    let slot: TimeGridCoverSlot
+    let color: Color
 }
 
 /// The cards near the screen, laid out at about screen size (TimeGridView.layoutZoom);
@@ -2206,7 +2194,6 @@ struct TimeGridCards: View, Equatable {
         let ids: [Int]
         let bucket: CGFloat
         let k0: CGFloat
-        let drawWidth: CGFloat
         let overlays: Bool
         let matchVersion: Int
         let glow: String?
@@ -2219,7 +2206,6 @@ struct TimeGridCards: View, Equatable {
     let placed: [TimeGridPlaced]
     let token: Token
     let columnWidth: CGFloat
-    let drawWidth: CGFloat
     let overlays: Bool
     let gridColumns: Int
     let onOpen: (Item) -> Void
@@ -2232,7 +2218,7 @@ struct TimeGridCards: View, Equatable {
         ZStack(alignment: .topLeading) {
             ForEach(placed, id: \.item.id) { p in
                 ItemCardView(item: p.item, resolvedColumns: overlays ? gridColumns : 12, columnWidth: columnWidth,
-                             coverDrawWidth: drawWidth, onOpen: { onOpen(p.item) })
+                             grid: .init(slot: p.slot, color: p.color), onOpen: { onOpen(p.item) })
                     .frame(width: p.rect.width, height: p.rect.height, alignment: .top)
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                     .overlay {
@@ -2488,218 +2474,490 @@ nonisolated enum ThumbDiskCache {
     }
 }
 
-/// Near zoom: reads each card's cover bytes on a throwaway background context,
-/// decodes it at the card's size into the shared `CoverImageCache`, and records the
-/// byte count, so `ItemCardView` finds its bitmap and never reads the file on the main
-/// thread (the main context would keep every cover's bytes for the whole session).
+/// One calendar card's picture. Each card watches only its own slot, so a picture that
+/// lands redraws that card and nothing else.
+@MainActor @Observable
+final class TimeGridCoverSlot {
+    var image: CGImage?
+    /// The save has no picture to show (its card is the imageless tile).
+    var none = false
+    /// Width tier `image` was made for (`TimeGridCovers.tiers`), 0 = none yet.
+    @ObservationIgnored var px = 0
+    @ObservationIgnored var bytes = 0
+    @ObservationIgnored var stamp = 0
+}
+
+/// Near zoom: the calendar cards' pictures. Each is made once per size tier, off the main
+/// thread on every core, nearest the middle of the screen first, and kept on disk
+/// (`CoverTierDisk`), so the next launch reads a small file instead of the full cover.
+/// Tiers double (512, 1024, 2048 px wide), so a card's bitmap is never smaller than it is
+/// drawn and never more than twice its size: a pinch inside a tier decodes nothing, and
+/// crossing one keeps the old bitmap on screen until the sharper one lands. Bitmaps are
+/// held here under a byte budget; the cards in view are never let go (Dec 6 2026).
 @MainActor @Observable
 final class TimeGridCovers {
     private(set) var version = 0
-    /// What was prepared for an item: its cover cache base key ("<id>-<bytes>", nil =
-    /// no cover to show), the card width it was decoded for, and the long side in pixels.
-    private struct Entry { let key: String?; let width: CGFloat; let px: Int }
-    @ObservationIgnored private var base: [UUID: Entry] = [:]
-    @ObservationIgnored private var pending: [(UUID, Item)] = []
+    @ObservationIgnored private var slots: [UUID: TimeGridCoverSlot] = [:]
+    @ObservationIgnored private var held: Set<UUID> = []
+    @ObservationIgnored private var heldBytes = 0
+    @ObservationIgnored private var clock = 0
+    @ObservationIgnored private var inView: [UUID] = []
+    @ObservationIgnored private var inViewSet: Set<UUID> = []
+    @ObservationIgnored private var tier = 512
+    @ObservationIgnored private var pending: [UUID] = []
     @ObservationIgnored private var inFlight: Set<UUID> = []
     @ObservationIgnored private var busy = false
-    @ObservationIgnored private var bumpPending = false
+    /// The tier an item's picture couldn't be made at (unreadable bytes).
+    @ObservationIgnored private var failedAt: [UUID: Int] = [:]
     /// Folder covers iCloud hasn't brought here yet: tried again after this time.
     @ObservationIgnored private var waitUntil: [UUID: Date] = [:]
-    static let batch = 24
+    @ObservationIgnored private var pressure: DispatchSourceMemoryPressure?
+    /// When the cards in view stopped all being sharp (for the log).
+    @ObservationIgnored private var softSince: ContinuousClock.Instant?
+    @ObservationIgnored var audit = Audit()
+    @ObservationIgnored private var loggedFirst = false
 
-    /// True when the card can draw at `width` without its view loading the cover file:
-    /// a bitmap at least as big as the card needs is in memory (or there is no cover).
-    func ready(_ id: UUID, width: CGFloat) -> Bool {
-        guard let e = base[id] else { return false }
-        guard let key = e.key else { return true }
-        guard e.width >= width else { return false }
-        return (CoverImageCache.largestPixels(forCover: key) ?? 0) >= e.px
+    static let tiers = [512, 1024, 2048]
+    /// ~256 MB, less on a device with under 8 GB.
+    static let budget = Int(min(256 << 20, ProcessInfo.processInfo.physicalMemory / 32))
+    static let batch = max(8, ProcessInfo.processInfo.activeProcessorCount * 2)
+
+    static func tier(forWidthPixels w: CGFloat) -> Int { tiers.first { CGFloat($0) >= w } ?? tiers.last! }
+
+    init() {
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.evict(to: 0) } }
+        source.resume()
+        pressure = source
+        CoverTierDisk.trimSoon()
     }
 
-    func needs(_ id: UUID, width: CGFloat) -> Bool {
-        !ready(id, width: width) && !inFlight.contains(id) && (waitUntil[id].map { $0 < .now } ?? true)
+    func slot(_ id: UUID) -> TimeGridCoverSlot {
+        if let s = slots[id] { return s }
+        let s = TimeGridCoverSlot()
+        slots[id] = s
+        return s
     }
 
-    func load(_ want: [(UUID, Item)], columnWidth: CGFloat, scale: CGFloat, container: ModelContainer) {
-        pending = want.filter { needs($0.0, width: columnWidth) }
-        pump(columnWidth: columnWidth, scale: scale, container: container)
+    private func needs(_ id: UUID, _ tier: Int) -> Bool {
+        if let s = slots[id], s.none || s.px >= tier { return false }
+        if inFlight.contains(id) { return false }
+        if let f = failedAt[id], f <= tier { return false }
+        if let w = waitUntil[id], w > .now { return false }
+        return true
     }
 
-    private func pump(columnWidth: CGFloat, scale: CGFloat, container: ModelContainer) {
+    private func sharp(_ id: UUID, _ tier: Int) -> Bool {
+        guard let s = slots[id] else { return false }
+        return s.none || s.px >= tier || failedAt[id] != nil || waitUntil[id] != nil
+    }
+
+    /// The cards in view, nearest the middle first, and the tier they're drawn at.
+    /// What's on screen now replaces whatever was still waiting.
+    func load(_ ids: [UUID], tier: Int, container: ModelContainer) {
+        if !loggedFirst { loggedFirst = true; GridLog.line("first cards placed=\(ids.count) tier=\(tier) batch=\(Self.batch) budget=\(Self.budget >> 20)MB") }
+        inView = ids
+        inViewSet = Set(ids)
+        self.tier = tier
+        pending = ids.filter { needs($0, tier) }
+        if audit.on {
+            var blank = 0, soft = 0
+            for id in ids {
+                let s = slots[id]
+                if s?.none == true || failedAt[id] != nil || waitUntil[id] != nil { continue }
+                if s?.image == nil { blank += 1 } else if (s?.px ?? 0) < tier { soft += 1 }
+            }
+            audit.frames += 1
+            audit.maxBlank = max(audit.maxBlank, blank)
+            audit.maxSoft = max(audit.maxSoft, soft)
+            if blank > 0 { audit.blankFrames += 1 }
+            if soft > 0 { audit.softFrames += 1 }
+        }
+        if softSince == nil, ids.contains(where: { !sharp($0, tier) }) { softSince = .now }
+        pump(container)
+    }
+
+    /// Every card in view has its picture at the sharp size (or has none to show).
+    var allSharp: Bool { inView.allSatisfy { sharp($0, tier) } }
+
+    private func pump(_ container: ModelContainer) {
         guard !busy, !pending.isEmpty else { return }
-        let batch = Array(pending.prefix(Self.batch))
-        pending.removeFirst(batch.count)
-        let ids = batch.map(\.0)
-        let items = Dictionary(batch, uniquingKeysWith: { a, _ in a })
+        let ids = Array(pending.prefix(Self.batch))
+        pending.removeFirst(ids.count)
+        let tier = self.tier
         busy = true
         inFlight.formUnion(ids)
         Task { @MainActor in
-            let got = await Self.prepare(ids, columnWidth: columnWidth, scale: scale, container: container)
-            // Check each pick against the card's own pick on the main context, so the
-            // card's key and size match and it never reads the cover file itself.
-            // (Unordered relationships can list images in another order on another context.)
-            var redo: [Redo] = []
-            var waited = false
-            for g in got {
-                for (pid, n) in g.bytes { ItemImage.noteRenderableBytes(n, for: pid) }
-                for pid in g.unreadable { ItemImage.noteNotRenderable(pid) }
-                guard let item = items[g.id] else { continue }
-                if g.waiting { waitUntil[g.id] = .now + 3; waited = true; continue }
-                // Drawn from the folder's cover file: nothing to check on the main thread.
-                if let file = g.base, file == FolderCovers.key(g.id) {
-                    base[g.id] = Entry(key: file, width: columnWidth, px: g.px)
-                    continue
-                }
-                guard let cover = item.coverImage, let n = cover.renderableByteCount else {
-                    // No bytes in the library: drawn from the folder's cover file, if any.
-                    let file = g.base == FolderCovers.key(g.id) ? g.base : nil
-                    base[g.id] = Entry(key: file, width: columnWidth, px: file == nil ? 0 : g.px)
-                    continue
-                }
-                let key = "\(g.id.uuidString)-\(n)"
-                let px = CoverImageCache.exactPixels(width: columnWidth, scale: scale,
-                                                     aspect: Self.aspect(cover.width, cover.height))
-                if key == g.base, px <= g.px {
-                    base[g.id] = Entry(key: key, width: columnWidth, px: g.px)
-                } else {
-                    redo.append(Redo(id: g.id, image: cover.persistentModelID, key: key, px: px))
-                }
-            }
-            if !redo.isEmpty {
-                let done = await Self.decode(redo, container: container)
-                for r in redo where done.contains(r.id) {
-                    base[r.id] = Entry(key: r.key, width: columnWidth, px: r.px)
-                }
-            }
+            let began = ContinuousClock.now
+            let r = await Task.detached(priority: .userInitiated) { Self.makeBatch(ids, tier: tier, container: container) }.value
+            for (pid, n) in r.bytes { ItemImage.noteRenderableBytes(n, for: pid) }
+            for pid in r.unreadable { ItemImage.noteNotRenderable(pid) }
+            for (id, img) in r.images { keep(id, img, tier: tier) }
+            for id in r.none { slot(id).none = true }
+            for id in r.failed { failedAt[id] = tier }
+            for id in r.waiting { waitUntil[id] = .now + 3 }
             inFlight.subtract(ids)
             busy = false
-            bump()
-            if waited {
-                // Ask again once iCloud may have brought them.
+            GridLog.line("batch tier=\(tier) asked=\(ids.count) disk=\(r.fromDisk) made=\(r.made) none=\(r.none.count) waiting=\(r.waiting.count) failed=\(r.failed.count) ms=\(GridLog.ms(ContinuousClock.now - began)) held=\(heldBytes >> 20)MB")
+            if heldBytes > Self.budget { evict(to: Self.budget * 9 / 10) }
+            if let since = softSince, allSharp {
+                GridLog.line("sharp visible=\(inView.count) tier=\(tier) took_ms=\(GridLog.ms(ContinuousClock.now - since))")
+                softSince = nil
+            }
+            if !r.waiting.isEmpty {
+                // Asked again once iCloud may have brought them.
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(3))
+                    for id in r.waiting where (waitUntil[id] ?? .distantFuture) <= .now { waitUntil[id] = nil }
                     version &+= 1
                 }
             }
-            pump(columnWidth: columnWidth, scale: scale, container: container)
+            pump(container)
         }
     }
 
-    private func bump() {
-        guard !bumpPending else { return }
-        bumpPending = true
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(60))
-            bumpPending = false
-            version &+= 1
+    private func keep(_ id: UUID, _ img: CGImage, tier: Int) {
+        let s = slot(id)
+        // A bigger one already here (made for a closer zoom) stays: it's sharp at this size too.
+        guard s.px < tier else { return }
+        let bytes = img.bytesPerRow * img.height
+        heldBytes += bytes - s.bytes
+        s.image = img
+        s.px = tier
+        s.bytes = bytes
+        clock += 1
+        s.stamp = clock
+        held.insert(id)
+    }
+
+    /// Lets go of the bitmaps longest out of view until `limit` bytes are held. Cards in
+    /// view are never let go.
+    private func evict(to limit: Int) {
+        guard heldBytes > limit else { return }
+        let out = held.filter { !inViewSet.contains($0) }.sorted { (slots[$0]?.stamp ?? 0) < (slots[$1]?.stamp ?? 0) }
+        var dropped = 0
+        for id in out where heldBytes > limit {
+            guard let s = slots[id] else { continue }
+            heldBytes -= s.bytes
+            s.image = nil
+            s.px = 0
+            s.bytes = 0
+            held.remove(id)
+            dropped += 1
+        }
+        GridLog.line("evict dropped=\(dropped) held=\(heldBytes >> 20)MB limit=\(limit >> 20)MB")
+    }
+
+    /// Cards in view without a picture (blank) or below the sharp size (soft), counted on
+    /// every frame while the test zoom runs (`-gridBench`).
+    struct Audit {
+        var on = false
+        var frames = 0, blankFrames = 0, softFrames = 0, maxBlank = 0, maxSoft = 0
+    }
+
+    struct Batch: @unchecked Sendable {
+        var images: [(UUID, CGImage)] = []
+        var none: [UUID] = []
+        var waiting: [UUID] = []
+        var failed: [UUID] = []
+        var bytes: [(PersistentIdentifier, Int)] = []
+        var unreadable: [PersistentIdentifier] = []
+        var fromDisk = 0
+        var made = 0
+    }
+
+    /// What to read comes off the database one item at a time (a context isn't shared
+    /// across threads), reading cover bytes only when the disk copy is missing; the
+    /// pictures are then made on every core.
+    nonisolated static func makeBatch(_ ids: [UUID], tier: Int, container: ModelContainer) -> Batch {
+        struct Job { let id: UUID; let key: String?; let file: URL?; let datas: [Data]; var disk = false }
+        let ctx = ModelContext(container)
+        ctx.autosaveEnabled = false
+        let d = FetchDescriptor<Item>(predicate: #Predicate { ids.contains($0.id) })
+        let found = (try? ctx.fetch(d)) ?? []
+        var out = Batch()
+        var jobs: [Job] = []
+        for item in found {
+            // Same pick as `Item.coverImage` (primary first), without the main actor.
+            let imgs = (item.images ?? []).sorted { $0.isPrimary && !$1.isPrimary }
+            let file = FolderCovers.shared.url(for: item.id)
+            let base = imgs.isEmpty ? file.flatMap { ThumbDiskCache.fileKey(item.id, $0) }
+                                    : ThumbDiskCache.itemKey(item.id, updated: item.updatedAt)
+            let key = base.map { "\($0)-w\(tier)" }
+            if let key, CoverTierDisk.has(key) {
+                jobs.append(Job(id: item.id, key: key, file: file, datas: [], disk: true))
+                continue
+            }
+            var datas: [Data] = []
+            for image in imgs {
+                autoreleasepool {
+                    guard let data = image.data, !data.isEmpty,
+                          image.sourceURL != nil || CoverImageDecoder.canDecode(data) else {
+                        out.unreadable.append(image.persistentModelID)
+                        return
+                    }
+                    out.bytes.append((image.persistentModelID, data.count))
+                    datas.append(data)
+                }
+            }
+            if datas.isEmpty && file == nil { out.none.append(item.id); continue }
+            jobs.append(Job(id: item.id, key: key, file: file, datas: datas))
+        }
+        let lock = NSLock()
+        let todo = jobs
+        DispatchQueue.concurrentPerform(iterations: todo.count) { i in
+            let job = todo[i]
+            var made: CGImage?
+            var fromDisk = false, away = false, alpha = false
+            if job.disk, let key = job.key {
+                made = CoverTierDisk.read(key)
+                fromDisk = made != nil
+            }
+            if made == nil {
+                for data in job.datas {
+                    if let r = autoreleasepool(invoking: { tierImage(data: data, width: tier) }) { made = r.0; alpha = r.1; break }
+                }
+            }
+            // No bytes in the library: the cover file in the folder. Not on this device
+            // yet: asked for, and the card keeps its colour until it arrives.
+            if made == nil, !job.disk, let url = job.file {
+                if FolderCovers.isLocal(url) {
+                    if let r = autoreleasepool(invoking: { tierImage(url: url, width: tier) }) { made = r.0; alpha = r.1 }
+                } else {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+                    away = true
+                }
+            }
+            if let made, !fromDisk, let key = job.key { CoverTierDisk.write(made, key: key, alpha: alpha) }
+            lock.withLock {
+                if let made {
+                    out.images.append((job.id, made))
+                    if fromDisk { out.fromDisk += 1 } else { out.made += 1 }
+                } else if away {
+                    out.waiting.append(job.id)
+                } else if job.disk {
+                    // The kept file couldn't be read (and is gone): made again when next asked.
+                } else {
+                    out.failed.append(job.id)
+                }
+            }
+        }
+        return out
+    }
+
+    nonisolated static func tierImage(data: Data, width: Int) -> (CGImage, Bool)? {
+        if let src = CGImageSourceCreateWithData(data as CFData, nil), let r = tierImage(src, width: width) { return r }
+        return CoverImageCache.svgThumbnail(data: data, maxPixels: width).map { ($0, true) }
+    }
+
+    nonisolated static func tierImage(url: URL, width: Int) -> (CGImage, Bool)? {
+        if let src = CGImageSourceCreateWithURL(url as CFURL, nil), let r = tierImage(src, width: width) { return r }
+        return CoverImageCache.svgThumbnail(url, maxPixels: width).map { ($0, true) }
+    }
+
+    /// The picture `width` pixels wide (its long side scaled to match), never bigger than
+    /// the original, and whether it has see-through parts.
+    nonisolated static func tierImage(_ src: CGImageSource, width: Int) -> (CGImage, Bool)? {
+        var long = width
+        if let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+           let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int, w > 0, h > 0 {
+            // EXIF orientations 5–8 swap width and height.
+            let turned = (5...8).contains(p[kCGImagePropertyOrientation] as? Int ?? 1)
+            let (ww, hh) = turned ? (h, w) : (w, h)
+            long = min(max(ww, hh), Int((CGFloat(width) * max(1, CGFloat(hh) / CGFloat(ww))).rounded(.up)))
+        }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: long,
+        ]
+        guard let t = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else { return nil }
+        let alpha: Bool
+        switch t.alphaInfo {
+        case .none, .noneSkipFirst, .noneSkipLast: alpha = false
+        default: alpha = true
+        }
+        return CoverImageCache.ownPixels(t).map { ($0, alpha) }
+    }
+}
+
+/// The calendar's sharp pictures kept between launches (Caches/covers-tier, which the
+/// system may empty when space runs low): named like `ThumbDiskCache` plus the tier
+/// ("-w512"), JPEG (quality 0.85) when the picture is opaque, PNG when it has see-through
+/// parts. Kept under 250 MB: past that, the oldest go first.
+nonisolated enum CoverTierDisk {
+    static let folder: URL? = {
+        guard let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        let dir = caches.appendingPathComponent("covers-tier", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+    static let cap = 250 << 20
+
+    static func url(_ key: String, alpha: Bool) -> URL? { folder?.appendingPathComponent(key + (alpha ? ".png" : ".jpg")) }
+
+    private static func existing(_ key: String) -> URL? {
+        for a in [false, true] {
+            if let u = url(key, alpha: a), FileManager.default.fileExists(atPath: u.path) { return u }
+        }
+        return nil
+    }
+
+    static func has(_ key: String) -> Bool { existing(key) != nil }
+
+    static func read(_ key: String) -> CGImage? {
+        guard let u = existing(key), let src = CGImageSourceCreateWithURL(u as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [kCGImageSourceShouldCacheImmediately: true]
+        guard let img = CGImageSourceCreateImageAtIndex(src, 0, options as CFDictionary) else {
+            try? FileManager.default.removeItem(at: u)   // unreadable: made again
+            return nil
+        }
+        return img
+    }
+
+    static func write(_ image: CGImage, key: String, alpha: Bool) {
+        guard let u = url(key, alpha: alpha),
+              let dest = CGImageDestinationCreateWithURL(u as CFURL, (alpha ? "public.png" : "public.jpeg") as CFString, 1, nil) else { return }
+        let props: [CFString: Any] = alpha ? [:] : [kCGImageDestinationLossyCompressionQuality: 0.85]
+        CGImageDestinationAddImage(dest, image, props as CFDictionary)
+        CGImageDestinationFinalize(dest)
+    }
+
+    /// Past the cap, deletes the oldest files down to 200 MB, in the background.
+    static func trimSoon() {
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 30) {
+            guard let folder else { return }
+            let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+            guard let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys) else { return }
+            var list: [(URL, Int, Date)] = []
+            var total = 0
+            for f in files {
+                let v = try? f.resourceValues(forKeys: Set(keys))
+                let n = v?.fileSize ?? 0
+                total += n
+                list.append((f, n, v?.contentModificationDate ?? .distantPast))
+            }
+            GridLog.line("disk files=\(list.count) MB=\(total >> 20)")
+            guard total > cap else { return }
+            for (f, n, _) in list.sorted(by: { $0.2 < $1.2 }) where total > 200 << 20 {
+                try? FileManager.default.removeItem(at: f)
+                total -= n
+            }
+        }
+    }
+}
+
+/// Application Support/grid-last.txt, for the first 5 minutes after launch: each batch of
+/// calendar pictures (from disk or made, how long), when the cards in view all turned
+/// sharp, and the test zoom's counts (`-gridBench`). Read on a device with devicectl.
+nonisolated enum GridLog {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var fresh = true
+
+    /// Seconds since this process started.
+    static func sinceLaunch() -> Double {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.stride
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid()]
+        guard sysctl(&mib, 4, &info, &size, nil, 0) == 0 else { return 0 }
+        let t = info.kp_proc.p_un.__p_starttime
+        return Date().timeIntervalSince1970 - (Double(t.tv_sec) + Double(t.tv_usec) / 1e6)
+    }
+
+    static func ms(_ d: Duration) -> Int {
+        Int(d.components.seconds * 1_000 + d.components.attoseconds / 1_000_000_000_000_000)
+    }
+
+    static func line(_ text: String) {
+        let t = sinceLaunch()
+        guard t < 300, let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+        let line = String(format: "t=%.2fs ", t) + text + "\n"
+        let url = dir.appendingPathComponent("grid-last.txt")
+        lock.withLock {
+            if !fresh, let f = try? FileHandle(forWritingTo: url), (try? f.seekToEnd()) ?? 0 < 400_000 {
+                f.write(Data(line.utf8)); try? f.close()
+            } else {
+                fresh = false
+                try? line.write(to: url, atomically: true, encoding: .utf8)
+            }
+        }
+    }
+}
+
+// MARK: - Picture timing test
+
+extension TimeGridView {
+    /// `-gridBench` (any build): once the calendar is up, a scripted look at the cards that
+    /// logs to grid-last.txt and saves screenshots (Application Support/grid-shot-*.png):
+    /// A, the newest saves at a 160-pt column, until every picture in view is sharp; B, a
+    /// 1.5 s zoom in to the closest grid zoom, counting blank and soft cards on each frame;
+    /// C, the same zoom back out. The task only waits (it holds an old copy of the view);
+    /// `gridBench` runs each step on the live one.
+    func gridBenchWait() async {
+        guard ProcessInfo.processInfo.arguments.contains("-gridBench") else { return }
+        try? await Task.sleep(for: .seconds(4))
+        benchStep = 1
+        await waitSharp("A")
+        benchStep = 2
+        try? await Task.sleep(for: .seconds(1.7))
+        benchStep = 3
+        Self.gridShot("B0")
+        await waitSharp("B")
+        benchStep = 4
+        try? await Task.sleep(for: .seconds(1.7))
+        benchStep = 5
+        Self.gridShot("C")
+        await waitSharp("C")
+        GridLog.line("bench done")
+    }
+
+    private func waitSharp(_ name: String) async {
+        let began = ContinuousClock.now
+        while ContinuousClock.now - began < .seconds(30) {
+            if covers.allSharp { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        GridLog.line("bench \(name) sharp=\(covers.allSharp) wait_ms=\(GridLog.ms(ContinuousClock.now - began))")
+        try? await Task.sleep(for: .milliseconds(300))
+        Self.gridShot(name)
+    }
+
+    func gridBench(_ step: Int) {
+        let kNear = 160 / TimeGridView.col   // a column 160 pt wide
+        let kClose = size.width * 0.9 / TimeGridView.col
+        switch step {
+        case 1:
+            full = nil
+            filled = false
+            guard let newest = layout.cards.indices.max(by: { layout.cards[$0].date < layout.cards[$1].date }) else { return }
+            let r = layout.cards[newest].rect
+            interrupt()
+            cam = .centred(on: CGPoint(x: r.midX, y: r.midY), k: kNear, size: size)
+            GridLog.line("bench A start k=\(kNear) column_pt=160 cards=\(layout.cards.count)")
+        case 2, 4:
+            covers.audit = .init(on: true)
+            var c = cam
+            c.zoom(to: step == 2 ? kClose : kNear, anchor: CGPoint(x: size.width / 2, y: size.height / 2))
+            fly(to: c, duration: 1.5)
+            GridLog.line("bench zoom \(step == 2 ? "in" : "out") to k=\(c.k)")
+        case 3, 5:
+            let a = covers.audit
+            covers.audit = .init()
+            GridLog.line("bench zoom \(step == 3 ? "in" : "out") frames=\(a.frames) blank_frames=\(a.blankFrames) max_blank=\(a.maxBlank) soft_frames=\(a.softFrames) max_soft=\(a.maxSoft)")
+        default: break
         }
     }
 
-    nonisolated static func aspect(_ w: Int?, _ h: Int?) -> CGFloat {
-        if let w, let h, w > 0, h > 0 { return CGFloat(w) / CGFloat(h) }
-        return 1200.0 / 630.0
-    }
-
-    /// The shape of an item's folder cover, as `ItemCardView.aspect` works it out.
-    nonisolated static func fileAspect(_ item: Item) -> CGFloat {
-        let imgs = item.images ?? []
-        let img = imgs.first(where: \.isPrimary) ?? imgs.first
-        if let w = img?.width, let h = img?.height, w > 0, h > 0 { return CGFloat(w) / CGFloat(h) }
-        return item.coverAspect > 0 ? CGFloat(item.coverAspect) : 1200.0 / 630.0
-    }
-
-    struct Prepared: Sendable {
-        let id: UUID
-        let base: String?
-        let px: Int
-        let bytes: [(PersistentIdentifier, Int)]
-        let unreadable: [PersistentIdentifier]
-        /// Its folder cover isn't on this device yet.
-        var waiting = false
-    }
-
-    struct Redo: Sendable {
-        let id: UUID
-        let image: PersistentIdentifier
-        let key: String
-        let px: Int
-    }
-
-    nonisolated static func prepare(_ ids: [UUID], columnWidth: CGFloat, scale: CGFloat,
-                                    container: ModelContainer) async -> [Prepared] {
-        await Task.detached(priority: .userInitiated) { () -> [Prepared] in
-            let ctx = ModelContext(container)
-            ctx.autosaveEnabled = false
-            let d = FetchDescriptor<Item>(predicate: #Predicate { ids.contains($0.id) })
-            let found = (try? ctx.fetch(d)) ?? []
-            var out: [Prepared] = []
-            for item in found {
-                var bytes: [(PersistentIdentifier, Int)] = []
-                var unreadable: [PersistentIdentifier] = []
-                var pick: (data: Data, w: Int?, h: Int?)?
-                var pickPrimary = false
-                for image in item.images ?? [] {
-                    autoreleasepool {
-                        // No bytes here: noted, so cards don't load the row on the main
-                        // thread to learn the same (they draw the folder's cover file).
-                        guard let data = image.data, !data.isEmpty else { unreadable.append(image.persistentModelID); return }
-                        guard image.sourceURL != nil || CoverImageDecoder.canDecode(data) else {
-                            unreadable.append(image.persistentModelID)
-                            return
-                        }
-                        bytes.append((image.persistentModelID, data.count))
-                        // Same pick as `Item.coverImage`: a primary with bytes, else any.
-                        if pick == nil || (image.isPrimary && !pickPrimary) {
-                            pick = (data, image.width, image.height)
-                            pickPrimary = image.isPrimary
-                        }
-                    }
-                }
-                guard let pick else {
-                    // No bytes in the library: the cover file in the folder, read straight
-                    // from there (Dec 6 2026), as `ItemCardView` does.
-                    if let url = FolderCovers.shared.url(for: item.id) {
-                        let key = FolderCovers.key(item.id)
-                        let px = CoverImageCache.exactPixels(width: columnWidth, scale: scale, aspect: fileAspect(item))
-                        let made = await CoverImageCache.decodeFile(url, key: "\(key)-\(px)", maxPixels: px, cover: key)
-                        out.append(Prepared(id: item.id, base: made == nil ? nil : key, px: px, bytes: bytes,
-                                            unreadable: unreadable, waiting: made == nil && !FolderCovers.isLocal(url)))
-                        continue
-                    }
-                    out.append(Prepared(id: item.id, base: nil, px: 0, bytes: bytes, unreadable: unreadable))
-                    continue
-                }
-                let key = "\(item.id.uuidString)-\(pick.data.count)"
-                let px = CoverImageCache.exactPixels(width: columnWidth, scale: scale,
-                                                     aspect: Self.aspect(pick.w, pick.h))
-                _ = await CoverImageCache.decode(pick.data, key: "\(key)-\(px)", maxPixels: px, cover: key)
-                out.append(Prepared(id: item.id, base: key, px: px, bytes: bytes, unreadable: unreadable))
-            }
-            return out
-        }.value
-    }
-
-    /// Decodes the exact image the card picked, read by id on a throwaway context.
-    nonisolated static func decode(_ list: [Redo], container: ModelContainer) async -> Set<UUID> {
-        await Task.detached(priority: .userInitiated) { () -> Set<UUID> in
-            let ctx = ModelContext(container)
-            ctx.autosaveEnabled = false
-            var done: Set<UUID> = []
-            for r in list {
-                // Fetch rather than model(for:): that hands back a stub for a row this
-                // context can't load (in-memory store, an image not saved yet), and
-                // reading it trips a SwiftData assertion.
-                let id = r.image
-                var fd = FetchDescriptor<ItemImage>(predicate: #Predicate { $0.persistentModelID == id })
-                fd.fetchLimit = 1
-                guard let image = (try? ctx.fetch(fd))?.first,
-                      let data = image.data, !data.isEmpty else { continue }
-                if await CoverImageCache.decode(data, key: "\(r.key)-\(r.px)", maxPixels: r.px, cover: r.key) != nil {
-                    done.insert(r.id)
-                }
-            }
-            return done
-        }.value
+    /// The window as it is now, to Application Support/grid-shot-<name>.png (iPhone, iPad).
+    static func gridShot(_ name: String) {
+        #if os(iOS)
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              let w = scene.keyWindow ?? scene.windows.first,
+              let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+        let img = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in _ = w.drawHierarchy(in: w.bounds, afterScreenUpdates: false) }
+        try? img.pngData()?.write(to: dir.appendingPathComponent("grid-shot-\(name).png"))
+        #endif
     }
 }
 
