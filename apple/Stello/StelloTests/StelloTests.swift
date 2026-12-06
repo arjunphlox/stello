@@ -775,3 +775,28 @@ private actor Counter {
     var value = 0
     func bump() { value += 1 }
 }
+
+@Suite("Launch dedupe")
+@MainActor
+struct LaunchDedupeTests {
+    @Test("The usual launch removes a doubled slug and keeps the rest")
+    func doubledSlugOnly() throws {
+        let schema = Schema([Item.self, ItemImage.self, Snippet.self, LocalAttachment.self])
+        let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true, cloudKitDatabase: .none)
+        let container = try ModelContainer(for: schema, configurations: [config])
+        let ctx = container.mainContext
+        let keys = ["stello.demoSeedsRemoved.v1", "stello.entitiesDecoded.v1"]
+        let before = keys.map { UserDefaults.standard.object(forKey: $0) }
+        defer { for (k, v) in zip(keys, before) { UserDefaults.standard.set(v, forKey: k) } }
+        for k in keys { UserDefaults.standard.set(true, forKey: k) }
+        ctx.insert(Item(slug: "a", title: "A"))
+        ctx.insert(Item(slug: "a", title: "A again"))
+        ctx.insert(Item(slug: "b", title: "B"))
+        try ctx.save()
+        let result = SeedData.prepareSyncedStore(in: ctx)
+        #expect(result.countBefore == 3)
+        #expect(result.countAfter == 2)
+        let slugs = try ctx.fetch(FetchDescriptor<Item>()).map(\.slug).sorted()
+        #expect(slugs == ["a", "b"])
+    }
+}

@@ -49,7 +49,9 @@ struct StelloApp: App {
             container = try! StelloStore.makeLocalContainer()
         }
         StelloStore.live = container
+        LaunchClock.mark("store")
         SeedData.prepareSyncedStore(in: container.mainContext)
+        LaunchClock.mark("dedupe")
         _ = SyncChildTracking.install
         _ = CoverImageCache.watchMemoryPressure
     }
@@ -111,6 +113,7 @@ private struct RootView: View {
             .environment(\.enrichmentCoordinator, enrichmentCoordinator)
             .environment(UserProfileStore.shared)
             .preferredColorScheme(ThemeAppearancePreference.preferredColorScheme(rawMode: rawMode, theme: theme))
+            .onAppear { LaunchClock.mark("first_view") }
             .onOpenURL { url in
                 // stello:// links come from the widgets; anything else is a file to import.
                 if WidgetLinks.shared.handle(url) { return }
