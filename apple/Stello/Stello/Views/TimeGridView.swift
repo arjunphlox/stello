@@ -787,6 +787,7 @@ struct TimeGridView: View {
         let painting = !open && (c.k * Self.col < Self.paintColumn || inView.count > Self.cardCap)
         let _ = thumbs.version
         let _ = covers.version
+        let _ = covers.tick(painting: painting)
         let _ = painting ? (c.k * Self.col >= 10 ? requestThumbs(inView) : ()) : requestCovers(inView, c, s)
         ZStack(alignment: .topLeading) {
             // One full-screen canvas (each one costs a screen-size surface): world,
@@ -2541,6 +2542,16 @@ final class TimeGridCovers {
     /// When the cards in view stopped all being sharp (for the log).
     @ObservationIgnored private var softSince: ContinuousClock.Instant?
     @ObservationIgnored var audit = Audit()
+
+    /// Every frame the calendar draws while the test zoom runs, near or far.
+    func tick(painting: Bool) {
+        guard audit.on else { return }
+        audit.frames += 1
+        if painting { audit.painted += 1 }
+        let now = ContinuousClock.now
+        if let last = audit.last { audit.maxGapMs = max(audit.maxGapMs, GridLog.ms(now - last)) }
+        audit.last = now
+    }
     @ObservationIgnored private var loggedFirst = false
 
     static let tiers = [128, 256, 512, 1024, 2048]
@@ -2596,10 +2607,7 @@ final class TimeGridCovers {
                 // soft: the picture is narrower than the card is drawn (really low-res)
                 if s?.image == nil { blank += 1 } else if CGFloat(s?.image?.width ?? 0) < drawn - 1 && (s?.px ?? 0) < tier { soft += 1 }
             }
-            audit.frames += 1
-            let now = ContinuousClock.now
-            if let last = audit.last { audit.maxGapMs = max(audit.maxGapMs, GridLog.ms(now - last)) }
-            audit.last = now
+            audit.loads += 1
             audit.maxBlank = max(audit.maxBlank, blank)
             audit.maxSoft = max(audit.maxSoft, soft)
             if blank > 0 { audit.blankFrames += 1 }
@@ -2687,7 +2695,7 @@ final class TimeGridCovers {
     /// every frame while the test zoom runs (`-gridBench`).
     struct Audit {
         var on = false
-        var frames = 0, blankFrames = 0, softFrames = 0, maxBlank = 0, maxSoft = 0, maxGapMs = 0
+        var frames = 0, loads = 0, painted = 0, blankFrames = 0, softFrames = 0, maxBlank = 0, maxSoft = 0, maxGapMs = 0
         var last: ContinuousClock.Instant?
     }
 
@@ -3007,7 +3015,7 @@ extension TimeGridView {
         case 3, 5, 7:
             let a = covers.audit
             covers.audit = .init()
-            GridLog.line("bench zoom \(step - 1) frames=\(a.frames) blank_frames=\(a.blankFrames) max_blank=\(a.maxBlank) soft_frames=\(a.softFrames) max_soft=\(a.maxSoft) worst_frame_ms=\(a.maxGapMs) lite=\(ItemCardView.liteMask)")
+            GridLog.line("bench zoom \(step - 1) frames=\(a.frames) painted=\(a.painted) loads=\(a.loads) blank_frames=\(a.blankFrames) max_blank=\(a.maxBlank) soft_frames=\(a.softFrames) max_soft=\(a.maxSoft) worst_frame_ms=\(a.maxGapMs)")
         default: break
         }
     }
