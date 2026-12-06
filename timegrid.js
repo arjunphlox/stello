@@ -1387,8 +1387,8 @@
     }
     let h = '';
     const fixed = [];
-    const news = App.newsOn && App.newsOn(), newsN = news ? 0 : newsIds().length;
-    if (news || newsN) fixed.push(`<button type="button" data-fx="news" aria-pressed="${!!news}">New${newsN ? `<span>${newsN}</span>` : ''}</button>`);
+    const news = App.newsOn && App.newsOn(), newsN = news ? App.newsOn() : newsIds().length;
+    if (newsN) fixed.push(`<button type="button" data-fx="news" aria-pressed="${!!news}">New<span>${newsN}</span></button>`);
     if (App.needsReview) fixed.push(`<button type="button" data-fx="review" aria-pressed="${App.needsReview()}">Needs review</button>`);
     if (App.offlineOnly && window.StelloOffline) fixed.push(`<button type="button" data-fx="offline" aria-pressed="${App.offlineOnly()}">Available offline</button>`);
     if (fixed.length && !q) h += `<div class="sg">${fixed.join('')}</div>`;

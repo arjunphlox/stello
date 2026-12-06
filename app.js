@@ -398,7 +398,7 @@
       colour: () => colourFilter,
       setColour: (hex) => setColourFilter(hex),
       setNews: (ids, seenAt) => setNewsFilter(ids, seenAt),
-      newsOn: () => !!newsFilter,
+      newsOn: () => (newsFilter ? newsFilter.ids.size : 0),   // how many the filter holds, 0 when off
       itemById: (id) => itemsBySlug[slugById.get(String(id).toLowerCase())] || null,
       // Selecting cards (the calendar paints them and a tap adds or removes one while selecting).
       selecting: () => GridSelect.isOn(),

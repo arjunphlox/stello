@@ -316,7 +316,7 @@ struct TimeGridTagPills: View {
                     let fresh = finders.newsIDs == nil ? news.unseen.map { $0.id }.filter { itemIDs.contains($0) } : []
                     group(nil) {
                         if finders.newsIDs != nil {
-                            pill("New", on: true) { finders.clearNews() }
+                            pill("New", count: finders.newsIDs?.count, on: true) { finders.clearNews() }
                         } else if !fresh.isEmpty {
                             pill("New", count: fresh.count, on: false) { finders.showNews(fresh) }
                         }
