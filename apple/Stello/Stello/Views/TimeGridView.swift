@@ -948,7 +948,9 @@ struct TimeGridView: View {
     /// The covers for the cards in view, nearest the middle of the screen first, at the
     /// sharp size for this zoom (`TimeGridCovers.tier`).
     private func requestCovers(_ inView: [Int], _ c: TimeGridCamera, _ s: CGSize) {
-        let tier = TimeGridCovers.tier(forWidthPixels: Self.col * c.k * displayScale)
+        // 60% headroom: a fast zoom in fetches the next size before the card outgrows this one.
+        let drawn = Self.col * c.k * displayScale
+        let tier = TimeGridCovers.tier(forWidthPixels: drawn * 1.6)
         let mid = c.toWorld(CGPoint(x: s.width / 2, y: s.height / 2))
         let screen = c.toWorld(CGRect(origin: .zero, size: s))
         let auditing = covers.audit.on
@@ -964,7 +966,7 @@ struct TimeGridView: View {
         near.sort { $0.1 < $1.1 }
         let ids = near.map(\.0)
         let container = context.container
-        Task { @MainActor in covers.load(ids, tier: tier, onScreen: onScreen, container: container) }
+        Task { @MainActor in covers.load(ids, tier: tier, drawn: drawn, onScreen: onScreen, container: container) }
     }
 
     private func itemID(_ idx: Int) -> UUID? {
@@ -2219,8 +2221,8 @@ struct TimeGridCards: View, Equatable {
     var body: some View {
         ZStack(alignment: .topLeading) {
             ForEach(placed, id: \.item.id) { p in
-                ItemCardView(item: p.item, resolvedColumns: overlays ? gridColumns : 12, columnWidth: columnWidth,
-                             grid: .init(slot: p.slot, color: p.color), onOpen: { onOpen(p.item) })
+                TimeGridCard(p: p, columns: overlays ? gridColumns : 12, columnWidth: columnWidth, onOpen: onOpen)
+                    .equatable()
                     .frame(width: p.rect.width, height: p.rect.height, alignment: .top)
                     .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                     .overlay {
@@ -2238,6 +2240,25 @@ struct TimeGridCards: View, Equatable {
                     .offset(x: p.rect.minX, y: p.rect.minY)
             }
         }
+    }
+}
+
+/// One calendar card. Equatable on what it shows, so a zoom or a card coming into view
+/// re-lays the others without rebuilding them (their size is set outside; in the calendar
+/// `columnWidth` doesn't change what a card draws).
+struct TimeGridCard: View, Equatable {
+    let p: TimeGridPlaced
+    let columns: Int
+    let columnWidth: CGFloat
+    let onOpen: (Item) -> Void
+
+    nonisolated static func == (a: TimeGridCard, b: TimeGridCard) -> Bool {
+        a.p.item === b.p.item && a.p.slot === b.p.slot && a.columns == b.columns && a.p.color == b.p.color
+    }
+
+    var body: some View {
+        ItemCardView(item: p.item, resolvedColumns: columns, columnWidth: columnWidth,
+                     grid: .init(slot: p.slot, color: p.color), onOpen: { onOpen(p.item) })
     }
 }
 
@@ -2559,7 +2580,7 @@ final class TimeGridCovers {
 
     /// The cards in view, nearest the middle first, and the tier they're drawn at.
     /// What's on screen now replaces whatever was still waiting.
-    func load(_ ids: [UUID], tier: Int, onScreen: Set<UUID> = [], container: ModelContainer) {
+    func load(_ ids: [UUID], tier: Int, drawn: CGFloat = 0, onScreen: Set<UUID> = [], container: ModelContainer) {
         if !loggedFirst { loggedFirst = true; GridLog.line("first cards placed=\(ids.count) tier=\(tier) batch=\(Self.batch) budget=\(Self.budget >> 20)MB") }
         inView = ids
         inViewSet = Set(ids)
@@ -2572,7 +2593,8 @@ final class TimeGridCovers {
             for id in ids where onScreen.contains(id) {
                 let s = slots[id]
                 if s?.none == true || failedAt[id] != nil || waitUntil[id] != nil { continue }
-                if s?.image == nil { blank += 1 } else if (s?.px ?? 0) < tier { soft += 1 }
+                // soft: the picture is narrower than the card is drawn (really low-res)
+                if s?.image == nil { blank += 1 } else if CGFloat(s?.image?.width ?? 0) < drawn - 1 && (s?.px ?? 0) < tier { soft += 1 }
             }
             audit.frames += 1
             audit.maxBlank = max(audit.maxBlank, blank)
@@ -2909,6 +2931,10 @@ extension TimeGridView {
     func gridBenchWait() async {
         guard ProcessInfo.processInfo.arguments.contains("-gridBench") else { return }
         try? await Task.sleep(for: .seconds(4))
+        if ProcessInfo.processInfo.arguments.contains("-gridBenchAll") {
+            benchStep = 100
+            try? await Task.sleep(for: .seconds(12))
+        }
         benchStep = 1
         await waitSharp("A")
         benchStep = 2
@@ -2949,14 +2975,25 @@ extension TimeGridView {
         let kNear = 160 / TimeGridView.col   // a column 160 pt wide
         let kClose = size.width * 0.9 / TimeGridView.col
         switch step {
+        case 100:
+            libraryWindow?.loadAll()
+            GridLog.line("bench loading the whole library (\(items.count) loaded)")
         case 1:
             full = nil
             filled = false
-            guard let newest = layout.cards.indices.max(by: { layout.cards[$0].date < layout.cards[$1].date }) else { return }
+            // -gridBenchAll: the busiest week of the whole library; else the newest save.
+            let all = ProcessInfo.processInfo.arguments.contains("-gridBenchAll")
+            var pick: Int?
+            if all {
+                var perWeek: [Int: [Int]] = [:]
+                for i in layout.cards.indices { perWeek[Int(layout.cards[i].date.timeIntervalSince1970 / 604_800), default: []].append(i) }
+                pick = perWeek.values.max(by: { $0.count < $1.count })?.first
+            }
+            guard let newest = pick ?? layout.cards.indices.max(by: { layout.cards[$0].date < layout.cards[$1].date }) else { return }
             let r = layout.cards[newest].rect
             interrupt()
             cam = .centred(on: CGPoint(x: r.midX, y: r.midY), k: kNear, size: size)
-            GridLog.line("bench A start k=\(kNear) column_pt=160 cards=\(layout.cards.count)")
+            GridLog.line("bench A start k=\(kNear) column_pt=160 cards=\(layout.cards.count) items=\(items.count) all=\(all)")
         case 2, 4, 6:
             covers.audit = .init(on: true)
             var c = cam
