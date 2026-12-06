@@ -378,7 +378,10 @@ extension FolderSources {
         for loc in locs {
             guard let root = roots[loc.folderID], let rel = relativePath(loc, root: root) else { continue }
             let file = root.appendingPathComponent(rel)
-            let media = FolderFiles.read(file).flatMap { FolderWriter.readCopy($0.text) }.map { Self.mediaFiles(of: $0, at: rel) } ?? []
+            let copy = FolderFiles.read(file).flatMap { FolderWriter.readCopy($0.text) }
+            var media = copy.map { Self.mediaFiles(of: $0, at: rel) } ?? []
+            // A PDF or video item: deleting it in Stello deletes its file too (to .trash, like its pictures).
+            if let own = copy?.header["meta"]?["file"]?.string, Self.isOwnFile(own) { media.append(own) }
             do {
                 try FolderFiles.move(file, to: root.appendingPathComponent(FolderWriter.trashPath(rel)))
                 for m in media { try? FolderFiles.move(root.appendingPathComponent(m), to: root.appendingPathComponent(FolderWriter.trashPath(m))) }
@@ -466,6 +469,11 @@ extension FolderSources {
     }
 
     /// Folder-relative media files a copy's images point at (media/… only).
+    /// A `meta.file` path that stays inside the folder and names a PDF or video.
+    nonisolated static func isOwnFile(_ path: String) -> Bool {
+        !path.hasPrefix("/") && !path.split(separator: "/").contains("..") && FolderIngest.fileType(path) != nil
+    }
+
     nonisolated static func mediaFiles(of copy: FolderWriter.Copy, at rel: String) -> [String] {
         var out: [String] = []
         for img in copy.header["images"]?.array ?? [] {

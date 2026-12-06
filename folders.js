@@ -93,6 +93,25 @@
     return !!name && !name.startsWith('.') && /\.(md|markdown|txt|webloc|url|csv|html?)$/i.test(name);
   }
 
+  /** PDFs and videos: each one is an item itself (folder-ingest.js `fileType`), never read as text. */
+  const MEDIA_FILE = /\.(pdf|mp4|mov|m4v)$/i;
+  function mediaFile(name) {
+    return !!name && !String(name).split('/').pop().startsWith('.') && MEDIA_FILE.test(name);
+  }
+  /** A `meta.file` path inside the folder that names a PDF or video. */
+  function ownFile(path) {
+    const p = String(path || '');
+    return !!p && !p.startsWith('/') && !p.split('/').includes('..') && mediaFile(p);
+  }
+
+  /** A PDF or video item's place in its folder (`meta.file`), or null. */
+  function fileOf(item) {
+    let m = item && item.metadata;
+    if (typeof m === 'string') { try { m = JSON.parse(m); } catch { m = null; } }
+    const f = m && typeof m === 'object' ? m.file : null;
+    return typeof f === 'string' && ownFile(f) ? f : null;
+  }
+
   /** The folder that takes new saves: the one marked, else the oldest-added. */
   function savesFolder(folders) {
     const ordered = folders.slice().sort((a, b) => (a.addedAt || 0) - (b.addedAt || 0));
@@ -146,7 +165,7 @@
     return `${d} day${d === 1 ? '' : 's'} ago`;
   }
 
-  const pure = { headerId, headerEntity, isLibraryId, countItems, ingestFile, savesFolder, skipDir, buildLookup, agoLabel };
+  const pure = { headerId, headerEntity, isLibraryId, countItems, ingestFile, mediaFile, ownFile, fileOf, savesFolder, skipDir, buildLookup, agoLabel };
   if (typeof window === 'undefined') {
     if (typeof module !== 'undefined') module.exports = pure;
     return;
@@ -434,17 +453,21 @@
     const changed = new Set();
     let pending = [];
     const maybeFound = (path, file) => {
-      if (!ingest || file.size > 20 * 1024 * 1024) return;
+      const media = mediaFile(path);
+      if (!ingest || (!media && file.size > 20 * 1024 * 1024)) return;
       const old = prevFound[path];
       if (old && old.mtime === file.lastModified && old.size === file.size && !old.stale) { found[path] = old; return; }
       found[path] = { mtime: file.lastModified, size: file.size, links: (old && old.links) || [], stale: true };
       if (old && old.self) found[path].self = old.self;
+      if (old && old.file) found[path].file = old.file;
     };
     let waitingOnICloud = 0;
     const flush = async () => {
       const batch = pending; pending = [];
       await Promise.all(batch.map(async ({ path, handle }) => {
         try {
+          // A PDF or video: only its size and date (the Safari stand-in never reads its bytes here).
+          if (mediaFile(path)) { maybeFound(path, handle.stat ? handle.stat() : await handle.getFile()); return; }
           const file = await handle.getFile();
           if (!/\.md$/i.test(path)) { maybeFound(path, file); return; }
           const old = prev[path];
@@ -491,7 +514,7 @@
       for await (const [name, handle] of dir.entries()) {
         if (handle.kind === 'directory') {
           if (!skipDir(name)) await walk(handle, `${prefix}${name}/`);
-        } else if ((/\.md$/i.test(name) && !name.startsWith('.')) || (ingest && ingestFile(name))) {
+        } else if ((/\.md$/i.test(name) && !name.startsWith('.')) || (ingest && (ingestFile(name) || mediaFile(name)))) {
           pending.push({ path: `${prefix}${name}`, handle });
           if (pending.length >= (folder.handle.batchSize || 48)) await flush();
         }
@@ -506,7 +529,13 @@
         delete broken[path];
       }
       for (const path of Object.keys(unread)) if (!files[path]) delete unread[path];
-      indexes[folderId] = { id: folderId, files, found, unread, broken };
+      // PDFs and videos that left their place: kept so a renamed or moved one keeps its item.
+      const gone = { ...((indexes[folderId] && indexes[folderId].gone) || {}) };
+      if (ingest) {
+        for (const [path, rec] of Object.entries(prevFound)) if (rec && rec.file && !found[path]) gone[path] = { mtime: rec.mtime, size: rec.size, file: rec.file };
+        for (const path of Object.keys(gone)) if (found[path]) delete gone[path];
+      }
+      indexes[folderId] = { id: folderId, files, found, unread, broken, gone };
       folder.count = countItems(files);
       folder.scannedAt = Date.now();
       folder.status = 'granted';
@@ -716,6 +745,24 @@
     if (!folder || !folder.handle) return null;
     try { return await (await fileAt(folder.handle, m.file)).getFile(); } catch { return null; }
   }
+  /**
+   * A PDF or video item's own file, for the detail view to page through or play: a File,
+   * or null when no added folder holds it (moved away, or no access yet). Looked for in the
+   * folders holding the item's Stello file, oldest-added first.
+   */
+  async function itemFile(item) {
+    const rel = fileOf(item);
+    if (!rel) return null;
+    const near = copiesOf(item.id).map((l) => l.folderId);
+    const order = [...new Set([...near, ...folders.map((f) => f.id)])];
+    for (const id of order) {
+      const folder = folders.find((f) => f.id === id);
+      if (!folder || !folder.handle) continue;
+      try { return await (await fileAt(folder.handle, rel)).getFile(); } catch { /* not in this one */ }
+    }
+    return null;
+  }
+
   /** Pictures that couldn't be read (no access yet) are tried again after a good read. */
   function retryPics() {
     for (const [k, v] of picUrls) if (!v) picUrls.delete(k);
@@ -850,16 +897,39 @@
       const I = await ingestLib();
       const byKey = new Map();
       const ids = new Set();
+      const byFile = new Map();   // a PDF or video's place in this folder → its item
       for (const it of host.items()) {
         if (!it || !it.id) continue;
         ids.add(String(it.id).toLowerCase());
         if (it.source_url) byKey.set(I.normaliseUrl(it.source_url), it.id);
+        const f = fileOf(it);
+        if (f) byFile.set(f, String(it.id).toLowerCase());
       }
+      const moves = [];
       const now = new Date().toISOString();
       const fresh = new Map();
       const undo = [];
       const notes = [];
       for (const [path, rec] of stale) {
+        // A PDF or video is an item itself: never read, only placed.
+        if (I.fileType(path)) {
+          let id = byFile.get(path);
+          if (!id) {
+            // Renamed or moved: the same size and date as one that left its place.
+            const g = Object.entries(ix.gone || {}).find(([, x]) => x && x.size === rec.size && x.mtime === rec.mtime && ids.has(x.file));
+            if (g) { id = g[1].file; delete ix.gone[g[0]]; moves.push({ id, path }); }
+          }
+          if (!id) {
+            id = await I.fileItemId(path);
+            // One whose item was deleted in Stello stays deleted.
+            const deleted = rec.file && !ids.has(rec.file);
+            if (!deleted && !ids.has(id) && !fresh.has(id)) fresh.set(id, I.fileItem(path, { id, modified: rec.mtime, now }));
+            if (deleted) id = rec.file;
+          }
+          undo.push([path, rec]);
+          ix.found[path] = { mtime: rec.mtime, size: rec.size, links: [], file: id };
+          continue;
+        }
         const r = await readText(folder.handle, path);
         if (!r) continue;
         // A note with real writing of its own is an item itself (its links still are too).
@@ -913,6 +983,8 @@
         } catch (e) { console.warn('[folders] could not add details to a note', path, e); }
       }
       if (rows.length) { made += rows.length; host.added(rows); }
+      // Renamed or moved PDFs and videos: their items follow (written like any edit).
+      for (const m of moves) if (host.moved) host.moved(m.id, m.path);
       folder.count = countItems(ix.files);
       await put('indexes', ix);
       await saveFolder(folder);
@@ -1247,6 +1319,9 @@
             for (const seg of String(img.file).split('/')) { if (seg === '..') parts.pop(); else if (seg && seg !== '.') parts.push(seg); }
             if (parts[0] === 'media') media.add(parts.join('/'));
           }
+          // A PDF or video item: deleting it in Stello deletes its file too (to .trash, like its pictures).
+          const own = copy && copy.header.meta && copy.header.meta.file;
+          if (typeof own === 'string' && ownFile(own)) media.add(own);
           await moveFile(folder.handle, l.path, W.trashPath(l.path));
           for (const m of media) { try { await moveFile(folder.handle, m, W.trashPath(m)); } catch { /* already gone */ } }
           delete indexes[folder.id].files[l.path];
@@ -1568,6 +1643,6 @@
     readCanvasFiles, readCanvasFile, writeCanvasFile, trashCanvasFile, canWriteCanvases, itemPath,
     get supported() { return supported; }, get fromApp() { return fromApp; }, detect, appProblem: () => appProblem, load, list, add, replace, remove, reconnect, rescan: scan, foldersFor, agoLabel,
     setSavesFolder, itemChanged, itemDeleted, syncLibrary, setLibrary, setIngest,
-    holds, state, putBack, plainFiles, heldVersion: () => heldVersion, items, itemsVersion: () => itemsVersion, pic, picFile, putPicture, readProfile, writeProfile, unsaved: unsavedState, retryUnsaved,
+    holds, state, putBack, plainFiles, itemFile, fileOf, heldVersion: () => heldVersion, items, itemsVersion: () => itemsVersion, pic, picFile, putPicture, readProfile, writeProfile, unsaved: unsavedState, retryUnsaved,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

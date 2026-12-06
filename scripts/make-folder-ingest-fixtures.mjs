@@ -8,7 +8,7 @@
  * Review the diff of the JSON before committing: it is the expected output.
  */
 import { writeFileSync } from 'node:fs';
-import { readLinks, linkItemId, linkChange, ingestType, ownWords, isWrittenNote, noteItemId, noteItem } from '../src/lib/folder-ingest.js';
+import { readLinks, linkItemId, linkChange, ingestType, ownWords, isWrittenNote, noteItemId, noteItem, fileType, fileItemId, fileItem } from '../src/lib/folder-ingest.js';
 
 const NOW = '2026-11-28T09:00:00.000Z';
 const MODIFIED = Date.parse('2025-11-28T08:00:00.000Z');
@@ -42,6 +42,10 @@ const files = [
   { path: 'Binary.webloc', text: 'bplist00Ñ\u0001\u0002SURL_\u0010\u0018https://binary.example/p\u0008\u000b' },
   { path: 'Shortcut.url', text: '[InternetShortcut]\r\nURL=https://foo.com/bar\r\n' },
   { path: 'image.png', text: '' },
+  // PDFs and videos: the file is the item (Stello file in items/, meta.file points at it).
+  { path: 'Docs/Annual report_2025.pdf', text: '' },
+  { path: 'Clips/Walk by the river.MOV', text: '' },
+  { path: 'Clips/.hidden.mp4', text: '' },
   // Written notes: about 50 words or more of the person's own writing make the note an item.
   { path: 'Journal/Trip to Kyoto.md', text: [
     '---', 'title: "Kyoto, spring"', 'tags: [travel, Japan, "#temples"]', 'aliases:', '  - Kyoto trip', "created: '2024-03-02'", 'cssclass: wide', '---',
@@ -70,7 +74,10 @@ for (const f of files) {
   const noteId = await noteItemId(f.path);
   const n = written ? noteItem(f.path, f.text, { id: noteId, modified: MODIFIED, now: NOW }) : null;
   const note = { words: ownWords(f.text), written, item: n && { id: n.id, extra: n.extra, body: n.body, change: n.change } };
-  cases.push({ ...f, modified: MODIFIED, now: NOW, expect: { type: ingestType(f.path), links, items, note } });
+  const ft = fileType(f.path);
+  const fileId = ft ? await fileItemId(f.path) : null;
+  const file = { type: ft, item: ft ? fileItem(f.path, { id: fileId, modified: MODIFIED, now: NOW }) : null };
+  cases.push({ ...f, modified: MODIFIED, now: NOW, expect: { type: ingestType(f.path), links, items, note, file } });
 }
 
 const json = JSON.stringify({ cases });

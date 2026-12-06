@@ -10,7 +10,9 @@
  *   .webloc, .url          the one link; the file name as its title
  *   CSV                    the URL column, plus title, tags, notes, folder and date columns when found
  *   Bookmarks HTML         every link, with its folders as tags and the saved date
- * Images and PDFs come in the next chunk.
+ *   PDF, video (.mp4 .mov .m4v)  the file itself is one item (Arjun, Dec 6 2026): its Stello
+ *                          file goes in items/<year>/<month>/ with `meta.file` pointing at it
+ *                          (folder-relative). The file is never read, moved or changed.
  *
  * Collections are retired, so headings and bookmark folders become subject tags.
  * Nothing here calls AI or reads a page (import speed rule): a new link is a plain link
@@ -22,6 +24,9 @@
  *   linkChange(link, { id, now })    a /api/sync/push change for a new item
  *   isWrittenNote(path, text)        a Markdown note with NOTE_WORDS+ words of its own writing
  *   noteItem(path, text, { id, ... }) that note as an item, or null when its file is left alone
+ *   fileType(path)                   'pdf' | 'video' | null: files that are items themselves
+ *   fileItemId(path)                 a PDF or video's item id, from where it was first found
+ *   fileItem(path, { id, modified, now })  that file as a new item (a /api/sync/push change)
  */
 import { normaliseUrl } from './folder-v2.js';
 
@@ -41,6 +46,17 @@ export function ingestType(path) {
   if (!name || name.startsWith('.')) return null;
   const m = /\.([a-z0-9]+)$/i.exec(name);
   return (m && TYPES[m[1].toLowerCase()]) || null;
+}
+
+/** PDFs and videos: each file is an item of its own (never read as text). */
+const FILE_TYPES = { pdf: 'pdf', mp4: 'video', mov: 'video', m4v: 'video' };
+
+/** 'pdf' | 'video' for a file that is an item itself, else null. */
+export function fileType(path) {
+  const name = String(path || '').split('/').pop();
+  if (!name || name.startsWith('.')) return null;
+  const m = /\.([a-z0-9]+)$/i.exec(name);
+  return (m && FILE_TYPES[m[1].toLowerCase()]) || null;
 }
 
 /** Stello's own files in a folder: never read as the person's files. */
@@ -403,6 +419,15 @@ export function noteItemId(path) {
   return digestId(`stello-note\n${path}`);
 }
 
+/**
+ * A PDF or video's item id, from its place in the folder when Stello first found it (the
+ * same on every device). A renamed or moved file keeps its item: the apps follow it by its
+ * size and date and change `meta.file`, never the id.
+ */
+export function fileItemId(path) {
+  return digestId(`stello-file\n${path}`);
+}
+
 /** "Future-facing fonts" → "future-facing-fonts-4c9f18". */
 export function linkSlug(title, id) {
   const base = tagSlug(title).slice(0, 60).replace(/-+$/g, '') || 'item';
@@ -603,6 +628,42 @@ export function noteItem(path, text, { id, modified = null, now }) {
         snippets: [],
         metadata: null,
       },
+    },
+  };
+}
+
+// ── PDFs and videos ─────────────────────────────────────────────────────────
+
+/**
+ * A PDF or video in the folder → its new item, as a /api/sync/push change, or null when the
+ * file isn't one. Title = the file name; date = the file's date; `meta.file` = where it is
+ * in the folder. No AI and no reading of the file here (import speed rule).
+ */
+export function fileItem(path, { id, modified = null, now }) {
+  const type = fileType(path);
+  if (!type) return null;
+  const title = (fileTitle(path) || (type === 'pdf' ? 'PDF' : 'Video')).slice(0, 300);
+  const iso = modified ? new Date(modified).toISOString() : now;
+  return {
+    id,
+    full: true,
+    clock: Date.parse(now),
+    fields: {
+      slug: linkSlug(title, id),
+      title,
+      source_url: null,
+      domain: null,
+      summary: null,
+      body_markdown: null,
+      status: 'active',
+      needs_review: false,
+      kind: type,
+      enrichment_status: 'done',
+      added_at: iso,
+      tags: [{ tag: type, category: 'format', weight: NOTE_TAG_WEIGHT }],
+      images: [],
+      snippets: [],
+      metadata: { file: String(path) },
     },
   };
 }

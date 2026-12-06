@@ -221,7 +221,7 @@
   // ---------- Kind: one row of kinds, side by side ----------
   // Each kind is a box of columns, newest first: a column per month (split when a month
   // holds more than the box's height), the biggest kind on the left.
-  const kindName = it => { const k = it.kind || (it.source_url ? 'website' : 'note'); return k === 'link' ? 'Website' : k.charAt(0).toUpperCase() + k.slice(1); };
+  const kindName = it => { const k = it.kind || (it.source_url ? 'website' : 'note'); return k === 'link' ? 'Website' : k === 'pdf' ? 'PDF' : k.charAt(0).toUpperCase() + k.slice(1); };
   function kindLayout() {
     const base = Lcal, by = new Map();
     for (const it of App.items()) {
@@ -622,8 +622,8 @@
     root.classList.toggle('full', on); html.classList.toggle('tg-full', on);
     if (on) { closeMenu(); stopIdle(); } else poke();
   }
-  function enterFull() { if (!zoomed || zoomed.full) return; setFull(true); go(fullCam(), false, 420); }
-  function exitFull() { if (!zoomed || !zoomed.full) return; setFull(false); go(detailCam(), false, 420); }
+  function enterFull() { if (!zoomed || zoomed.full) return; setFull(true); go(fullCam(), false, 420, placeFileView); }
+  function exitFull() { if (!zoomed || !zoomed.full) return; setFull(false); go(detailCam(), false, 420, placeFileView); }
   // A zoom in the full view (pinch, trackpad, ctrl-wheel). raw is the scale the fingers
   // ask for; under the fit it moves less and less (friction).
   let fz = null;   // the zoom under way: { armed } once it has passed the line out
@@ -657,6 +657,7 @@
   function refit() {   // the window or the details panel changed size
     if (!zoomed) return;
     go(zoomed.full ? fullCam() : detailCam(), true);
+    placeFileView();
   }
   // The Stello card opens like a save: it fits the detail view's box
   function fillStello(instant) {
@@ -683,6 +684,45 @@
     const img = r.el.querySelector('img'), p = shownImg.get(c.it.slug);
     if (img) img.src = App.pic(on && p ? p.path : c.it.image_path);
   }
+  // ---------- PDFs and videos (Dec 6 2026): paged through or played in the detail view ----------
+  // The file opens straight from the folder over the detail view's box (the whole window in
+  // the full view): the browser's own PDF viewer, or a video player with its controls.
+  let fileView = null;   // { slug, el, url }
+  const F_ = () => window.StelloFolders;
+  const isFileItem = it => !!(it && (it.kind === 'pdf' || it.kind === 'video') && F_() && F_().fileOf && F_().fileOf(it));
+  function placeFileView() {
+    if (!fileView) return;
+    const B = zoomed && zoomed.full ? { l: 0, t: 0, r: VW, b: VH } : detailBox();
+    Object.assign(fileView.el.style, { left: B.l + 'px', top: B.t + 'px', width: Math.max(0, B.r - B.l) + 'px', height: Math.max(0, B.b - B.t) + 'px' });
+  }
+  function hideFileView() {
+    if (!fileView) return;
+    const v = fileView.el.querySelector('video'); if (v) v.pause();
+    fileView.el.remove(); if (fileView.url) URL.revokeObjectURL(fileView.url);
+    fileView = null;
+  }
+  async function showFileView(it) {
+    if (fileView && fileView.slug === it.slug) { placeFileView(); return; }
+    hideFileView();
+    if (!isFileItem(it)) return;
+    const el = document.createElement('div');
+    el.className = 'tg-file'; el.setAttribute('role', 'region'); el.setAttribute('aria-label', it.kind === 'pdf' ? 'PDF' : 'Video');
+    el.innerHTML = '<div class="tg-file-note">Opening…</div>';
+    const mine = fileView = { slug: it.slug, el, url: null };
+    root.appendChild(el); placeFileView();
+    let file = null; try { file = await F_().itemFile(it); } catch { file = null; }
+    if (fileView !== mine) return;   // another save opened meanwhile
+    if (!file) { el.innerHTML = '<div class="tg-file-note">This file isn’t in your folders anymore, or Stello can’t open it here.</div>'; return; }
+    const type = it.kind === 'pdf' ? 'application/pdf' : (file.type || 'video/mp4');
+    const blob = file.type === type ? file : new Blob([file], { type });
+    mine.url = URL.createObjectURL(blob);
+    if (it.kind === 'pdf') {
+      el.innerHTML = `<iframe title="${esc(it.title || 'PDF')}" src="${mine.url}"></iframe>`;
+    } else {
+      el.innerHTML = `<video controls playsinline preload="metadata" src="${mine.url}"></video>`;
+      el.querySelector('video').addEventListener('error', () => { if (fileView === mine) el.innerHTML = '<div class="tg-file-note">This browser can’t play this video.</div>'; });
+    }
+  }
   function fillItem(i, instant, full) {
     const c = L && L.cards[i]; if (!c) return;
     const wasFull = zoomed && zoomed.i >= 0;
@@ -694,7 +734,8 @@
     setZoomEl(i, true); itemTop(); writeURL(c.it.slug, !wasFull);
     if (App.openSlug && App.openSlug() && App.openSlug() !== c.it.slug) App.openItem(c.it.slug);   // the details panel follows
     syncActs();
-    go(full ? fullCam() : detailCam(), instant);
+    hideFileView();
+    go(full ? fullCam() : detailCam(), instant, 640, () => { if (zoomed && zoomed.i === i) showFileView(c.it); });
   }
   // Detail view: the toolbar and the bottom bar hide after 4 s with no pointer movement,
   // touch or key (Arjun, Nov 30 2026); any of those brings them back.
@@ -707,7 +748,7 @@
   function stopIdle() { clearTimeout(idleT); html.classList.remove('tg-idle'); }
   function leaveItem() {   // back to the calendar, the camera where it is
     if (!zoomed || zoomed.i < 0) return;
-    stopIdle();
+    stopIdle(); hideFileView();
     setZoomEl(zoomed.i, false); setFull(false);
     zoomed = null; root.classList.remove('filled', 'fc'); html.classList.remove('tg-fc'); shown = '';
     if (App.openSlug && App.openSlug()) App.closeItem();

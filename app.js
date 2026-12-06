@@ -401,7 +401,7 @@
     if (F0) {
       F0.setLibrary({
         items: () => allItems, push: acceptNewItems, added: addFolderItems,
-        update: applyFolderEdits, addFiles: addItemsFromFiles,
+        update: applyFolderEdits, addFiles: addItemsFromFiles, moved: fileMoved,
         known: (id) => slugById.has(id),   // items this browser has shown before
       });
     }
@@ -520,6 +520,18 @@
   async function acceptNewItems(changes) {
     const have = new Set(allItems.map(i => String(i.id).toLowerCase()));
     return { results: changes.map(c => ({ id: c.id, status: have.has(String(c.id).toLowerCase()) ? 'skipped' : 'applied' })) };
+  }
+
+  /** A PDF or video renamed or moved in its folder: its item follows (`meta.file`), written like an edit. */
+  function fileMoved(id, path) {
+    const item = allItems.find(i => String(i.id).toLowerCase() === String(id).toLowerCase());
+    if (!item) return;
+    let m = item.metadata;
+    if (typeof m === 'string') { try { m = JSON.parse(m); } catch { m = null; } }
+    const meta = { ...(m && typeof m === 'object' ? m : {}), file: path };
+    const next = normalizeItem({ ...item, metadata: typeof item.metadata === 'string' ? JSON.stringify(meta) : meta });
+    setItem(item.slug, next);
+    folderWrite(next);
   }
 
   /** Items made from a folder's own files: into the grid at their dates, then written like any save. */
@@ -1071,7 +1083,7 @@
     typeface: 'text-aa', website: 'globe', individual: 'user', studio: 'users-three',
     foundry: 'text-t', place: 'map-pin', music: 'music-note', product: 'shopping-bag',
     post: 'chat-circle-text', book: 'book-open', course: 'graduation-cap', article: 'article',
-    tool: 'globe', resource: 'stack',
+    tool: 'globe', resource: 'stack', pdf: 'file-text', video: 'play',
   };
   // Tool / Resource with metadata → its subtype glyph; null for other kinds.
   function glyphTileFor(item) {

@@ -20,6 +20,26 @@ test('every sample file gives the expected links, ids and new items', async () =
   }
 });
 
+test('PDFs and videos: each file is an item, meta.file points at it, the same id on every device', async () => {
+  const I = await lib;
+  let seen = 0;
+  for (const c of fixtures.cases) {
+    const want = c.expect.file;
+    assert.strictEqual(I.fileType(c.path), want.type, c.path);
+    if (!want.type) { assert.strictEqual(want.item, null, c.path); continue; }
+    seen++;
+    const id = await I.fileItemId(c.path);
+    assert.deepStrictEqual(I.fileItem(c.path, { id, modified: c.modified, now: c.now }), want.item, c.path);
+    assert.strictEqual(want.item.fields.metadata.file, c.path);
+    assert.strictEqual(want.item.fields.kind, want.type);
+  }
+  assert.strictEqual(seen, 2);
+  // Never read as text for links, and hidden files are skipped.
+  assert.strictEqual(I.ingestType('a.pdf'), null);
+  assert.strictEqual(I.fileType('Clips/.hidden.mp4'), null);
+  assert.strictEqual(I.fileType('x.webm'), null);
+});
+
 test('written notes: about 50 words of own writing make the note an item, details kept', async () => {
   const I = await lib;
   for (const c of fixtures.cases) {

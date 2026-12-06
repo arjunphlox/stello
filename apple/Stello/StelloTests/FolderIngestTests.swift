@@ -74,6 +74,32 @@ final class FolderIngestTests: XCTestCase {
         }
     }
 
+    func testPDFsAndVideosMatchTheWeb() throws {
+        var seen = 0
+        for c in cases {
+            let path = c["path"]!.string!
+            let want = c["expect"]!["file"]!
+            XCTAssertEqual(I.fileType(path), want["type"]?.string, path)
+            guard want["type"]?.string != nil else { continue }
+            seen += 1
+            let id = I.fileItemID(path)
+            let modified = Date(timeIntervalSince1970: (c["modified"]?.number ?? 0) / 1000)
+            let n = try XCTUnwrap(I.fileItem(path: path, id: id, modified: modified, now: c["now"]!.string!), path)
+            let item = want["item"]!
+            XCTAssertEqual(id.uuidString.lowercased(), item["id"]?.string, path)
+            let fields = item["fields"]!
+            XCTAssertEqual(n.slug, fields["slug"]?.string, path)
+            XCTAssertEqual(n.title, fields["title"]?.string, path)
+            XCTAssertEqual(n.kind, fields["kind"]?.string, path)
+            XCTAssertEqual(n.addedAt, fields["added_at"]?.string, path)
+            XCTAssertEqual(n.file, fields["metadata"]?["file"]?.string, path)
+            XCTAssertEqual(I.metaFile(n.metadataJSON), path)
+        }
+        XCTAssertEqual(seen, 2)
+        XCTAssertNil(I.ingestType("a.pdf"))
+        XCTAssertEqual(I.metaFile(I.movingFile("{\"file\":\"a.pdf\",\"x\":1}", to: "B/a.pdf")), "B/a.pdf")
+    }
+
     func testOneLinkOneIDWhateverItsTrackingBits() {
         let a = I.readLinks(path: "a.md", text: "https://www.Example.com/x/?utm_source=a#top", modified: nil)
         let b = I.readLinks(path: "b.csv", text: "url\nhttp://example.com/x\n", modified: nil)

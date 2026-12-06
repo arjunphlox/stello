@@ -309,6 +309,10 @@
      "words": 21,
      "written": false,
      "item": null
+    },
+    "file": {
+     "type": null,
+     "item": null
     }
    }
   },
@@ -360,6 +364,10 @@
     "note": {
      "words": 4,
      "written": false,
+     "item": null
+    },
+    "file": {
+     "type": null,
      "item": null
     }
    }
@@ -473,6 +481,10 @@
      "words": 21,
      "written": false,
      "item": null
+    },
+    "file": {
+     "type": null,
+     "item": null
     }
    }
   },
@@ -538,6 +550,10 @@
     "note": {
      "words": 9,
      "written": false,
+     "item": null
+    },
+    "file": {
+     "type": null,
      "item": null
     }
    }
@@ -624,6 +640,10 @@
     "note": {
      "words": 4,
      "written": false,
+     "item": null
+    },
+    "file": {
+     "type": null,
      "item": null
     }
    }
@@ -731,6 +751,10 @@
      "words": 56,
      "written": false,
      "item": null
+    },
+    "file": {
+     "type": null,
+     "item": null
     }
    }
   },
@@ -746,6 +770,10 @@
     "note": {
      "words": 8,
      "written": false,
+     "item": null
+    },
+    "file": {
+     "type": null,
      "item": null
     }
    }
@@ -799,6 +827,10 @@
      "words": 13,
      "written": false,
      "item": null
+    },
+    "file": {
+     "type": null,
+     "item": null
     }
    }
   },
@@ -850,6 +882,10 @@
     "note": {
      "words": 2,
      "written": false,
+     "item": null
+    },
+    "file": {
+     "type": null,
      "item": null
     }
    }
@@ -903,6 +939,10 @@
      "words": 2,
      "written": false,
      "item": null
+    },
+    "file": {
+     "type": null,
+     "item": null
     }
    }
   },
@@ -918,6 +958,128 @@
     "note": {
      "words": 0,
      "written": false,
+     "item": null
+    },
+    "file": {
+     "type": null,
+     "item": null
+    }
+   }
+  },
+  {
+   "path": "Docs/Annual report_2025.pdf",
+   "text": "",
+   "modified": 1764316800000,
+   "now": "2026-11-28T09:00:00.000Z",
+   "expect": {
+    "type": null,
+    "links": [],
+    "items": [],
+    "note": {
+     "words": 0,
+     "written": false,
+     "item": null
+    },
+    "file": {
+     "type": "pdf",
+     "item": {
+      "id": "1aad3177-37db-855d-9ca7-c5507832c1a0",
+      "full": true,
+      "clock": 1795856400000,
+      "fields": {
+       "slug": "annual-report-2025-1aad31",
+       "title": "Annual report 2025",
+       "source_url": null,
+       "domain": null,
+       "summary": null,
+       "body_markdown": null,
+       "status": "active",
+       "needs_review": false,
+       "kind": "pdf",
+       "enrichment_status": "done",
+       "added_at": "2025-11-28T08:00:00.000Z",
+       "tags": [
+        {
+         "tag": "pdf",
+         "category": "format",
+         "weight": 0.9
+        }
+       ],
+       "images": [],
+       "snippets": [],
+       "metadata": {
+        "file": "Docs/Annual report_2025.pdf"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "path": "Clips/Walk by the river.MOV",
+   "text": "",
+   "modified": 1764316800000,
+   "now": "2026-11-28T09:00:00.000Z",
+   "expect": {
+    "type": null,
+    "links": [],
+    "items": [],
+    "note": {
+     "words": 0,
+     "written": false,
+     "item": null
+    },
+    "file": {
+     "type": "video",
+     "item": {
+      "id": "f998c95b-7f9b-809f-aaad-6bf8a365dff1",
+      "full": true,
+      "clock": 1795856400000,
+      "fields": {
+       "slug": "walk-by-the-river-f998c9",
+       "title": "Walk by the river",
+       "source_url": null,
+       "domain": null,
+       "summary": null,
+       "body_markdown": null,
+       "status": "active",
+       "needs_review": false,
+       "kind": "video",
+       "enrichment_status": "done",
+       "added_at": "2025-11-28T08:00:00.000Z",
+       "tags": [
+        {
+         "tag": "video",
+         "category": "format",
+         "weight": 0.9
+        }
+       ],
+       "images": [],
+       "snippets": [],
+       "metadata": {
+        "file": "Clips/Walk by the river.MOV"
+       }
+      }
+     }
+    }
+   }
+  },
+  {
+   "path": "Clips/.hidden.mp4",
+   "text": "",
+   "modified": 1764316800000,
+   "now": "2026-11-28T09:00:00.000Z",
+   "expect": {
+    "type": null,
+    "links": [],
+    "items": [],
+    "note": {
+     "words": 0,
+     "written": false,
+     "item": null
+    },
+    "file": {
+     "type": null,
      "item": null
     }
    }
@@ -1032,6 +1194,10 @@
        }
       }
      }
+    },
+    "file": {
+     "type": null,
+     "item": null
     }
    }
   },
@@ -1084,6 +1250,10 @@
      "words": 5,
      "written": false,
      "item": null
+    },
+    "file": {
+     "type": null,
+     "item": null
     }
    }
   },
@@ -1099,6 +1269,10 @@
     "note": {
      "words": 52,
      "written": true,
+     "item": null
+    },
+    "file": {
+     "type": null,
      "item": null
     }
    }
@@ -1148,6 +1322,10 @@
        }
       }
      }
+    },
+    "file": {
+     "type": null,
+     "item": null
     }
    }
   },
@@ -1163,6 +1341,10 @@
     "note": {
      "words": 112,
      "written": false,
+     "item": null
+    },
+    "file": {
+     "type": null,
      "item": null
     }
    }
