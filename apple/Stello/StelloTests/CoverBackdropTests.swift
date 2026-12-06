@@ -51,3 +51,31 @@ final class CoverBackdropTests: XCTestCase {
         XCTAssertEqual(pixel(out, 10, 10), [255, 255, 255, 255])
     }
 }
+
+/// Far-zoom thumbnails kept on disk between launches.
+final class ThumbDiskCacheTests: XCTestCase {
+    func testWritesAndReadsBack() throws {
+        let key = "test-\(UUID().uuidString)"
+        let ctx = CGContext(data: nil, width: 8, height: 6, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 8, height: 6))
+        XCTAssertFalse(ThumbDiskCache.has(key))
+        ThumbDiskCache.write(ctx.makeImage()!, key: key)
+        XCTAssertTrue(ThumbDiskCache.has(key))
+        let back = try XCTUnwrap(ThumbDiskCache.read(key))
+        XCTAssertEqual(back.width, 8); XCTAssertEqual(back.height, 6)
+        try? FileManager.default.removeItem(at: ThumbDiskCache.url(key)!)
+    }
+
+    func testFileKeyChangesWithTheFile() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        try Data([1, 2, 3]).write(to: url)
+        let id = UUID()
+        let a = try XCTUnwrap(ThumbDiskCache.fileKey(id, url))
+        try Data([1, 2, 3, 4]).write(to: url)
+        XCTAssertNotEqual(a, ThumbDiskCache.fileKey(id, url))
+        try? FileManager.default.removeItem(at: url)
+    }
+}

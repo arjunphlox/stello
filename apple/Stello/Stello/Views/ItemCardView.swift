@@ -259,6 +259,8 @@ struct ItemCardView: View {
             #endif
             #if os(iOS)
             .contextMenu(menuItems: { cardContextMenu }, preview: { cardPreview })
+            // hold, then move: the picture file comes along (Photos' way; Mac: CanvasDragOutMonitor)
+            .modifier(DragOutModifier(item: item))
             #else
             .contextMenu { cardContextMenu }
             #endif
