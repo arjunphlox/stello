@@ -359,6 +359,7 @@
       img.src = App.pic(zoomed && zoomed.i === i && shownImg.get(c.it.slug) ? shownImg.get(c.it.slug).path : c.it.image_path);
       img.onload = () => {
         const k = c.it.slug;
+        if (A().needsBackdrop && A().needsBackdrop(img)) { img.classList.add('see-through'); backdrop.add(k); }
         // no stored size: the open picture takes its real shape once it loads
         if (!c.it.image_width && !natDim.has(k) && img.naturalWidth) { natDim.set(k, { w: img.naturalWidth, h: img.naturalHeight }); if (zoomed && zoomed.i === i && L.cards[i] === c) { setZoomEl(i, true); go(zoomed.full ? fullCam() : detailCam(), false, 300); } }
         if (bitmaps.has(k) || loading.has(k) || !window.createImageBitmap) return; loading.add(k); createImageBitmap(img, { resizeWidth: BM_W, resizeQuality: 'low' }).then(bm => keepBitmap(k, bm)).catch(() => {}).finally(() => loading.delete(k)); };
@@ -388,6 +389,8 @@
   }
   // Far out: each save paints as a tiny bitmap of its image (colour block until it loads)
   const bitmaps = new Map(), loading = new Set(), BM_CAP = 2500, BM_W = 96;
+  const backdrop = new Set();   // saves whose picture is light and see-through (needsBackdrop)
+  const BACKDROP = '#1d1d1f';
   let loadQ = [], inflight = 0, paintSoon = null;
   function wantBitmap(it) {
     if (!it.has_image || !it.image_path || bitmaps.has(it.slug) || loading.has(it.slug) || !window.createImageBitmap) return;
@@ -395,6 +398,7 @@
   }
   function keepBitmap(k, bm) {
     bitmaps.set(k, bm);
+    if (A().needsBackdrop && A().needsBackdrop(bm)) backdrop.add(k);
     if (bitmaps.size > BM_CAP) { const o = bitmaps.keys().next().value, b = bitmaps.get(o); bitmaps.delete(o); if (b && b.close) b.close(); }
     if (painting && !paintSoon) paintSoon = setTimeout(() => { paintSoon = null; if (painting) render(); }, 120);
   }
@@ -402,11 +406,20 @@
     while (inflight < 10 && loadQ.length) {
       const it = loadQ.pop(); inflight++;
       App.picFile(it.image_path).then(b => b || Promise.reject(404))
-        .then(b => createImageBitmap(b, { resizeWidth: BM_W, resizeQuality: 'low' }))
+        .then(b => createImageBitmap(b.type === 'image/svg+xml' ? svgImage(b) : b, { resizeWidth: BM_W, resizeQuality: 'low' }))
         .then(bm => keepBitmap(it.slug, bm))
         .catch(() => { bitmaps.set(it.slug, null); })
         .finally(() => { inflight--; loading.delete(it.slug); pump(); });
     }
+  }
+  // createImageBitmap can't read an SVG file: it reads the <img> the SVG draws into.
+  function svgImage(blob) {
+    return new Promise((ok, no) => {
+      const u = URL.createObjectURL(blob), im = new Image();
+      im.onload = () => { URL.revokeObjectURL(u); ok(im); };
+      im.onerror = () => { URL.revokeObjectURL(u); no(415); };
+      im.src = u;
+    });
   }
   function paint(want) {
     const dpr = devicePixelRatio || 1;
@@ -419,6 +432,7 @@
       ictx.globalAlpha = matchSet && !matchSet.has(c.it.slug) ? .12 : 1;
       const bm = bitmaps.get(c.it.slug);
       if (bm) {   // cover-crop the bitmap into the card
+        if (backdrop.has(c.it.slug)) { ictx.fillStyle = BACKDROP; ictx.fillRect(x, y, w, h); }
         const r = Math.max(w / bm.width, h / bm.height), sw = w / r, sh = h / r;
         ictx.drawImage(bm, (bm.width - sw) / 2, (bm.height - sh) / 2, sw, sh, x, y, w, h);
       } else {
