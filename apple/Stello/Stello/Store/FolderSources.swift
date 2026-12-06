@@ -81,9 +81,6 @@ final class FolderSources {
     /// Per folder: Stello files that changed since the last read, still to read in full
     /// (`readChanged`). true: take edits; false (a folder's first read): only new items.
     var unread: [UUID: [String: Bool]] = [:]
-    /// Per folder: files opened only for the pictures of items this device lacks them for
-    /// (`findMissingPicturesOnce`); no edits are taken from them.
-    @ObservationIgnored var picturesOnly: [UUID: Set<String>] = [:]
     /// Per folder: Stello files iCloud hasn't downloaded to this device yet. Stello asks for
     /// them and reads the folder again; until then they keep their last known entry.
     private(set) var downloading: [UUID: Int] = [:]
@@ -359,7 +356,6 @@ final class FolderSources {
             }
             if folders[i].ingest == true { ingest(id) }
             readChanged(id)
-            findMissingPicturesOnce(id)
             return
         }
         rebuildLookup()
@@ -372,11 +368,37 @@ final class FolderSources {
         Set(files.values.map(\.id).filter(FolderWriter.isLibraryID)).count
     }
 
+    /// The cover's path in the folder, from its item file's path and the header's `cover`
+    /// (relative to the file). Worked out on the strings only: `standardizedFileURL` asks
+    /// the disk about every folder on the way, and for ~4,500 covers in iCloud Drive that
+    /// held an iPad's launch past its 20 s limit (Dec 6 2026).
+    nonisolated static func coverPath(file: String, cover: String) -> String? {
+        var parts = file.split(separator: "/").dropLast().map(String.init)
+        for part in cover.split(separator: "/") {
+            if part == ".." { guard !parts.isEmpty else { return nil }; parts.removeLast() }
+            else if part != "." { parts.append(String(part)) }
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "/")
+    }
+
     func rebuildLookup() {
         var out: [String: [Location]] = [:]
+        // Cover files, for cards to draw straight from the folder (`FolderCovers`). A file
+        // Stello just wrote has no cover read yet (nil): it keeps the one it had.
+        let coversBefore = FolderCovers.shared.all()
+        var covers: [UUID: URL] = [:]
         for folder in folders.sorted(by: { $0.addedAt < $1.addedAt }) {
             guard let root = roots[folder.id], let files = indexes[folder.id] else { continue }
             for (path, entry) in files {
+                if entry.ent == nil, let uuid = UUID(uuidString: entry.id), covers[uuid] == nil {
+                    if let cover = entry.cover {
+                        if !cover.isEmpty, let rel = Self.coverPath(file: path, cover: cover) {
+                            covers[uuid] = root.appending(path: rel, directoryHint: .notDirectory)
+                        }
+                    } else if let had = coversBefore[uuid] {
+                        covers[uuid] = had
+                    }
+                }
                 var list = out[entry.id, default: []]
                 if !list.contains(where: { $0.folderID == folder.id }) {
                     list.append(Location(folderID: folder.id, name: folder.name,
@@ -398,6 +420,7 @@ final class FolderSources {
             }
         }
         lookup = out
+        FolderCovers.shared.replace(covers)
         held = Set(shownNow().items.map(\.id))
         refreshPlain()
     }
@@ -760,6 +783,9 @@ nonisolated struct FolderIndexEntry: Codable, Equatable, Sendable {
     var size: Int
     /// people/ and places/ files: what matching a name needs.
     var ent: EntityInfo?
+    /// Item files: the header's `cover` (relative to the file), "" when it has none, nil
+    /// when not read yet. Cards draw it straight from the folder (`FolderCovers`).
+    var cover: String?
 
     struct EntityInfo: Codable, Equatable, Sendable {
         var name: String
@@ -813,6 +839,17 @@ nonisolated enum FolderScanner {
             if let v = value("aliases")?.array { aliases = v.compactMap(\.string) }
         }
         return .init(name: name, kind: kind, aliases: aliases)
+    }
+
+    /// The header's `cover` value (a path relative to the file), "" when it has none.
+    static func headerCover(_ text: String) -> String {
+        for raw in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).dropFirst() {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            if line == "---" { break }
+            guard line.hasPrefix("cover:") else { continue }
+            return FolderWriter.parse(String(line.dropFirst(6)).trimmingCharacters(in: .whitespaces))?.string ?? ""
+        }
+        return ""
     }
 
     static func scan(root: URL, previous: [String: FolderIndexEntry]) -> Result {
@@ -892,10 +929,16 @@ nonisolated enum FolderScanner {
             let isEntity = path.hasPrefix("people/") || path.hasPrefix("places/")
             // A written note Stello made into an item: still read for the links it lists.
             let note = ingest ? previousFound[path]?.note : nil
+            // An item file read before covers were kept: its head is read again for the
+            // cover only, without counting it as changed.
+            var coverOnly: FolderIndexEntry?
             if let old = previous[path], old.modified == modified, old.size == size, !(isEntity && old.ent == nil) {
-                out[path] = old
-                if let note, note == old.id { maybeFound(path, modified, size) }
-                continue
+                if isEntity || old.cover != nil {
+                    out[path] = old
+                    if let note, note == old.id { maybeFound(path, modified, size) }
+                    continue
+                }
+                coverOnly = old
             }
             if ingest, let kept = previousFound[path], kept.modified == modified, kept.size == size, kept.stale != true {
                 found[path] = kept
@@ -915,12 +958,18 @@ nonisolated enum FolderScanner {
             let head = (try? handle.read(upToCount: 4096)) ?? Data()
             try? handle.close()
             let text = String(decoding: head, as: UTF8.self)
+            if var old = coverOnly {
+                old.cover = headerCover(text)
+                out[path] = old
+                if let note, note == old.id { maybeFound(path, modified, size) }
+                continue
+            }
             let kind = FolderShow.fileKind(path, head: text)
             if case .broken = kind { markBroken(path, kind, modified); continue }
             let id: String? = { switch kind { case .item(let i), .entity(let i): return i; default: return nil } }()
             if let id {
                 var entry = FolderIndexEntry(id: id, modified: modified, size: size)
-                if isEntity { entry.ent = headerEntity(text) }
+                if isEntity { entry.ent = headerEntity(text) } else { entry.cover = headerCover(text) }
                 out[path] = entry
                 changed.insert(id)
                 if let note, note == id { maybeFound(path, modified, size) }

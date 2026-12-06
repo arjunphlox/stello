@@ -549,6 +549,8 @@ final class SyncBridge {
     }
 
     nonisolated static func scheduleBackgroundRefresh() {
+        // Not registered while sync is off: submitting then stops the app (Dec 6 2026 crash).
+        guard !isDisabled else { return }
         let request = BGAppRefreshTaskRequest(identifier: refreshTaskID)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 30 * 60)
         try? BGTaskScheduler.shared.submit(request)

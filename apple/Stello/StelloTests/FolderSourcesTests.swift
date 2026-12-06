@@ -56,6 +56,33 @@ final class FolderSourcesTests: XCTestCase {
         if case .success = missing { XCTFail("a missing folder should fail") }
     }
 
+    func testScanKeepsTheCoverAndReadsItOnceForOldEntries() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("items/2026/11"), withIntermediateDirectories: true)
+        let id = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+        try "---\nid: \"\(id)\"\ncover: \"../../../media/a/1.jpg\"\n---\n".write(to: root.appendingPathComponent("items/2026/11/a.md"), atomically: true, encoding: .utf8)
+        try "---\nid: \"bbbbbbbb-bbbb-4ccc-8ddd-eeeeeeeeeeee\"\ncover: null\n---\n".write(to: root.appendingPathComponent("items/2026/11/b.md"), atomically: true, encoding: .utf8)
+
+        guard case .success(let first, let changed) = FolderScanner.scan(root: root, previous: [:]) else { return XCTFail("scan failed") }
+        XCTAssertEqual(first["items/2026/11/a.md"]?.cover, "../../../media/a/1.jpg")
+        XCTAssertEqual(first["items/2026/11/b.md"]?.cover, "")
+        XCTAssertEqual(changed.count, 2)
+
+        // An entry saved before covers were kept: the cover is read, the file isn't "changed".
+        var old = first
+        old["items/2026/11/a.md"]?.cover = nil
+        guard case .success(let second, let changedAgain) = FolderScanner.scan(root: root, previous: old) else { return XCTFail("rescan failed") }
+        XCTAssertEqual(second["items/2026/11/a.md"]?.cover, "../../../media/a/1.jpg")
+        XCTAssertTrue(changedAgain.isEmpty)
+    }
+
+    func testCoverPathIsWorkedOutFromTheItemFile() {
+        XCTAssertEqual(FolderSources.coverPath(file: "items/2026/11/a.md", cover: "../../../media/a/1.jpg"), "media/a/1.jpg")
+        XCTAssertEqual(FolderSources.coverPath(file: "a.md", cover: "./media/a/1.jpg"), "media/a/1.jpg")
+        XCTAssertNil(FolderSources.coverPath(file: "a.md", cover: "../outside.jpg"))
+    }
+
     func testDisplayPathNamesTheService() {
         XCTAssertEqual(FolderSources.displayPath(URL(fileURLWithPath: "/Users/a/Library/Mobile Documents/com~apple~CloudDocs/Stello")), "iCloud Drive/Stello")
         XCTAssertEqual(FolderSources.displayPath(URL(fileURLWithPath: "/Users/a/Library/CloudStorage/Dropbox/Stello")), "Dropbox/Stello")
