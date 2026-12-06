@@ -422,6 +422,8 @@ struct ItemCardView: View {
         case "article": return "doc.richtext"
         case "tool": return "globe"
         case "resource": return "square.stack.3d.up"
+        case "pdf": return "doc.text"
+        case "video": return "play.rectangle"
         default: return "link"
         }
     }

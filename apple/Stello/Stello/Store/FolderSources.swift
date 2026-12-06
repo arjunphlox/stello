@@ -394,6 +394,9 @@ final class FolderSources {
                     if let cover = entry.cover {
                         if !cover.isEmpty, let rel = Self.coverPath(file: path, cover: cover) {
                             covers[uuid] = root.appending(path: rel, directoryHint: .notDirectory)
+                        } else if cover.isEmpty, let file = entry.file, Self.isOwnFile(file) {
+                            // A PDF or video with no cover: its card draws the file itself (Quick Look).
+                            covers[uuid] = root.appending(path: file, directoryHint: .notDirectory)
                         }
                     } else if let had = coversBefore[uuid] {
                         covers[uuid] = had
@@ -769,6 +772,10 @@ nonisolated struct FoundEntry: Codable, Equatable, Sendable {
     var stale: Bool?
     /// The item id of a written note Stello made into an item (its links are still read).
     var note: String?
+    /// A PDF or video: the item it is (`meta.file` points here).
+    var file: String?
+    /// A PDF or video that left this place: kept so a renamed or moved one keeps its item.
+    var gone: Bool?
 
     struct FoundLink: Codable, Equatable, Sendable {
         var key: String
@@ -786,6 +793,9 @@ nonisolated struct FolderIndexEntry: Codable, Equatable, Sendable {
     /// Item files: the header's `cover` (relative to the file), "" when it has none, nil
     /// when not read yet. Cards draw it straight from the folder (`FolderCovers`).
     var cover: String?
+    /// PDF and video items: the header's `meta.file` (a folder path). Their card draws the
+    /// file itself (Quick Look thumbnail) when the item has no cover.
+    var file: String?
 
     struct EntityInfo: Codable, Equatable, Sendable {
         var name: String
@@ -852,6 +862,27 @@ nonisolated enum FolderScanner {
         return ""
     }
 
+    /// The header's `meta.file` (a PDF or video's place in the folder), or nil.
+    static func headerFile(_ text: String) -> String? {
+        var inMeta = false
+        for raw in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).dropFirst() {
+            let line = String(raw)
+            if line.trimmingCharacters(in: .whitespaces) == "---" { break }
+            if !line.hasPrefix(" ") {
+                inMeta = line.hasPrefix("meta:")
+                // Stello writes meta on one line: meta: {"file":"Docs/a.pdf"}
+                let rest = inMeta ? String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces) : ""
+                if !rest.isEmpty { return FolderWriter.parse(rest)?["file"]?.string }
+                continue
+            }
+            guard inMeta else { continue }
+            let t = line.trimmingCharacters(in: .whitespaces)
+            guard t.hasPrefix("file:") else { continue }
+            return FolderWriter.parse(String(t.dropFirst(5)).trimmingCharacters(in: .whitespaces))?.string
+        }
+        return nil
+    }
+
     static func scan(root: URL, previous: [String: FolderIndexEntry]) -> Result {
         scan(root: root, previous: previous, previousFound: [:], ingest: false).0
     }
@@ -894,10 +925,11 @@ nonisolated enum FolderScanner {
             if case .broken(let reason) = kind { broken[path] = .init(reason: reason, modified: modified) }
         }
         func maybeFound(_ path: String, _ modified: Double, _ size: Int) {
-            guard ingest, size <= FolderIngest.maxFileBytes else { return }
-            if let old = previousFound[path], old.modified == modified, old.size == size, old.stale != true { found[path] = old; return }
+            let media = FolderIngest.fileType(path) != nil
+            guard ingest, media || size <= FolderIngest.maxFileBytes else { return }
+            if let old = previousFound[path], old.gone != true, old.modified == modified, old.size == size, old.stale != true { found[path] = old; return }
             found[path] = FoundEntry(modified: modified, size: size, links: previousFound[path]?.links ?? [], stale: true,
-                                     note: previousFound[path]?.note)
+                                     note: previousFound[path]?.note, file: previousFound[path]?.file)
         }
         for case let url as URL in walker {
             var name = url.lastPathComponent
@@ -918,8 +950,18 @@ nonisolated enum FolderScanner {
                 waiting += 1
                 continue
             }
+            // A PDF or video iCloud hasn't downloaded: still an item (never downloaded here).
+            if ingest, name.hasPrefix("."), name.hasSuffix(".icloud"), FolderIngest.fileType(String(name.dropFirst().dropLast(7))) != nil {
+                let real = url.deletingLastPathComponent().appendingPathComponent(String(name.dropFirst().dropLast(7)))
+                let full = real.standardizedFileURL.path
+                guard full.hasPrefix(base + "/") else { continue }
+                let path = String(full.dropFirst(base.count + 1))
+                let old = previousFound[path]
+                maybeFound(path, old?.modified ?? values?.contentModificationDate?.timeIntervalSince1970 ?? 0, old?.size ?? 0)
+                continue
+            }
             let isMD = name.lowercased().hasSuffix(".md") && !name.hasPrefix(".")
-            guard isMD || (ingest && FolderIngest.ingestType(name) != nil) else { continue }
+            guard isMD || (ingest && (FolderIngest.ingestType(name) != nil || FolderIngest.fileType(name) != nil)) else { continue }
             let full = url.standardizedFileURL.path
             guard full.hasPrefix(base + "/") else { continue }
             let path = String(full.dropFirst(base.count + 1))
@@ -960,6 +1002,7 @@ nonisolated enum FolderScanner {
             let text = String(decoding: head, as: UTF8.self)
             if var old = coverOnly {
                 old.cover = headerCover(text)
+                old.file = headerFile(text)
                 out[path] = old
                 if let note, note == old.id { maybeFound(path, modified, size) }
                 continue
@@ -969,12 +1012,25 @@ nonisolated enum FolderScanner {
             let id: String? = { switch kind { case .item(let i), .entity(let i): return i; default: return nil } }()
             if let id {
                 var entry = FolderIndexEntry(id: id, modified: modified, size: size)
-                if isEntity { entry.ent = headerEntity(text) } else { entry.cover = headerCover(text) }
+                if isEntity { entry.ent = headerEntity(text) } else {
+                    entry.cover = headerCover(text)
+                    entry.file = headerFile(text)
+                }
                 out[path] = entry
                 changed.insert(id)
                 if let note, note == id { maybeFound(path, modified, size) }
             } else {
                 maybeFound(path, modified, size)
+            }
+        }
+        // PDFs and videos that left their place: kept (marked gone) so a renamed or moved one
+        // keeps its item (`FolderSources.ingest` matches it by size and date).
+        if ingest {
+            for (path, old) in previousFound where old.file != nil && found[path] == nil {
+                var g = old
+                g.gone = true
+                g.stale = nil
+                found[path] = g
             }
         }
         return (.success(out, changed), found, waiting, broken)

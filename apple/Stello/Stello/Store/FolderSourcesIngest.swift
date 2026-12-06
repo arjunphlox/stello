@@ -62,6 +62,8 @@ extension FolderSources {
         defer { if scoped { root.stopAccessingSecurityScopedResource() } }
         var out: [IngestRead] = []
         for path in paths {
+            // PDFs and videos are items themselves: never read (finishIngest places them).
+            if FolderIngest.fileType(path) != nil { continue }
             let url = root.appendingPathComponent(path)
             guard let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
                   let size = values.fileSize, size <= FolderIngest.maxFileBytes,
@@ -96,6 +98,48 @@ extension FolderSources {
         let now = FolderIngest.iso(.now)
         var fresh = Set<String>()
         var made = 0
+        // PDFs and videos: each is an item, its Stello file written into this folder.
+        var moved = 0
+        let media = seen.filter { $0.value.stale == true && FolderIngest.fileType($0.key) != nil }
+        if !media.isEmpty {
+            var byFile: [String: Item] = [:]
+            let kinds = ["pdf", "video"]
+            let fileItems = (try? context.fetch(FetchDescriptor<Item>(predicate: #Predicate { kinds.contains($0.kind) }))) ?? []
+            for item in fileItems { if let f = FolderIngest.metaFile(item.metadataJSON) { byFile[f] = item } }
+            let byID = Dictionary(fileItems.map { ($0.id.uuidString.lowercased(), $0) }, uniquingKeysWith: { a, _ in a })
+            for (path, rec) in media.sorted(by: { $0.key < $1.key }) {
+                var itemID = byFile[path]?.id.uuidString.lowercased()
+                if itemID == nil {
+                    // Renamed or moved: the same size and date as one that left its place.
+                    if rec.size > 0, let hit = seen.first(where: { $0.value.gone == true && $0.value.size == rec.size
+                        && $0.value.modified == rec.modified && byID[$0.value.file ?? ""] != nil }),
+                       let key = hit.value.file, let item = byID[key] {
+                        item.metadataJSON = FolderIngest.movingFile(item.metadataJSON, to: path)
+                        seen[hit.key] = nil
+                        itemID = key
+                        moved += 1
+                    }
+                }
+                if itemID == nil {
+                    let uuid = FolderIngest.fileItemID(path)
+                    let key = uuid.uuidString.lowercased()
+                    // One whose item was deleted in Stello stays deleted.
+                    if let was = rec.file, !ids.contains(was) {
+                        itemID = was
+                    } else {
+                        itemID = key
+                        if !ids.contains(key), !fresh.contains(key),
+                           let n = FolderIngest.fileItem(path: path, id: uuid, modified: Date(timeIntervalSince1970: rec.modified), now: now) {
+                            fresh.insert(key)
+                            origin[key] = id
+                            insert(n, into: context)
+                            made += 1
+                        }
+                    }
+                }
+                seen[path] = FoundEntry(modified: rec.modified, size: rec.size, links: [], stale: nil, note: nil, file: itemID)
+            }
+        }
         var notes: [(read: IngestRead, note: FolderIngest.NoteItem)] = []
         for read in reads {
             let wasNote = seen[read.path]?.note
@@ -129,7 +173,7 @@ extension FolderSources {
             }
             seen[read.path] = FoundEntry(modified: read.modified, size: read.size, links: links, stale: nil, note: wasNote)
         }
-        if made > 0 {
+        if made > 0 || moved > 0 {
             do { try context.save() } catch {
                 folderLog.error("folder files: could not save \(made) new items: \(error.localizedDescription, privacy: .public)")
                 return // the files stay stale and are read again next time
@@ -155,6 +199,17 @@ extension FolderSources {
         if let i = folders.firstIndex(where: { $0.id == id }) { folders[i].count = Self.countItems(indexes[id] ?? [:], seen) }
         persist()
         rebuildLookup()
+    }
+
+    private func insert(_ n: FolderIngest.FileItem, into context: ModelContext) {
+        let parse = ISO8601DateFormatter()
+        parse.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let item = Item(id: n.id, slug: n.slug, title: n.title, sourceURL: nil, domain: nil,
+                        summary: nil, bodyMarkdown: nil, status: "active", needsReview: false,
+                        addedAt: parse.date(from: n.addedAt) ?? .now,
+                        enrichmentStatus: "done", kind: n.kind, metadataJSON: n.metadataJSON)
+        context.insert(item)
+        item.tags = [ItemTag(name: n.kind, category: "format", weight: FolderIngest.noteTagWeight)]
     }
 
     private func insert(_ n: FolderIngest.NoteItem, into context: ModelContext) {

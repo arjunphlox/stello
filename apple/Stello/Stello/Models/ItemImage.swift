@@ -227,7 +227,11 @@ nonisolated final class FolderCovers: @unchecked Sendable {
     /// iCloud's own thumbnail of a file not on this device yet (what Files shows), while
     /// the file itself is asked for.
     static func cloudThumbnail(_ url: URL, maxPixels: Int) async -> CGImage? {
-        try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        // A PDF or video item's own file: never downloaded whole just for its card (iCloud
+        // and Quick Look give a thumbnail without it).
+        if FolderIngest.fileType(url.lastPathComponent) == nil {
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        }
         let side = CGFloat(maxPixels)
         let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: side, height: side),
                                                    scale: 1, representationTypes: .thumbnail)

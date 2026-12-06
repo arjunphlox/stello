@@ -493,3 +493,52 @@ extension FolderSources {
 
     static func wire(_ item: Item) -> (FolderWriter.Obj, [Int: String]) { FolderItemWire.wire(item) }
 }
+
+// MARK: - PDF and video items' own files (detail view, `FileItemViewer`)
+
+extension FolderSources {
+    /// A PDF or video item's own file, opened for reading while the detail view shows it.
+    nonisolated final class FileAccess: @unchecked Sendable {
+        let url: URL
+        private let root: URL
+        private var scoped: Bool
+        init(root: URL, url: URL) {
+            self.root = root
+            self.url = url
+            scoped = root.startAccessingSecurityScopedResource()
+        }
+        func stop() {
+            if scoped { root.stopAccessingSecurityScopedResource() }
+            scoped = false
+        }
+        deinit { stop() }
+    }
+
+    /// Where an item's `meta.file` is: in the folders holding its Stello file first, then any
+    /// added folder. nil when no folder holds it (moved away, or no access).
+    func fileAccess(for item: Item) -> FileAccess? {
+        guard let rel = FolderIngest.metaFile(item.metadataJSON), Self.isOwnFile(rel) else { return nil }
+        let near = copies(for: item.id).map(\.folderID)
+        let order = near + folders.sorted { $0.addedAt < $1.addedAt }.map(\.id).filter { !near.contains($0) }
+        let fm = FileManager.default
+        for id in order {
+            guard let root = roots[id] else { continue }
+            let access = FileAccess(root: root, url: root.appending(path: rel, directoryHint: .notDirectory))
+            let stand = access.url.deletingLastPathComponent().appending(path: ".\(access.url.lastPathComponent).icloud", directoryHint: .notDirectory)
+            if fm.fileExists(atPath: access.url.path) || fm.fileExists(atPath: stand.path) { return access }
+            access.stop()
+        }
+        return nil
+    }
+
+    /// Waits (off the main thread) until iCloud has the file on this device. false when it can't be read.
+    nonisolated static func waitForDownload(_ url: URL) -> Bool {
+        try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        var ok = false
+        var error: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { real in
+            ok = FileManager.default.isReadableFile(atPath: real.path)
+        }
+        return ok && error == nil
+    }
+}
