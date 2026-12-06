@@ -18,6 +18,8 @@ extension FolderSources {
         var text: String
         var modified: Double
         var size: Int
+        /// Picture bytes read with the file, off the main thread (its `images` → `file`).
+        var media: [String: Data] = [:]
     }
 
     func readChanged(_ id: UUID) {
@@ -46,17 +48,37 @@ extension FolderSources {
         let batch = Array(paths.prefix(Self.readBatchSize))
         let more = paths.count > batch.count
         reading.insert(id)
+        // Files opened for their pictures: the picture bytes are read here too, not on the
+        // main thread (Dec 6 2026: read there, an iPad filled ~90 items in 4 minutes).
+        let forPictures = picturesOnly[id] ?? []
         Task.detached(priority: .utility) {
             let scoped = root.startAccessingSecurityScopedResource()
             defer { if scoped { root.stopAccessingSecurityScopedResource() } }
             var reads: [ChangedRead] = []
             for path in batch {
                 guard let r = FolderFiles.read(root.appendingPathComponent(path)) else { continue }
-                reads.append(ChangedRead(path: path, text: r.text, modified: r.modified, size: r.size))
+                var read = ChangedRead(path: path, text: r.text, modified: r.modified, size: r.size)
+                if forPictures.contains(path) { read.media = Self.pictureBytes(read, root: root) }
+                reads.append(read)
             }
             let done = reads
             await MainActor.run { self.finishChanged(id, root: root, done, asked: batch, more: more) }
         }
+    }
+
+    /// The bytes of the pictures a file lists, keyed by its `file` value. A picture iCloud
+    /// hasn't brought to this device yet is asked for and left out (read next time).
+    nonisolated static func pictureBytes(_ read: ChangedRead, root: URL) -> [String: Data] {
+        guard let copy = FolderWriter.readCopy(read.text) else { return [:] }
+        let dir = root.appendingPathComponent((read.path as NSString).deletingLastPathComponent)
+        var out: [String: Data] = [:]
+        for entry in copy.header["images"]?.array ?? [] {
+            guard let file = entry["file"]?.string else { continue }
+            let url = dir.appendingPathComponent(file).standardizedFileURL
+            if let data = try? Data(contentsOf: url), !data.isEmpty { out[file] = data; continue }
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        }
+        return out
     }
 
     /// Changed files read and taken per pass (`readChanged`).
@@ -64,7 +86,10 @@ extension FolderSources {
 
     private func finishChanged(_ id: UUID, root: URL, _ reads: [ChangedRead], asked: [String], more: Bool = false) {
         var more = more
+        let began = ContinuousClock.now
+        var counts = (edited: 0, added: 0, pictured: 0)
         defer {
+            Self.noteBatch(files: reads.count, counts, took: ContinuousClock.now - began, left: unread[id]?.count ?? 0)
             reading.remove(id)
             let again = readAgain.remove(id) != nil
             if again || more {
@@ -165,6 +190,7 @@ extension FolderSources {
         }
         unread[id] = list
         Self.saveUnread(id, list)
+        counts = (edited, added, pictured)
         if added > 0 { haveStale = true; refreshPlain() }   // files read in: their plain cards become items
     }
 
@@ -237,6 +263,20 @@ extension FolderSources {
         return Set(ids.subtracting(withRows).union(empty).map { $0.uuidString.lowercased() })
     }
 
+    /// The last batch, in Application Support/folder-read-last.txt, so a read's speed can be
+    /// checked on a device (like dedupe-last.txt).
+    static func noteBatch(files: Int, _ c: (edited: Int, added: Int, pictured: Int), took: Duration, left: Int) {
+        guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+        let ms = Int(took.components.seconds * 1_000 + took.components.attoseconds / 1_000_000_000_000_000)
+        let line = "\(ISO8601DateFormatter().string(from: .now)) files=\(files) edited=\(c.edited) added=\(c.added) pictures=\(c.pictured) main_ms=\(ms) left=\(left)\n"
+        let url = dir.appendingPathComponent("folder-read-last.txt")
+        if let h = try? FileHandle(forWritingTo: url), (try? h.seekToEnd()) ?? 0 < 200_000 {
+            h.write(Data(line.utf8)); try? h.close()
+        } else {
+            try? line.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
+
     /// Ids (lowercased) of every item this device holds.
     func haveIDs() -> Set<String> {
         guard let container = modelContainer else { return [] }
@@ -259,6 +299,7 @@ extension FolderSources {
         for (image, path) in images {
             guard let entry = (copy.header["images"]?.array ?? []).first(where: { $0["path"]?.string == path }),
                   let file = entry["file"]?.string else { continue }
+            if let data = read.media[file] { image.data = data; continue }
             let url = root.appendingPathComponent(dir).appendingPathComponent(file).standardizedFileURL
             if let data = try? Data(contentsOf: url), !data.isEmpty { image.data = data }
         }
