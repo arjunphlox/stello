@@ -298,7 +298,7 @@ struct MasonryGridView: View {
                     .padding(.trailing, Self.calendarBarEdge == nil && embedInPanelLayout && panelContent == .none ? StelloLayout.windowInset : 0)
             }
         }
-        .onAppear { LaunchClock.gridAppeared(loaded: allItems.count) }
+        .onAppear { LaunchClock.gridAppeared(loaded: allItems.count); LaunchClock.mark("grid") }
     }
 
     /// The chip Needs review shows as in the top bar.

@@ -69,8 +69,29 @@ enum SeedData {
     @discardableResult
     static func prepareSyncedStore(in context: ModelContext) -> DedupeResult {
         let countBefore = (try? context.fetchCount(FetchDescriptor<Item>())) ?? 0
-        guard let items = try? context.fetch(FetchDescriptor<Item>()) else {
-            return DedupeResult(countBefore: countBefore, countAfter: countBefore)
+        let oneTimeDone = UserDefaults.standard.bool(forKey: demoSeedsRemovedKey)
+            && UserDefaults.standard.bool(forKey: entitiesDecodedKey)
+        let items: [Item]
+        if oneTimeDone {
+            // The usual launch: only the slugs, then the rows of slugs held twice. Loading
+            // every item in full here held the white launch screen on an iPad with ~8,000
+            // items (Dec 6 2026).
+            var slugsOnly = FetchDescriptor<Item>()
+            slugsOnly.propertiesToFetch = [\.slug]
+            var seen = Set<String>(), twice = Set<String>()
+            for item in (try? context.fetch(slugsOnly)) ?? [] where !seen.insert(item.slug).inserted { twice.insert(item.slug) }
+            guard !twice.isEmpty else {
+                let result = DedupeResult(countBefore: countBefore, countAfter: countBefore)
+                logDedupeResult(result)
+                return result
+            }
+            let held = Array(twice)
+            items = (try? context.fetch(FetchDescriptor<Item>(predicate: #Predicate { held.contains($0.slug) }))) ?? []
+        } else {
+            guard let all = try? context.fetch(FetchDescriptor<Item>()) else {
+                return DedupeResult(countBefore: countBefore, countAfter: countBefore)
+            }
+            items = all
         }
         let catalogURLs = seedURLCatalog()
         var deleted = 0

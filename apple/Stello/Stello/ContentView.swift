@@ -663,4 +663,45 @@ enum LaunchClock {
         let elapsed = Double(ms.seconds) * 1_000 + Double(ms.attoseconds) / 1e15
         log.notice("grid first appeared after \(elapsed, format: .fixed(precision: 0), privacy: .public) ms with \(loaded, privacy: .public) items loaded")
     }
+
+    /// Launch steps, in Application Support/launch-last.txt ("store=… dedupe=… canvas=…",
+    /// ms since start), plus the longest time the main thread didn't answer in the first
+    /// 30 s, so a slow launch on a device can be read without a debugger.
+    private static var steps: [String] = []
+    private static var written = false
+
+    static func mark(_ step: String) {
+        guard !written else { return }
+        steps.append("\(step)=\(sinceStart())")
+        if step == "canvas" || step == "grid" { written = true; Task { await save() } }
+    }
+
+    private static func sinceStart() -> Int {
+        let c = (ContinuousClock.now - start).components
+        return Int(c.seconds) * 1_000 + Int(c.attoseconds / 1_000_000_000_000_000)
+    }
+
+    private static func save() async {
+        // Watch the main thread for 30 s after the first screen.
+        let stall = await Task.detached(priority: .utility) { () -> Int in
+            var worst = 0
+            let until = ContinuousClock.now + .seconds(30)
+            while ContinuousClock.now < until {
+                let asked = ContinuousClock.now
+                await MainActor.run { }
+                let c = (ContinuousClock.now - asked).components
+                worst = max(worst, Int(c.seconds) * 1_000 + Int(c.attoseconds / 1_000_000_000_000_000))
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            return worst
+        }.value
+        let line = "\(ISO8601DateFormatter().string(from: .now)) \(steps.joined(separator: " ")) worst_main_stall_ms=\(stall)\n"
+        guard let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return }
+        let url = dir.appendingPathComponent("launch-last.txt")
+        if let h = try? FileHandle(forWritingTo: url), (try? h.seekToEnd()) ?? 0 < 100_000 {
+            h.write(Data(line.utf8)); try? h.close()
+        } else {
+            try? line.write(to: url, atomically: true, encoding: .utf8)
+        }
+    }
 }

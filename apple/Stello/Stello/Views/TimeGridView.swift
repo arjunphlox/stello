@@ -717,7 +717,7 @@ struct TimeGridView: View {
             TimelineView(.animation(minimumInterval: nil, paused: motion == nil)) { tl in
                 stage(cam: sane(currentCam(at: tl.date)), size: geo.size)
             }
-            .onAppear { size = geo.size; relayout() }
+            .onAppear { size = geo.size; relayout(); LaunchClock.mark("canvas_items_\(items.count)"); LaunchClock.mark("canvas") }
             .onChange(of: geo.size) { _, s in size = s; relayout() }
         }
         .onChange(of: items.count) { _, _ in relayout() }
