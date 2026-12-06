@@ -59,8 +59,10 @@ extension FolderSources {
         }
     }
 
-    /// Changed files read and taken per pass (`readChanged`).
-    nonisolated static let readBatchSize = 100
+    /// Changed files read and taken per pass (`readChanged`). 25 keeps each pass near
+    /// 100 ms on the main thread: 100 a pass took ~450 ms on an iPhone, a visible stutter
+    /// while a big catch-up ran (Dec 6 2026).
+    nonisolated static let readBatchSize = 25
 
     private func finishChanged(_ id: UUID, root: URL, _ reads: [ChangedRead], asked: [String], more: Bool = false) {
         var more = more
