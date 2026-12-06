@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import QuickLookThumbnailing
 import SwiftData
 #if os(macOS)
 import AppKit
@@ -102,7 +103,12 @@ extension Item {
 
     /// The value `coverAspect` should hold. Matches how `ItemCardView` sizes its cover.
     var renderedCoverAspect: Double {
-        guard let cover = coverImage, cover.hasRenderableCoverData else { return 0 }
+        guard let cover = coverImage, cover.hasRenderableCoverData else {
+            // Drawn from the folder's cover file (`FolderCovers`): keep the file's shape.
+            guard FolderCovers.shared.has(id) else { return 0 }
+            if let cover = coverImage, let w = cover.width, let h = cover.height, w > 0, h > 0 { return Double(w) / Double(h) }
+            return coverAspect > 0 ? coverAspect : 1200.0 / 630.0
+        }
         if let width = cover.width, let height = cover.height, width > 0, height > 0 {
             return Double(width) / Double(height)
         }
@@ -112,6 +118,42 @@ extension Item {
     func refreshCoverAspect() {
         let aspect = renderedCoverAspect
         if coverAspect != aspect { coverAspect = aspect }
+    }
+}
+
+/// Item id → its cover file in a folder. Cards draw pictures straight from the folder,
+/// like Files does, instead of waiting for the bytes to be copied into the library
+/// (Dec 6 2026: copying them on an iPad held the main thread for minutes). Filled by
+/// `FolderSources.rebuildLookup`; read off the main thread by the cover decoders.
+nonisolated final class FolderCovers: @unchecked Sendable {
+    static let shared = FolderCovers()
+    private let lock = NSLock()
+    private var map: [UUID: URL] = [:]
+
+    func url(for id: UUID) -> URL? { lock.withLock { map[id] } }
+    func has(_ id: UUID) -> Bool { url(for: id) != nil }
+    func all() -> [UUID: URL] { lock.withLock { map } }
+    func replace(_ new: [UUID: URL]) { lock.withLock { map = new } }
+
+    /// The base cache key of an item's folder cover (`CoverImageCache`).
+    static func key(_ id: UUID) -> String { "\(id.uuidString)-file" }
+
+    /// The file is on this device (not waiting for iCloud).
+    static func isLocal(_ url: URL) -> Bool {
+        let v = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
+        if v?.isUbiquitousItem == true, let s = v?.ubiquitousItemDownloadingStatus, s != .current { return false }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    /// iCloud's own thumbnail of a file not on this device yet (what Files shows), while
+    /// the file itself is asked for.
+    static func cloudThumbnail(_ url: URL, maxPixels: Int) async -> CGImage? {
+        try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        let side = CGFloat(maxPixels)
+        let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: side, height: side),
+                                                   scale: 1, representationTypes: .thumbnail)
+        guard let rep = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request) else { return nil }
+        return rep.cgImage
     }
 }
 
@@ -268,14 +310,45 @@ enum CoverImageCache {
                   let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
             return ownPixels(thumb)
         }.value
-        if let image {
-            let cost = image.bytesPerRow * image.height
-            decoded.setObject(DecodedBox(image), forKey: key as NSString, cost: cost)
-            if let base, (largest.object(forKey: base as NSString)?.maxPixels ?? 0) < maxPixels {
-                largest.setObject(SizedBox(image, maxPixels: maxPixels), forKey: base as NSString, cost: cost)
-            }
-        }
+        if let image { keep(image, key: key, maxPixels: maxPixels, cover: base) }
         return image
+    }
+
+    nonisolated private static func keep(_ image: CGImage, key: String, maxPixels: Int, cover base: String?) {
+        let cost = image.bytesPerRow * image.height
+        decoded.setObject(DecodedBox(image), forKey: key as NSString, cost: cost)
+        if let base, (largest.object(forKey: base as NSString)?.maxPixels ?? 0) < maxPixels {
+            largest.setObject(SizedBox(image, maxPixels: maxPixels), forKey: base as NSString, cost: cost)
+        }
+    }
+
+    /// `decode`, reading a cover file in a folder (`FolderCovers`) instead of stored bytes:
+    /// ImageIO reads only what the thumbnail needs. A file iCloud hasn't brought here yet
+    /// shows iCloud's thumbnail; nil when there is none yet (try again later).
+    nonisolated static func decodeFile(_ url: URL, key: String, maxPixels: Int, cover base: String?) async -> CGImage? {
+        if let reused = reusable(key: key, maxPixels: maxPixels, cover: base) { return reused }
+        var image = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+            fileThumbnail(url, maxPixels: maxPixels)
+        }.value
+        if image == nil { image = await FolderCovers.cloudThumbnail(url, maxPixels: maxPixels).flatMap(ownPixels) }
+        if let image { keep(image, key: key, maxPixels: maxPixels, cover: base) }
+        return image
+    }
+
+    /// A thumbnail of a cover file on this device, made where it's called (off the main thread).
+    nonisolated static func fileThumbnail(_ url: URL, maxPixels: Int) -> CGImage? {
+        guard FolderCovers.isLocal(url) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+        ]
+        return autoreleasepool {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let thumb = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+            return ownPixels(thumb)
+        }
     }
 
     static func platformImage(data: Data, cacheKey: String) -> PlatformImage? {

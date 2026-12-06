@@ -69,11 +69,19 @@ struct ItemCardView: View {
 
     // Byte count is remembered per image (ItemImage.renderableByteCount), so these
     // don't read the cover file from disk on every render.
-    private var hasImage: Bool { (primaryImage?.renderableByteCount ?? 0) > 0 }
+    private var hasImage: Bool { (primaryImage?.renderableByteCount ?? 0) > 0 || folderCover != nil }
+
+    /// No cover bytes in the library: the cover file in the folder, drawn straight from
+    /// there (`FolderCovers`, Dec 6 2026).
+    private var folderCover: URL? {
+        guard shownImage == nil, (primaryImage?.renderableByteCount ?? 0) == 0 else { return nil }
+        return FolderCovers.shared.url(for: item.id)
+    }
 
     /// The cover, whatever size it's drawn at.
     private var coverBaseKey: String {
-        "\(item.id.uuidString)-\(primaryImage?.renderableByteCount ?? 0)" + (shownImage != nil ? "-\(shownImage!.persistentModelID.hashValue)" : "")
+        if folderCover != nil { return FolderCovers.key(item.id) }
+        return "\(item.id.uuidString)-\(primaryImage?.renderableByteCount ?? 0)" + (shownImage != nil ? "-\(shownImage!.persistentModelID.hashValue)" : "")
     }
 
     private var coverCacheKey: String { "\(coverBaseKey)-\(coverDecodePixels)" }
@@ -99,6 +107,13 @@ struct ItemCardView: View {
         // card after the panel opens needs no new decode).
         if CoverImageCache.reusable(key: key, maxPixels: coverDecodePixels, cover: coverBaseKey) != nil {
             decodedCoverKey = key
+            return
+        }
+        if let url = folderCover {
+            // Not marked undecodable when nothing comes: iCloud may still be bringing it.
+            if await CoverImageCache.decodeFile(url, key: key, maxPixels: coverDecodePixels, cover: coverBaseKey) != nil {
+                decodedCoverKey = key
+            }
             return
         }
         guard let data = primaryImage?.data else { return }
@@ -128,6 +143,7 @@ struct ItemCardView: View {
         if let img = primaryImage, let w = img.width, let h = img.height, w > 0, h > 0 {
             return CGFloat(w) / CGFloat(h)
         }
+        if folderCover != nil, item.coverAspect > 0 { return CGFloat(item.coverAspect) }   // as TimeGridCovers.fileAspect
         return 1200.0 / 630.0
     }
 
@@ -152,6 +168,8 @@ struct ItemCardView: View {
     }
 
     private var coverImageData: Data? { item.coverImage?.data }
+    /// For a menu action only: the library's bytes, else the folder's cover file.
+    private var coverBytesOnDemand: Data? { coverImageData ?? folderCover.flatMap { try? Data(contentsOf: $0) } }
 
     private var sourceURL: URL? {
         guard let urlString = item.sourceURL, !urlString.isEmpty else { return nil }
@@ -746,7 +764,7 @@ struct ItemCardView: View {
             // the cover file (the menu is built with the card, for every card on screen).
             if hasImage {
                 Button {
-                    if let data = coverImageData { copyImage(data) }
+                    if let data = coverBytesOnDemand { copyImage(data) }
                 } label: {
                     Label("Copy Image", systemImage: "photo")
                 }
@@ -764,7 +782,7 @@ struct ItemCardView: View {
             }
             if hasImage {
                 Button {
-                    guard let data = coverImageData else { return }
+                    guard let data = coverBytesOnDemand else { return }
                     exportImageData = data
                     showImageExporter = true
                 } label: {

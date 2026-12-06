@@ -2160,9 +2160,12 @@ final class TimeGridThumbs {
     static let pixels = 64
     static let batch = 48
 
+    /// Folder covers iCloud hasn't brought here yet: tried again after this time.
+    @ObservationIgnored private var waitUntil: [UUID: Date] = [:]
+
     func image(_ id: UUID) -> CGImage? { images[id] }
     func needs(_ id: UUID) -> Bool {
-        images[id] == nil && !failed.contains(id) && !inFlight.contains(id)
+        images[id] == nil && !failed.contains(id) && !inFlight.contains(id) && (waitUntil[id].map { $0 < .now } ?? true)
     }
 
     /// What's on screen now replaces whatever was still waiting.
@@ -2178,9 +2181,11 @@ final class TimeGridThumbs {
         busy = true
         inFlight.formUnion(ids)
         Task { @MainActor in
-            let got = await Task.detached(priority: .utility) { Self.decodeBatch(ids, container: container) }.value
+            let (got, waiting) = await Task.detached(priority: .utility) { Self.decodeBatch(ids, container: container) }.value
             for (id, img) in got { keep(id, img) }
-            for id in ids where images[id] == nil { failed.insert(id) }
+            for id in waiting { waitUntil[id] = .now + 3 }
+            for id in ids where images[id] == nil && !waiting.contains(id) { failed.insert(id) }
+            if !waiting.isEmpty { retryLater() }
             inFlight.subtract(ids)
             busy = false
             bump()
@@ -2209,7 +2214,16 @@ final class TimeGridThumbs {
         }
     }
 
-    nonisolated static func decodeBatch(_ ids: [UUID], container: ModelContainer) -> [(UUID, CGImage)] {
+    /// A redraw once waiting covers may have arrived, so they're asked for again.
+    private func retryLater() {
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            version &+= 1
+        }
+    }
+
+    /// The decoded thumbnails, and the items whose folder cover isn't on this device yet.
+    nonisolated static func decodeBatch(_ ids: [UUID], container: ModelContainer) -> ([(UUID, CGImage)], Set<UUID>) {
         let ctx = ModelContext(container)
         ctx.autosaveEnabled = false
         let d = FetchDescriptor<Item>(predicate: #Predicate { ids.contains($0.id) })
@@ -2221,19 +2235,30 @@ final class TimeGridThumbs {
             kCGImageSourceThumbnailMaxPixelSize: pixels,
         ]
         var out: [(UUID, CGImage)] = []
+        var waiting = Set<UUID>()
         for item in found {
             // Same pick as `Item.coverImage` (primary first), without its main-actor cache.
             let imgs = (item.images ?? []).sorted { $0.isPrimary && !$1.isPrimary }
+            var made: CGImage?
             for image in imgs {
-                let made: CGImage? = autoreleasepool {
+                made = autoreleasepool {
                     guard let data = image.data, !data.isEmpty,
                           let src = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
                     return CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary).flatMap(CoverImageCache.ownPixels)
                 }
-                if let made { out.append((item.id, made)); break }
+                if made != nil { break }
             }
+            // No bytes in the library: the cover file in the folder.
+            if made == nil, let url = FolderCovers.shared.url(for: item.id) {
+                made = CoverImageCache.fileThumbnail(url, maxPixels: pixels)
+                if made == nil, !FolderCovers.isLocal(url) {
+                    try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+                    waiting.insert(item.id)
+                }
+            }
+            if let made { out.append((item.id, made)) }
         }
-        return out
+        return (out, waiting)
     }
 }
 
@@ -2252,6 +2277,8 @@ final class TimeGridCovers {
     @ObservationIgnored private var inFlight: Set<UUID> = []
     @ObservationIgnored private var busy = false
     @ObservationIgnored private var bumpPending = false
+    /// Folder covers iCloud hasn't brought here yet: tried again after this time.
+    @ObservationIgnored private var waitUntil: [UUID: Date] = [:]
     static let batch = 24
 
     /// True when the card can draw at `width` without its view loading the cover file:
@@ -2263,7 +2290,9 @@ final class TimeGridCovers {
         return (CoverImageCache.largestPixels(forCover: key) ?? 0) >= e.px
     }
 
-    func needs(_ id: UUID, width: CGFloat) -> Bool { !ready(id, width: width) && !inFlight.contains(id) }
+    func needs(_ id: UUID, width: CGFloat) -> Bool {
+        !ready(id, width: width) && !inFlight.contains(id) && (waitUntil[id].map { $0 < .now } ?? true)
+    }
 
     func load(_ want: [(UUID, Item)], columnWidth: CGFloat, scale: CGFloat, container: ModelContainer) {
         pending = want.filter { needs($0.0, width: columnWidth) }
@@ -2284,12 +2313,16 @@ final class TimeGridCovers {
             // card's key and size match and it never reads the cover file itself.
             // (Unordered relationships can list images in another order on another context.)
             var redo: [Redo] = []
+            var waited = false
             for g in got {
                 for (pid, n) in g.bytes { ItemImage.noteRenderableBytes(n, for: pid) }
                 for pid in g.unreadable { ItemImage.noteNotRenderable(pid) }
                 guard let item = items[g.id] else { continue }
+                if g.waiting { waitUntil[g.id] = .now + 3; waited = true; continue }
                 guard let cover = item.coverImage, let n = cover.renderableByteCount else {
-                    base[g.id] = Entry(key: nil, width: columnWidth, px: 0)
+                    // No bytes in the library: drawn from the folder's cover file, if any.
+                    let file = g.base == FolderCovers.key(g.id) ? g.base : nil
+                    base[g.id] = Entry(key: file, width: columnWidth, px: file == nil ? 0 : g.px)
                     continue
                 }
                 let key = "\(g.id.uuidString)-\(n)"
@@ -2310,6 +2343,13 @@ final class TimeGridCovers {
             inFlight.subtract(ids)
             busy = false
             bump()
+            if waited {
+                // Ask again once iCloud may have brought them.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(3))
+                    version &+= 1
+                }
+            }
             pump(columnWidth: columnWidth, scale: scale, container: container)
         }
     }
@@ -2329,12 +2369,22 @@ final class TimeGridCovers {
         return 1200.0 / 630.0
     }
 
+    /// The shape of an item's folder cover, as `ItemCardView.aspect` works it out.
+    nonisolated static func fileAspect(_ item: Item) -> CGFloat {
+        let imgs = item.images ?? []
+        let img = imgs.first(where: \.isPrimary) ?? imgs.first
+        if let w = img?.width, let h = img?.height, w > 0, h > 0 { return CGFloat(w) / CGFloat(h) }
+        return item.coverAspect > 0 ? CGFloat(item.coverAspect) : 1200.0 / 630.0
+    }
+
     struct Prepared: Sendable {
         let id: UUID
         let base: String?
         let px: Int
         let bytes: [(PersistentIdentifier, Int)]
         let unreadable: [PersistentIdentifier]
+        /// Its folder cover isn't on this device yet.
+        var waiting = false
     }
 
     struct Redo: Sendable {
@@ -2373,6 +2423,16 @@ final class TimeGridCovers {
                     }
                 }
                 guard let pick else {
+                    // No bytes in the library: the cover file in the folder, read straight
+                    // from there (Dec 6 2026), as `ItemCardView` does.
+                    if let url = FolderCovers.shared.url(for: item.id) {
+                        let key = FolderCovers.key(item.id)
+                        let px = CoverImageCache.exactPixels(width: columnWidth, scale: scale, aspect: fileAspect(item))
+                        let made = await CoverImageCache.decodeFile(url, key: "\(key)-\(px)", maxPixels: px, cover: key)
+                        out.append(Prepared(id: item.id, base: made == nil ? nil : key, px: px, bytes: bytes,
+                                            unreadable: unreadable, waiting: made == nil && !FolderCovers.isLocal(url)))
+                        continue
+                    }
                     out.append(Prepared(id: item.id, base: nil, px: 0, bytes: bytes, unreadable: unreadable))
                     continue
                 }
