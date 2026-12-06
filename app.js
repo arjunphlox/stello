@@ -382,6 +382,7 @@
         return u;
       },
       cardChromeHTML: (item) => { if (item.plain) return ''; const c = cardChrome(item); return (item.has_image && item.image_path ? postBadgesHTML(item) : '') + c.reviewBadge + c.urlPill; },
+      needsBackdrop,
       glyphTileHTML: (item) => {
         if (item.plain) return plainTileHTML(item);
         const g = glyphTileFor(item);
@@ -1091,6 +1092,25 @@
     return `<div class="card-glyph-tile" style="view-transition-name:${vtName}"><span class="card-glyph" aria-hidden="true">${GLYPH_SVG[iconName] || GLYPH_SVG.link}</span></div>`;
   }
 
+  // A light picture with see-through parts (such as a white logo on nothing) gets the
+  // dark card backdrop, so it doesn't vanish into the light card; every other picture
+  // is left as it is (option A, 2026-12-06). Apple twin: CoverImageCache.addBackdropIfLight.
+  function needsBackdrop(src) {
+    const w = src.naturalWidth || src.width, h = src.naturalHeight || src.height;
+    if (!w || !h) return false;
+    const S = 48, c = document.createElement('canvas'); c.width = S; c.height = S;
+    const x = c.getContext('2d', { willReadFrequently: true });
+    let d;
+    try { x.drawImage(src, 0, 0, S, S); d = x.getImageData(0, 0, S, S).data; } catch { return false; }
+    let clear = 0, solid = 0, light = 0;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 128) { clear++; continue; }
+      solid++; light += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+    }
+    return solid > 0 && clear / (S * S) >= 0.1 && light / solid >= 0.8;
+  }
+  window.stelloCoverLoaded = function (img) { if (needsBackdrop(img)) img.classList.add('see-through'); };
+
   // A cover that fails to load (missing in storage) shows the neutral icon tile, as an
   // imageless card does, never an empty or tinted box.
   window.stelloCoverFailed = function (img) {
@@ -1112,7 +1132,7 @@
     const glyphName = glyph ? glyph.icon : (isNote ? 'file-text' : (KIND_GLYPH[item.kind] || 'link'));
     if (item.has_image && item.image_path) {
       const dims = (item.image_width && item.image_height) ? ` width="${item.image_width}" height="${item.image_height}"` : '';
-      return `<img class="card-thumb" src="${escHtml(pic(item.image_path))}" alt=""${dims} loading="lazy" draggable="false" onerror="this.outerHTML=window.stelloGlyphHTML('${glyphName}')">`;
+      return `<img class="card-thumb" src="${escHtml(pic(item.image_path))}" alt=""${dims} loading="lazy" draggable="false" onload="window.stelloCoverLoaded(this)" onerror="this.outerHTML=window.stelloGlyphHTML('${glyphName}')">`;
     }
     return glyphTileHTML(glyphName, 'none');
   }
@@ -1136,7 +1156,7 @@
       // capture.
       const dims = (item.image_width && item.image_height)
         ? ` width="${item.image_width}" height="${item.image_height}"` : '';
-      thumbHtml = `<img class="card-thumb" src="${escHtml(pic(item.image_path))}" alt=""${dims} loading="lazy" style="view-transition-name:${vtName}" data-glyph="${glyphName}" onerror="window.stelloCoverFailed && window.stelloCoverFailed(this)">`;
+      thumbHtml = `<img class="card-thumb" src="${escHtml(pic(item.image_path))}" alt=""${dims} loading="lazy" style="view-transition-name:${vtName}" data-glyph="${glyphName}" onload="window.stelloCoverLoaded(this)" onerror="window.stelloCoverFailed && window.stelloCoverFailed(this)">`;
     } else {
       // Every imageless card, text-only ones included (Arjun, 11 Nov 2026): one neutral
       // tile with its dominant category glyph. Link-less notes get a note glyph.
