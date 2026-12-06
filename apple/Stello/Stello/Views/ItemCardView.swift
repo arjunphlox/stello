@@ -35,7 +35,18 @@ struct ItemCardView: View {
     var fullView: Bool = false
     /// The full view's strip can show another of the save's pictures in place of the cover.
     var shownImage: ItemImage? = nil
+    /// The calendar's cards: the cover comes from `TimeGridCovers` (made off the main
+    /// thread, kept on disk). The card never reads or decodes it, so it can be placed at
+    /// once: its colour shows, with the pill and badges, until the picture lands.
+    var grid: GridCover? = nil
+    /// The full view: the calendar's bitmap, shown while the full-size one decodes.
+    var gridFallback: CGImage? = nil
     var onOpen: (() -> Void)? = nil
+
+    struct GridCover {
+        let slot: TimeGridCoverSlot
+        let color: Color
+    }
 
     @Environment(\.appTheme) private var theme
     @Environment(\.modelContext) private var context
@@ -70,6 +81,10 @@ struct ItemCardView: View {
     // Byte count is remembered per image (ItemImage.renderableByteCount), so these
     // don't read the cover file from disk on every render.
     private var hasImage: Bool { (primaryImage?.renderableByteCount ?? 0) > 0 || folderCover != nil }
+
+    /// For the menus, which are built with every card on screen: a calendar card asks
+    /// `TimeGridCovers` instead of loading the cover's bytes to find out.
+    private var menuHasImage: Bool { grid.map { !$0.slot.none } ?? hasImage }
 
     /// No cover bytes in the library: the cover file in the folder, drawn straight from
     /// there (`FolderCovers`, Dec 6 2026).
@@ -144,7 +159,7 @@ struct ItemCardView: View {
         if let img = primaryImage, let w = img.width, let h = img.height, w > 0, h > 0 {
             return CGFloat(w) / CGFloat(h)
         }
-        if folderCover != nil, item.coverAspect > 0 { return CGFloat(item.coverAspect) }   // as TimeGridCovers.fileAspect
+        if folderCover != nil, item.coverAspect > 0 { return CGFloat(item.coverAspect) }   // a folder cover's shape
         return 1200.0 / 630.0
     }
 
@@ -231,13 +246,14 @@ struct ItemCardView: View {
         cardContent
             .onAppear {
                 WebLibraryImporter.prioritize(item)
-                item.refreshCoverAspect()
+                // The calendar's cards never touch the cover's bytes on the main thread.
+                if grid == nil { item.refreshCoverAspect() }
                 #if os(macOS) && DEBUG
                 // Screenshot runs: `-screenshotHoverSlug <slug>` shows that card hovered.
                 if let s = UserDefaults.standard.string(forKey: "screenshotHoverSlug"), s == item.slug { isHovered = true }
                 #endif
             }
-            .task(id: coverCacheKey) { await decodeCover() }
+            .task(id: grid == nil ? coverCacheKey : "") { if grid == nil { await decodeCover() } }
             .clipShape(RoundedRectangle(cornerRadius: Self.visualCornerRadius, style: .continuous))
             .overlay {
                 if isSelected {
@@ -288,8 +304,11 @@ struct ItemCardView: View {
         // Reading this makes the card redraw when its bitmap lands in the cache.
         let _ = decodedCoverKey
         // A width change keeps the last bitmap on screen while the new size decodes.
-        if hasImage, let cover = CoverImageCache.decodedImage(forKey: coverCacheKey)
-            ?? CoverImageCache.anyDecodedImage(forCover: coverBaseKey) {
+        if let grid {
+            gridContent(grid)
+        } else if hasImage, let cover = CoverImageCache.decodedImage(forKey: coverCacheKey)
+            ?? CoverImageCache.anyDecodedImage(forCover: coverBaseKey)
+            ?? (shownImage == nil ? gridFallback : nil) {
             imageCard(Image(decorative: cover, scale: 1), cover: cover)
         } else if hasImage, undecodableCoverKey != coverCacheKey {
             // Same size as the cover, so nothing shifts when the bitmap arrives.
@@ -303,17 +322,35 @@ struct ItemCardView: View {
         }
     }
 
-    private func imageCard(_ img: Image, cover: CGImage) -> some View {
-        hoverDim(
+    /// A calendar card: its picture, or its colour while the picture is on its way
+    /// (never a stretched small one), or the imageless tile.
+    @ViewBuilder private func gridContent(_ g: GridCover) -> some View {
+        if let img = g.slot.image {
+            imageCard(Image(decorative: img, scale: 1), cover: img,
+                      aspect: CGFloat(img.width) / CGFloat(max(1, img.height)))
+        } else if g.slot.none {
+            if isVideoCard { videoCard } else { glyphTile(glyph: fallbackGlyph) }
+        } else {
+            cardOverlays(hoverDim(g.color.frame(maxWidth: .infinity, maxHeight: .infinity)))
+        }
+    }
+
+    private func imageCard(_ img: Image, cover: CGImage, aspect fixed: CGFloat? = nil) -> some View {
+        cardOverlays(hoverDim(
             img
                 .resizable()
-                .aspectRatio(aspect, contentMode: .fit)
+                .aspectRatio(fixed ?? aspect, contentMode: .fit)
                 .overlay {
                     // Detail view only: Live Text and subject lift-out on the picture.
                     if fullView { LiveTextOverlay(image: cover, key: coverBaseKey) }
                 }
                 .frame(maxWidth: .infinity)
-        )
+        ))
+    }
+
+    /// The domain pill, review badge and post badges over a card's picture.
+    private func cardOverlays<V: View>(_ v: V) -> some View {
+        v
         .overlay(alignment: .bottomTrailing) {
             if showCardOverlays {
                 domainPill.padding(10).padding(.leading, isAwaitingReview ? 24 : 0)
@@ -467,7 +504,14 @@ struct ItemCardView: View {
     }
 
     @ViewBuilder private var cardPreviewBody: some View {
-        if hasImage, let data = primaryImage?.data, let img = Self.platformImage(data, cacheKey: coverCacheKey) {
+        if let g = grid, let cg = g.slot.image {
+            // The calendar's own bitmap: no cover bytes read on the main thread.
+            Image(decorative: cg, scale: 1)
+                .resizable()
+                .aspectRatio(CGFloat(cg.width) / CGFloat(max(1, cg.height)), contentMode: .fit)
+                .overlay(alignment: .top) { previewTitleOverlay }
+                .overlay(alignment: .bottomTrailing) { domainPill.padding(10) }
+        } else if grid == nil, hasImage, let data = primaryImage?.data, let img = Self.platformImage(data, cacheKey: coverCacheKey) {
             img
                 .resizable()
                 .aspectRatio(aspect, contentMode: .fit)
@@ -737,6 +781,15 @@ struct ItemCardView: View {
             }
         }
 
+        // Dec 6 2026: the grid shows this save and its look-alikes (`LookAlikeFilter`).
+        if item.lookPrint != nil {
+            Button {
+                LookAlikeFilter.shared.show(item)
+            } label: {
+                Label("More like this", systemImage: "square.on.square")
+            }
+        }
+
         Button {
             enrichmentCoordinator.scheduleEnrichment(for: item, context: context, force: true)
         } label: {
@@ -767,7 +820,7 @@ struct ItemCardView: View {
             }
             // `hasImage` uses the remembered byte count: building the menu must not load
             // the cover file (the menu is built with the card, for every card on screen).
-            if hasImage {
+            if menuHasImage {
                 Button {
                     if let data = coverBytesOnDemand { copyImage(data) }
                 } label: {
@@ -785,7 +838,7 @@ struct ItemCardView: View {
             } label: {
                 Label("Download Markdown", systemImage: "doc.text")
             }
-            if hasImage {
+            if menuHasImage {
                 Button {
                     guard let data = coverBytesOnDemand else { return }
                     exportImageData = data

@@ -31,7 +31,7 @@ enum SyncWire {
     /// Fields kept in the item's folder file but not in the web copy (D1): what the Apple
     /// apps read from the cover (`ImageInsights`). Folder writes watch these too.
     nonisolated(unsafe) static let folderOnlyFieldForKeyPath: [PartialKeyPath<Item>: String] = [
-        \Item.paletteJSON: "palette", \Item.imageText: "image_text",
+        \Item.paletteJSON: "palette", \Item.imageText: "image_text", \Item.lookPrint: "look",
     ]
 
     /// One row from `/api/sync/pull`. Values stay as parsed JSON (`NSNull` for null).
@@ -196,6 +196,12 @@ enum SyncWire {
             if !(t is NSNull) { hasInsights = true }
         }
         if hasInsights, item.imageInsightsVersion < Item.currentImageInsightsVersion { item.imageInsightsVersion = Item.currentImageInsightsVersion }
+        // The look-alike fingerprint (Apple apps only, like the palette): taken as read.
+        if !skip.contains("look"), let l = v["look"] {
+            let print = (l as? String).flatMap { $0.hasPrefix(Item.lookPrefix) && $0.count > Item.lookPrefix.count ? $0 : nil }
+            set("look", \.lookPrint, print)
+            if print != nil, item.lookVersion < Item.currentLookVersion { item.lookVersion = Item.currentLookVersion }
+        }
     }
 
     /// Image rows the item should gain or lose to match the row. New images come back

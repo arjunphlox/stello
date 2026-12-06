@@ -146,6 +146,11 @@ struct ContentView: View {
             guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
             await ImageInsightsPass.run(container: context.container)
         }
+        .task(priority: .background) {
+            // Picture fingerprints for look-alikes and copies, same rules as the colours pass.
+            guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+            await LookAlikePass.run(container: context.container)
+        }
         .onReceive(NotificationCenter.default.publisher(for: SyncBridge.webSavesQueued)) { _ in
             // New web saves arrived as plain links: give them kinds now, not next launch.
             guard !WebInboxProcessor.isDisabled else { return }
@@ -227,6 +232,14 @@ struct ContentView: View {
                   let match = sortedItems.first(where: { $0.kind == kind }) {
             selectedItem = match
             panelContent = .itemDetail
+        } else if isRegular && args.contains("-screenshotLookAlike") {
+            // The newest save that has a copy, its detail open (look-alikes screenshots).
+            Task { @MainActor in
+                await LookAlikes.shared.prepare(context.container)
+                let ids = Set(LookAlikes.shared.allCopies().flatMap { $0 })
+                let all = (try? context.fetch(FetchDescriptor<Item>(sortBy: [SortDescriptor(\.addedAt, order: .reverse)]))) ?? []
+                if let pick = all.first(where: { ids.contains($0.id) }) { selectedItem = pick; panelContent = .itemDetail }
+            }
         } else if isRegular && args.contains("-screenshotItemPanel"), let first = sortedItems.first {
             selectedItem = first
             panelContent = .itemDetail

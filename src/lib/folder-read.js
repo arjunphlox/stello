@@ -174,5 +174,7 @@ export function itemFromFile(text, path, ctx = {}) {
   fields.tags = tagsFrom(h, ctx.entities);
   fields.author = authorFrom(h, ctx.entities);
   fields.body_markdown = trimEnd(copy.body) || null;
+  // The picture's fingerprint the Apple apps made (look-alikes.js), when the file has one.
+  if (typeof h.look === 'string' && h.look) fields.look = h.look;
   return { id, full: true, fields };
 }
