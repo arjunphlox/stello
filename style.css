@@ -3688,3 +3688,7 @@ html.is-selecting .toast { bottom: calc(var(--gap-bottom, 16px) + 60px); }
 /* Grid part 1: no folder added yet, or the folders hold no items. */
 .folders-empty-note { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 5; max-width: 360px; text-align: center; font-size: 0.8rem; color: var(--text-dim); pointer-events: none; }
 .folders-empty-note[hidden] { display: none; }
+
+/* A light picture with see-through parts (a white logo on nothing) sits on the dark
+   card backdrop (option A, 2026-12-06; app.js needsBackdrop). */
+.card-thumb.see-through, .tg-card img.see-through { background: #1d1d1f; }
