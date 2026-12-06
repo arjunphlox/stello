@@ -356,6 +356,7 @@
       closeTool: () => PanelManager.closeTool(),
       openSlug: () => PanelManager.getOpenSlug(),
       // A touch hold on a grid card (canvas.js): while selecting, the selection's menu.
+      openCopies: () => CopiesUI.open(),
       openCardMenu: (slug, x, y, more) => plainNote(slug) ? undefined : (!more && GridSelect.isOn() ? GridSelect.holdAt(slug, x, y) : CardMenu.openAt(slug, x, y, more)),
       closeCardMenu: () => CardMenu.close(),
       thumbHTML: canvasThumbHTML,
@@ -822,6 +823,7 @@
       if (needsReviewOnly && !isAwaitingReview(item)) return false;
       if (offlineOnly && !(window.StelloOffline && StelloOffline.isOffline(item.slug))) return false;
       if (selectedWeek && getWeekKey(item.added_at) !== selectedWeek) return false;
+      if (LookAlike.slugs && !LookAlike.slugs.has(item.slug)) return false;
       if (activeTags.length > 0) {
         // Same rule as the Mac's ItemFilter: a tag is its name, whatever its category.
         return activeTags.every(name => item.tags.some(t => t.tag === name));
@@ -1453,6 +1455,7 @@
       ${headerCardHTML(panel.header)}
       ${panel.cards.map(c => cardHTML(item, c)).join('')}
       ${enrichmentCardsHTML(item, panel)}
+      ${LookAlike.cardHTML(item)}
     </div>`;
   }
 
@@ -1482,6 +1485,10 @@
       const item = itemsBySlug[slug];
       if (!item) return;
       const t = e.target;
+
+      const lookOpen = t.closest('.js-look-open');
+      if (lookOpen) { PanelManager.open(lookOpen.dataset.slug); return; }
+      if (t.closest('.js-look-all')) { LookAlike.show(slug); return; }
 
       const preview = t.closest('.js-preview');
       if (preview) {
@@ -1918,6 +1925,144 @@
     return { init, togglePin };
   })();
 
+  // --- Look-alikes and copies (Dec 6 2026) ---
+  // From the picture fingerprints the Apple apps keep in each item's file (`look`): "More
+  // like this" (a filter chip with the save and its look-alikes), the panel's "Looks like"
+  // card, and the copies list. src/lib/look-alikes.js has the rules (twin of the Mac's).
+  // Nothing is read until one of these is used.
+  const LookAlike = (function () {
+    let L = null, loading = null, ix = null, ixFor = null, groups = null;
+    let target = null;          // { slug, title }
+    let slugs = null;           // Set of slugs shown, or null
+    const PANEL_LIMIT = 8, MAX_SHOWN = 60;
+    function load() {
+      if (L) return Promise.resolve(L);
+      return loading || (loading = import(new URL('lib/look-alikes.js', document.baseURI).href).then((m) => (L = m)));
+    }
+    function index() {
+      if (ixFor !== allItems) { ix = L.index(allItems); ixFor = allItems; groups = null; }
+      return ix;
+    }
+    function short(t) { t = String(t || '').trim(); return !t ? 'this save' : t.length > 28 ? t.slice(0, 27) + '…' : t; }
+    async function show(slug) {
+      const item = itemsBySlug[slug]; if (!item) return;
+      target = { slug, title: item.title };
+      await load();
+      if (!target || target.slug !== slug) return;
+      slugs = new Set([slug, ...L.similar(index(), item.id, MAX_SHOWN).map((x) => x.slug)]);
+      renderActiveFilters();
+      renderGrid();
+    }
+    function clear(render = true) {
+      target = null; slugs = null;
+      if (render) { renderActiveFilters(); renderGrid(); }
+    }
+    // One save's copies without comparing every pair: its near-identical pictures, and theirs
+    // (the stock-picture rule needs to know who else shares a picture).
+    function copiesOf(id) {
+      const key = String(id).toLowerCase();
+      if (groups) { const g = groups.find((x) => x.includes(key)); return g ? g.filter((x) => x !== key) : []; }
+      const ix = index(), me = ix.row.get(key);
+      if (me === undefined) return [];
+      const near = (i) => L.similar(ix, ix.ids[i], 80, L.COPY).map((x) => ix.row.get(x.id));
+      const rows = [me, ...near(me)];
+      if (rows.length < 2) return [];
+      const pairs = [];
+      for (const i of rows) for (const j of near(i)) pairs.push(i < j ? [i, j] : [j, i]);
+      const g = L.groupCopies(ix.links, pairs).find((x) => x.includes(me));
+      return g ? g.filter((i) => i !== me).map((i) => ix.ids[i]) : [];
+    }
+    function allGroups() { if (!groups) groups = L.copyGroups(index()); return groups; }
+    const byId = (id) => allItems.find((i) => String(i.id).toLowerCase() === id);
+    // The panel's card: copies first, then the closest look-alikes. Built only once the
+    // rules are loaded; the first open loads them and shows the panel again.
+    function cardHTML(item) {
+      if (!item.look) return '';
+      if (!L) { load().then(() => PanelManager.refreshItem(item.slug)).catch(() => {}); return ''; }
+      const ix = index();
+      const copies = copiesOf(item.id);
+      const alike = L.similar(ix, item.id, PANEL_LIMIT + copies.length).map((x) => x.id).filter((id) => !copies.includes(id));
+      const shown = [...copies, ...alike].slice(0, PANEL_LIMIT).map(byId).filter(Boolean);
+      if (!shown.length) return '';
+      const thumbs = shown.map((it) => {
+        const copy = copies.includes(String(it.id).toLowerCase());
+        const label = (copy ? 'Copy: ' : '') + (it.title || 'Save');
+        return `<button type="button" class="sub-thumb js-look-open" data-slug="${escAttr(it.slug)}" title="${escAttr(label)}" aria-label="${escAttr(label)}">
+          ${it.image_path ? `<img src="${escAttr(pic(it.image_path))}" onerror="this.style.visibility='hidden'" alt="">` : ''}${copy ? '<span class="sub-look-copy">Copy</span>' : ''}
+        </button>`;
+      }).join('');
+      return `<section class="sub-card is-full sub-looks" aria-label="Looks like">
+        <h3 class="sub-card-title">${copies.length ? 'Copies and look-alikes' : 'Looks like'}</h3>
+        <div class="sub-thumbs">${thumbs}</div>
+        <button type="button" class="sub-pics-cover js-look-all">Show all in the grid</button>
+      </section>`;
+    }
+    return {
+      show, clear, cardHTML, load,
+      on: () => !!target,
+      chip: () => `Looks like “${short(target && target.title)}”`,
+      get slugs() { return slugs; },
+      // The copies list: [[item, …]], the better copy first, newest group first.
+      async copyList() {
+        await load();
+        await new Promise((r) => setTimeout(r, 0));
+        return allGroups().map((g) => g.map(byId).filter(Boolean).sort((a, b) => (L.better(a, b) ? -1 : L.better(b, a) ? 1 : 0)))
+          .filter((g) => g.length > 1)
+          .sort((a, b) => String(b[0].added_at || '').localeCompare(String(a[0].added_at || '')));
+      },
+    };
+  })();
+
+  // The copies list (look-alikes, Dec 6 2026): saves of the same picture, a row per
+  // picture, the better copy marked. Deleting a copy asks first; its file goes to .trash.
+  const CopiesUI = (function () {
+    let wrap = null;
+    function close() { if (wrap) { wrap.remove(); wrap = null; document.removeEventListener('keydown', onKey, true); } }
+    function onKey(e) { if (e.key === 'Escape' && !document.querySelector('.bulk-confirm')) { e.preventDefault(); e.stopImmediatePropagation(); close(); } }
+    const detail = (it) => [it.image_width && it.image_height ? `${it.image_width}×${it.image_height}` : '', it.domain || (it.source_url ? '' : 'No link')].filter(Boolean).join(' · ');
+    function body(groups) {
+      if (!groups) return '<p class="copies-note">Reading pictures…</p>';
+      if (!groups.length) return `<p class="copies-note">${allItems.some((i) => i.look) ? 'No two saves hold the same picture.' : 'Pictures are still being read by the Stello app on your Mac, iPad or iPhone. Copies show here once they are.'}</p>`;
+      return `<p class="copies-note">${groups.length} pictures saved more than once. The better copy is marked.</p>` + groups.map((g) => `<div class="copies-row">${g.map((it, i) => `
+        <div class="copies-item">
+          <button type="button" class="copies-pic js-copy-open" data-slug="${escAttr(it.slug)}" aria-label="Open ${escAttr(it.title || 'save')}">${it.image_path ? `<img src="${escAttr(pic(it.image_path))}" alt="" onerror="this.style.visibility='hidden'">` : ''}</button>
+          <div class="copies-title">${escHtml(it.title || 'Untitled')}</div>
+          <div class="copies-detail">${escHtml(detail(it))}</div>
+          ${i === 0 ? '<div class="copies-better">Better copy</div>' : `<button type="button" class="copies-delete js-copy-delete" data-slug="${escAttr(it.slug)}">Delete…</button>`}
+        </div>`).join('')}</div>`).join('');
+    }
+    async function fill() {
+      const groups = await LookAlike.copyList();
+      if (wrap) wrap.querySelector('.copies-body').innerHTML = body(groups);
+    }
+    function open() {
+      close();
+      wrap = document.createElement('div');
+      wrap.className = 'bulk-confirm-overlay';
+      wrap.innerHTML = `<div class="copies-sheet bulk-dialog" role="dialog" aria-modal="true" aria-labelledby="copies-title">
+        <div class="copies-head"><h2 id="copies-title">Copies</h2><button type="button" class="copies-done">Done</button></div>
+        <div class="copies-body">${body(null)}</div></div>`;
+      document.body.appendChild(wrap);
+      document.addEventListener('keydown', onKey, true);
+      wrap.addEventListener('click', async (e) => {
+        if (e.target === wrap || e.target.closest('.copies-done')) { close(); return; }
+        const o = e.target.closest('.js-copy-open');
+        if (o) { close(); PanelManager.open(o.dataset.slug); return; }
+        const d = e.target.closest('.js-copy-delete');
+        if (d) {
+          const it = itemsBySlug[d.dataset.slug]; if (!it) return;
+          const yes = await confirmDialog({ title: `Delete “${it.title || 'this save'}”?`, body: "Its file moves to the folder's Trash.", ok: 'Delete', danger: true });
+          if (!yes) return;
+          await deleteItem(it.slug);
+          fill();
+        }
+      });
+      wrap.querySelector('.copies-done').focus();
+      fill();
+    }
+    return { open, close };
+  })();
+
   const CardMenu = (function () {
     let $menu = null;
     let slug = null;
@@ -1928,7 +2073,7 @@
     const ICON_FOR = {
       open: 'arrow-up-right', enrich: 'sparkle', share: 'share', 'copy-link': 'link',
       copy: 'copy', download: 'download', delete: 'trash', offline: 'cloud-arrow-down', canvas: 'graph',
-      select: 'check-circle', 'open-links': 'arrow-up-right', tags: 'tag', reviewed: 'eye', figma: 'figma',
+      select: 'check-circle', 'more-like': 'stack', 'open-links': 'arrow-up-right', tags: 'tag', reviewed: 'eye', figma: 'figma',
       'copy-links': 'link', 'copy-md': 'copy',
     };
     // Bulk mode: the menu acts on the grid selection (GridSelect), not one card.
@@ -1941,6 +2086,7 @@
         { id: 'open', label: 'Open' },
         ...(extra ? [] : [{ id: 'select', label: 'Select' }]),
         ...(extra ? extra.top || [] : window.StelloCanvas ? [{ id: 'canvas', label: window.StelloCanvas.has(item.slug) ? 'Show on Canvas' : 'Add to Canvas' }] : []),
+        ...(item.look ? [{ id: 'more-like', label: 'More like this' }] : []),
         { id: 'enrich', label: 'Enrich' },
       ];
       if (hasURL && navigator.share) list.push({ id: 'share', label: 'Share' });
@@ -2034,6 +2180,7 @@
         case 'open': PanelManager.open(item.slug); break;
         case 'select': GridSelect.toggle(item.slug); break;
         case 'canvas': window.StelloCanvas && window.StelloCanvas.addAuto(item.slug); break;
+        case 'more-like': LookAlike.show(item.slug); break;
         case 'enrich': enrichItem(item.slug); break;
         case 'share': navigator.share({ title: item.title || '', url: item.source_url }).catch(() => {}); break;
         case 'copy-link': copyText(item.source_url, 'Link'); break;
@@ -2734,10 +2881,13 @@
   // --- Active filter pills ---
   function renderActiveFilters() {
     updateFilterButtonState();
-    if (activeTags.length === 0 && !selectedWeek && !needsReviewOnly && !offlineOnly) {
+    if (activeTags.length === 0 && !selectedWeek && !needsReviewOnly && !offlineOnly && !LookAlike.on()) {
       $activeFilters.innerHTML = '';
       return;
     }
+    const lookPill = LookAlike.on()
+      ? `<span class="active-filter-pill active-filter-look" data-look="1">${escHtml(LookAlike.chip())} <span class="x">&times;</span></span>`
+      : '';
     const reviewPill = needsReviewOnly
       ? `<span class="active-filter-pill active-filter-review" data-review="1">Needs review <span class="x">&times;</span></span>`
       : '';
@@ -2747,7 +2897,7 @@
     const weekPill = selectedWeek
       ? `<span class="active-filter-pill active-filter-week" data-week="${selectedWeek}">${escHtml(weekLabelFor(selectedWeek))} <span class="x">&times;</span></span>`
       : '';
-    $activeFilters.innerHTML = reviewPill + offlinePill + weekPill + activeTags.map((at, i) =>
+    $activeFilters.innerHTML = lookPill + reviewPill + offlinePill + weekPill + activeTags.map((at, i) =>
       `<span class="active-filter-pill" data-idx="${i}">${escHtml(at)} <span class="x">&times;</span></span>`
     ).join('') + `<button class="clear-filters-btn" id="clear-filters">Clear all</button>`;
   }
@@ -2919,6 +3069,7 @@
         activeTags = [];
         needsReviewOnly = false;
         offlineOnly = false;
+        LookAlike.clear(false);
         syncReviewToggle();
         renderTagDrawer();
         if (selectedWeek) { setWeekFilter(null); return; }
@@ -2928,6 +3079,7 @@
       }
       const pill = e.target.closest('.active-filter-pill');
       if (!pill) return;
+      if (pill.dataset.look) { LookAlike.clear(); return; }
       if (pill.dataset.week) { setWeekFilter(null); return; }
       if (pill.dataset.offline) { setOfflineOnly(false); return; }
       if (pill.dataset.review) { setNeedsReview(false); return; }

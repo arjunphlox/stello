@@ -2619,6 +2619,15 @@ button.sub-ref:hover { border-color: var(--accent); }
 }
 .sub-pics-cover svg { width: 12px; height: 12px; }
 .sub-pics-cover:hover { background: var(--card-hover); }
+/* The panel's "Looks like" card (look-alikes, Dec 6 2026): bigger thumbnails, a Copy label */
+.sub-looks .sub-thumb { flex-basis: 72px; width: 72px; height: 72px; }
+.sub-looks .js-look-all { align-self: flex-start; }
+.sub-look-copy {
+  position: absolute; left: 4px; bottom: 4px;
+  padding: 1px 5px; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.6); color: #fff;
+  font-size: 0.6rem; font-weight: 600;
+}
 .sub-notes h1, .sub-notes h2, .sub-notes h3, .sub-notes h4 {
   font-size: 0.9rem; font-weight: 500; color: var(--text); margin: 0.6em 0 0.2em;
 }
@@ -3675,6 +3684,33 @@ html.is-selecting .toast { bottom: calc(var(--gap-bottom, 16px) + 60px); }
 .bulk-confirm-actions button:hover { background: var(--card-hover); }
 .bulk-confirm-actions .bulk-confirm-ok { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
 .bulk-confirm-actions .bulk-confirm-ok.is-danger { background: #e5484d; border-color: #e5484d; color: #fff; }
+/* The copies list (look-alikes, Dec 6 2026) */
+.copies-sheet {
+  width: min(720px, calc(100vw - 32px)); max-height: min(80vh, 760px);
+  display: flex; flex-direction: column;
+  background: var(--bg-secondary); border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+  animation: select-bar-in 0.18s ease-out;
+}
+.copies-head { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px 8px; }
+.copies-head h2 { margin: 0; font-size: 1rem; font-weight: 500; color: var(--text); }
+.copies-done {
+  height: 30px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border);
+  background: transparent; color: var(--text); font: inherit; font-size: 0.8rem; cursor: pointer;
+}
+.copies-body { overflow-y: auto; padding: 0 20px 20px; }
+.copies-note { margin: 0 0 12px; font-size: 0.8rem; color: var(--text-secondary); }
+.copies-row { display: flex; gap: 12px; overflow-x: auto; padding: 12px 0; border-top: 1px solid var(--border); }
+.copies-item { flex: 0 0 140px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.copies-pic {
+  width: 140px; height: 104px; padding: 0; border: 1px solid var(--border); border-radius: 6px;
+  overflow: hidden; background: var(--card-bg); cursor: pointer;
+}
+.copies-pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.copies-title { font-size: 0.78rem; font-weight: 500; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.copies-detail { font-size: 0.7rem; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.copies-better { font-size: 0.7rem; font-weight: 600; color: var(--text); }
+.copies-delete { align-self: flex-start; padding: 0; border: 0; background: none; color: #e5484d; font: inherit; font-size: 0.7rem; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   .bottom-bar.is-selecting > .select-bar, .tag-editor, .bulk-confirm, .bulk-confirm-overlay { animation: none; }
   .card::after, .card::before { transition: none; }

@@ -40,7 +40,7 @@ const FILES = [
 ];
 const DIRS = ['fonts', 'icons'];
 // Pure folder-format modules the browser imports (folders.js → /lib/folder-write.js).
-const LIB = ['item-edit.js', 'folder-write.js', 'folder-canvas.js', 'projects.js', 'folder-read.js', 'folder-show.js', 'folder-ingest.js', 'folder-v2.js', 'folder-format.js', 'collection-map.js', 'cosmos.js'];
+const LIB = ['item-edit.js', 'folder-write.js', 'folder-canvas.js', 'projects.js', 'folder-read.js', 'folder-show.js', 'folder-ingest.js', 'folder-v2.js', 'folder-format.js', 'collection-map.js', 'cosmos.js', 'look-alikes.js'];
 
 fs.rmSync(DIST, { recursive: true, force: true });
 fs.mkdirSync(DIST, { recursive: true });

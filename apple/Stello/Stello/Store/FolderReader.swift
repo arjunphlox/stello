@@ -24,7 +24,7 @@ nonisolated enum FolderReader {
     static let machine: [(String, String)] = [
         ("analyzed", "analyzed_at"), ("opened", "last_opened_at"), ("open_count", "open_count"), ("enrichment", "enrichment_status"),
         // Apple apps only: what was read from the cover (`ImageInsights`).
-        ("palette", "palette"), ("image_text", "image_text"),
+        ("palette", "palette"), ("image_text", "image_text"), ("look", "look"),
     ]
 
     // MARK: - Comparing (folder-read.js `stable` / `same`)

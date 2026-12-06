@@ -146,6 +146,11 @@ struct ContentView: View {
             guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
             await ImageInsightsPass.run(container: context.container)
         }
+        .task(priority: .background) {
+            // Picture fingerprints for look-alikes and copies, same rules as the colours pass.
+            guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+            await LookAlikePass.run(container: context.container)
+        }
         .onReceive(NotificationCenter.default.publisher(for: SyncBridge.webSavesQueued)) { _ in
             // New web saves arrived as plain links: give them kinds now, not next launch.
             guard !WebInboxProcessor.isDisabled else { return }

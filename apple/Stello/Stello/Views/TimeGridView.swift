@@ -201,6 +201,8 @@ struct TimeGridView: View {
     @State private var conSuggest: ConSuggest?
     @State private var conFeatures = ConFeatures()
     @State private var savePrompt = false
+    /// The copies list (look-alikes, Dec 6 2026).
+    @State private var showCopies = false
     @State private var saveName = ""
     @State private var renameGroup: String?
     /// Group sum-ups (on-device model): groups being summed up, and the name it suggested.
@@ -736,6 +738,11 @@ struct TimeGridView: View {
         .onAppear { installScaleCheck() }
         #endif
         .task { await rotateTaglines() }
+        .sheet(isPresented: $showCopies) {
+            CopiesView(onOpen: onOpen)
+                .environment(\.appTheme, theme)
+                .preferredColorScheme(theme.colorScheme)
+        }
         .fileExporter(isPresented: $exporting, document: exportDoc, contentType: .zip,
                       defaultFilename: exportName) { result in
             if case .failure(let e) = result { CanvasStore.shared.notice = "Export failed: \(e.localizedDescription)" }
@@ -1136,6 +1143,9 @@ struct TimeGridView: View {
                     menuCheck(viewCount(c.id).map { "\(c.name) · \($0)" } ?? c.name, on: store.show == c.id) { Task { await store.setShow(c.id) } }
                 }
                 Button("New view…") { saveName = ""; savePrompt = true }
+            }
+            Section {
+                Button("Copies…") { showCopies = true }
             }
             if layout.isConstellation { conMenu() }
         } label: {

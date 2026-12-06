@@ -63,6 +63,7 @@ enum FolderItemWire {
         let palette = item.palette
         o["palette"] = palette.isEmpty ? .null : .array(palette.map { .string($0) })
         o["image_text"] = item.imageText.map { .string($0) } ?? .null
+        o["look"] = item.lookPrint.map { .string($0) } ?? .null
         return (o, exts)
     }
 }

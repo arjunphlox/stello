@@ -1121,6 +1121,7 @@
     h += `<div class="yr">Show</div><button type="button" role="menuitemradio" aria-checked="${allOn}" data-show="all">All<span>${shownSlugs.size}${allOn ? CHECK : ''}</span></button>`;
     h += views.map(c => `<button type="button" role="menuitemradio" aria-checked="${c.id === SHOW}" data-show="${esc(c.id)}">${esc(c.name)}<span>${countOf(c)}${c.id === SHOW ? CHECK : ''}</span></button>`).join('');
     h += `<form class="tg-save"><input type="text" maxlength="80" placeholder="New view" aria-label="New view name"><button type="submit">Add</button></form>`;
+    if (App.openCopies) h += `<button type="button" role="menuitem" data-copies="1">Copies…<span></span></button>`;   // look-alikes, Dec 6 2026
     h += `<div class="yr">Arrange</div>` + [['time', 'Time'], ['kind', 'Kind'], ['free', 'Free']].map(([k, t]) => {
       const off = k === 'free' && SHOW === 'all', on = !cover && arr() === k;
       return `<button type="button" role="menuitemradio" aria-checked="${on}" data-arr="${k}"${off ? ' disabled' : ''}>${t}<span>${on ? CHECK : off ? 'Pick a view' : ''}</span></button>`;
@@ -1240,6 +1241,7 @@
   function onMenu(e) {
     const b = e.target.closest('button'); if (!b || b.closest('form')) return;
     if (b.dataset.cover) { closeMenu(); goCover(); return; }
+    if (b.dataset.copies) { closeMenu(); App.openCopies(); return; }
     if (b.dataset.con) { closeMenu(); conMenuAct(b); return; }
     if (b.dataset.show) { closeMenu(); if (b.dataset.show !== SHOW) setShow(b.dataset.show); return; }
     if (b.dataset.arr) { closeMenu(); if (b.dataset.arr !== arr()) setArrange(b.dataset.arr); return; }

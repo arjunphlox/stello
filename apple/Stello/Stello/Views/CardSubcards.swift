@@ -213,6 +213,11 @@ struct CardSubcards: View {
             // apply to every kind — without these, enriching an entity item persisted results
             // the panel never displayed, and Enrich looked like a silent no-op (2026-07-11).
             enrichmentSubCards(layout)
+
+            if item.lookPrint != nil {
+                LookAlikeCard(item: item)
+                    .gridCellColumns(columns.count)
+            }
         }
         .padding(.horizontal, 16)
         .padding(.top, embedsInPanel ? 0 : 16)
