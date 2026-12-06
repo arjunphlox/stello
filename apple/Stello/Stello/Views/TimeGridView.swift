@@ -205,6 +205,11 @@ struct TimeGridView: View {
     @State private var renameGroup: String?
     /// Group sum-ups (on-device model): groups being summed up, and the name it suggested.
     @State private var summing: Set<String> = []
+    /// Sum up this view (Dec 6 2026): the view whose sum-up shows under the top bar, All's
+    /// sum-up for this run (a saved view's is kept in its file), and one running now.
+    @State private var sumUpFor: String?
+    @State private var allSumUp: String?
+    @State private var sumUpBusy = false
     @State private var suggestedNames: [String: String] = [:]
     @State private var renameText = ""
     @State private var groupDrag: (id: String, from: [String: CGPoint])?
@@ -807,6 +812,7 @@ struct TimeGridView: View {
             // Folders and the view pill stay whenever no save is open, the Stello card too
             // (web `#tg-top`): a launch into a saved view once filled the card and hid both.
             if full == nil { topBar(f) }
+            if full == nil && !cover && sumUpFor == store.show { viewSumUpCard(f) }
             if !filled && full == nil { exportButton }
         }
         .frame(width: s.width, height: s.height, alignment: .topLeading)
@@ -1166,6 +1172,14 @@ struct TimeGridView: View {
                 }
                 Button("New view…") { saveName = ""; savePrompt = true }
             }
+            if !cover {
+                Section {
+                    Button(sumUpFor == store.show ? "Sum up again" : keptSumUp != nil ? "Show sum-up" : "Sum up this view") {
+                        if sumUpFor != store.show, keptSumUp != nil { sumUpFor = store.show } else { sumUpView() }
+                    }
+                    .disabled(sumUpBusy)
+                }
+            }
             if layout.isConstellation { conMenu() }
         } label: {
             glassPill(HStack(spacing: 6) {
@@ -1178,6 +1192,64 @@ struct TimeGridView: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Change view")
+    }
+
+    // MARK: - Sum up this view (Dec 6 2026, Apple apps; "Stello next to Finder" idea 6)
+
+    /// The view's kept sum-up: a saved view's from its file, All's from this run.
+    private var keptSumUp: String? {
+        if store.show == CanvasStore.allID { return allSumUp }
+        return store.currentID == store.show ? store.doc.summary : nil
+    }
+
+    /// Three lines on every save the view holds (in the added folders): main kinds and
+    /// subjects, colours, the odd one out. Counted by rules, worded by the on-device model.
+    private func sumUpView() {
+        guard !sumUpBusy else { return }
+        let id = store.show
+        let slugs = id == CanvasStore.allID ? nil : store.slugs(of: id).map { Set($0) }
+        let ids = FolderSources.showsOnlyFolders ? FolderSources.shared.held : nil
+        let container = context.container
+        let useModel = SetSumUpRunner.modelReady
+        sumUpFor = id
+        sumUpBusy = true
+        Task {
+            let text = await SetSumUpRunner.run(container: container, slugs: slugs, ids: ids, useModel: useModel)
+            sumUpBusy = false
+            if id == CanvasStore.allID { allSumUp = text }
+            else if store.currentID == id { store.change { $0.summary = text } }
+        }
+    }
+
+    /// Under the top bar: the three lines (or "Summing up…") and ✕ to hide them.
+    private func viewSumUpCard(_ f: CGRect) -> some View {
+        let text = sumUpBusy ? "Summing up…" : keptSumUp ?? ""
+        let width = min(420, f.width - 2 * Self.inset)
+        return HStack(alignment: .top, spacing: 4) {
+            Text(text)
+                .font(.karst(size: StelloLayout.pillFontSize))
+                .foregroundStyle(sumUpBusy ? theme.textSecondary : theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 10)
+                .textSelection(.enabled)
+            Button { sumUpFor = nil } label: {
+                Image(systemName: "xmark").font(.system(size: StelloLayout.isTouch ? 13 : 10, weight: .semibold))
+                    .foregroundStyle(theme.textSecondary)
+                    .frame(width: barHeight, height: barHeight)   // 44 on touch, 36 on Mac
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Hide sum-up")
+            .accessibilityLabel("Hide sum-up")
+        }
+        .padding(.leading, StelloLayout.pillPadding)
+        .frame(width: width, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 6).fill(theme.surfaceRaised))   // opaque: it sits over cards
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme.border, lineWidth: 1))
+        .offset(x: pillX, y: toolbarTop + barHeight + 8)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Sum-up of \(store.showName)")
     }
 
     /// Where the arrange pill's places apply: Time and Kind, while the Stello card isn't filling the window.
@@ -3209,17 +3281,21 @@ extension TimeGridView {
 
 #if DEBUG
 extension TimeGridView {
-    /// `-screenshotConGroup`: the first two saves grouped; `-screenshotConHover`: lines for the save with the most.
+    /// `-screenshotConGroup`: the first two saves grouped; `-screenshotConHover`: lines for the save with the most;
+    /// `-screenshotViewSumUp`: the view on show summed up.
     /// The task only waits (it holds an old copy of the view); `conShot` runs on the live one.
     func conScreenshotState() async {
         let args = ProcessInfo.processInfo.arguments
-        guard args.contains("-screenshotConGroup") || args.contains("-screenshotConHover") else { return }
+        guard args.contains("-screenshotConGroup") || args.contains("-screenshotConHover")
+                || args.contains("-screenshotViewSumUp") else { return }
         try? await Task.sleep(for: .seconds(2.5))
         conShotToken += 1
     }
 
     func conShot() {
         let args = ProcessInfo.processInfo.arguments
+        // -screenshotViewSumUp: sum up the view on show (any arrangement), on this device.
+        if args.contains("-screenshotViewSumUp") { sumUpView(); return }
         guard constellation, layout.cards.count >= 3 else { print("con shot: no cards"); return }
         if args.contains("-screenshotConGroup"), var con = CanvasStore.shared.con {
             let a = items[layout.cards[0].index].slug, b = items[layout.cards[1].index].slug
