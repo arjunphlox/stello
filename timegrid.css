@@ -225,6 +225,13 @@ html.view-calendar .panel-tool[data-tool="settings"] fieldset:has(#grid-columns)
 .tg-cp.mx { width: 24px; justify-content: center; padding: 0; cursor: pointer; }
 .tg-ot .card-kind-line { color: rgba(238,238,236,.65); }
 
+/* PDFs and videos open over the detail view's box (timegrid.js showFileView) */
+#tg-root .tg-file, .tg-file { position: absolute; z-index: 3; display: flex; align-items: center; justify-content: center; border-radius: 12px; overflow: hidden; background: var(--bg-secondary); }
+.tg-file iframe { width: 100%; height: 100%; border: 0; background: var(--bg-secondary); }
+.tg-file video { width: 100%; height: 100%; object-fit: contain; background: #000; }
+.tg-file-note { padding: 24px; text-align: center; color: var(--text-secondary, rgba(255,255,255,.6)); font-size: 14px; }
+html.tg-full .tg-file { border-radius: 0; }
+
 /* Selecting cards (a card's Select, or ⌘/Ctrl-click): selected cards wear the accent ring */
 .tg-card.sel { box-shadow: 0 0 0 3px var(--accent); }
 .tg-card.sel.miss { opacity: 1; }

@@ -74,6 +74,63 @@ final class FolderIngestTests: XCTestCase {
         }
     }
 
+    func testPDFsAndVideosMatchTheWeb() throws {
+        var seen = 0
+        for c in cases {
+            let path = c["path"]!.string!
+            let want = c["expect"]!["file"]!
+            XCTAssertEqual(I.fileType(path), want["type"]?.string, path)
+            guard want["type"]?.string != nil else { continue }
+            seen += 1
+            let id = I.fileItemID(path)
+            let modified = Date(timeIntervalSince1970: (c["modified"]?.number ?? 0) / 1000)
+            let n = try XCTUnwrap(I.fileItem(path: path, id: id, modified: modified, now: c["now"]!.string!), path)
+            let item = want["item"]!
+            XCTAssertEqual(id.uuidString.lowercased(), item["id"]?.string, path)
+            let fields = item["fields"]!
+            XCTAssertEqual(n.slug, fields["slug"]?.string, path)
+            XCTAssertEqual(n.title, fields["title"]?.string, path)
+            XCTAssertEqual(n.kind, fields["kind"]?.string, path)
+            XCTAssertEqual(n.addedAt, fields["added_at"]?.string, path)
+            XCTAssertEqual(n.file, fields["metadata"]?["file"]?.string, path)
+            XCTAssertEqual(I.metaFile(n.metadataJSON), path)
+        }
+        XCTAssertEqual(seen, 2)
+        XCTAssertNil(I.ingestType("a.pdf"))
+        XCTAssertEqual(I.metaFile(I.movingFile("{\"file\":\"a.pdf\",\"x\":1}", to: "B/a.pdf")), "B/a.pdf")
+    }
+
+    func testScanFindsPDFsAndVideosAndKeepsOnesThatLeft() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createDirectory(at: root.appendingPathComponent("Docs"), withIntermediateDirectories: true)
+        try Data(repeating: 1, count: 30 * 1024 * 1024).write(to: root.appendingPathComponent("Docs/big.pdf"))
+        try Data([0]).write(to: root.appendingPathComponent("Docs/clip.MOV"))
+        try Data([0]).write(to: root.appendingPathComponent("Docs/.hidden.mp4"))
+
+        let (_, off) = FolderScanner.scan(root: root, previous: [:], previousFound: [:], ingest: false)
+        XCTAssertTrue(off.isEmpty)
+        let (_, found) = FolderScanner.scan(root: root, previous: [:], previousFound: [:], ingest: true)
+        XCTAssertEqual(Set(found.keys), ["Docs/big.pdf", "Docs/clip.MOV"], "no size limit for PDFs and videos")
+        XCTAssertTrue(FolderSources.readFiles(root: root, paths: Array(found.keys)).isEmpty, "never read as text")
+
+        var placed = found
+        for k in placed.keys { placed[k]?.stale = nil; placed[k]?.file = "item-\(k)" }
+        try fm.removeItem(at: root.appendingPathComponent("Docs/clip.MOV"))
+        let (_, after) = FolderScanner.scan(root: root, previous: [:], previousFound: placed, ingest: true)
+        XCTAssertEqual(after["Docs/clip.MOV"]?.gone, true)
+        XCTAssertEqual(after["Docs/clip.MOV"]?.file, "item-Docs/clip.MOV")
+        XCTAssertNil(after["Docs/big.pdf"]?.gone)
+
+        let head = "---\nid: \"a\"\ntags:\n  format: [\"pdf\"]\nmeta:\n  file: \"Docs/big.pdf\"\n---\n"
+        XCTAssertEqual(FolderScanner.headerFile(head), "Docs/big.pdf")
+        XCTAssertEqual(FolderScanner.headerFile("---\nid: \"a\"\nmeta: {\"file\":\"Docs/a b.pdf\",\"x\":1}\n---\n"), "Docs/a b.pdf")
+        XCTAssertNil(FolderScanner.headerFile("---\nid: \"a\"\nfile: \"x.pdf\"\n---\n"))
+        XCTAssertTrue(FolderSources.isOwnFile("Docs/big.pdf"))
+        XCTAssertFalse(FolderSources.isOwnFile("../big.pdf"))
+    }
+
     func testOneLinkOneIDWhateverItsTrackingBits() {
         let a = I.readLinks(path: "a.md", text: "https://www.Example.com/x/?utm_source=a#top", modified: nil)
         let b = I.readLinks(path: "b.csv", text: "url\nhttp://example.com/x\n", modified: nil)

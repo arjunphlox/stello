@@ -12,7 +12,8 @@ import CryptoKit
 /// - .webloc, .url: the one link; the file name as its title
 /// - CSV: the URL column, plus title, tags, notes, folder and date columns when found
 /// - Bookmarks HTML: every link, with its folders as tags and the saved date
-/// Images and PDFs come in the next chunk.
+/// PDFs and videos (.mp4 .mov .m4v): the file itself is one item (Dec 6 2026), its Stello file
+/// in items/<year>/<month>/ with `meta.file` pointing at it. The file is never read or changed.
 ///
 /// Collections are retired, so headings and bookmark folders become subject tags. Nothing
 /// here calls AI or reads a page (import speed rule): a new link is a plain link
@@ -743,5 +744,67 @@ extension FolderIngest {
         }
         out.append(ns.substring(from: last))
         return out
+    }
+
+    // MARK: - PDFs and videos (web twin: fileType / fileItemId / fileItem)
+
+    private static let fileTypes = ["pdf": "pdf", "mp4": "video", "mov": "video", "m4v": "video"]
+
+    /// "pdf" | "video" for a file that is an item itself, else nil.
+    static func fileType(_ path: String) -> String? {
+        let name = path.split(separator: "/", omittingEmptySubsequences: false).last.map(String.init) ?? ""
+        if name.isEmpty || name.hasPrefix(".") { return nil }
+        guard let m = first(extRE, name), let ext = group(m, 1, name) else { return nil }
+        return fileTypes[ext.lowercased()]
+    }
+
+    /// A PDF or video's item id, from its place in the folder when first found (the same on
+    /// every device). A renamed or moved file keeps its item: only `meta.file` changes.
+    static func fileItemID(_ path: String) -> UUID {
+        var b = Array(SHA256.hash(data: Data("stello-file\n\(path)".utf8)).prefix(16))
+        b[6] = (b[6] & 0x0f) | 0x80
+        b[8] = (b[8] & 0x3f) | 0x80
+        return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
+    }
+
+    /// A PDF or video as a new item: title = file name, date = the file's, kind = its type,
+    /// a format tag, `meta.file` = its folder path. No AI, no reading of the file.
+    struct FileItem: Equatable, Sendable {
+        var id: UUID
+        var slug: String
+        var title: String
+        var kind: String
+        var addedAt: String
+        var file: String
+        /// `{"file": …}`, the item's metadata.
+        var metadataJSON: String {
+            let data = (try? JSONSerialization.data(withJSONObject: ["file": file], options: [.withoutEscapingSlashes])) ?? Data()
+            return String(decoding: data, as: UTF8.self)
+        }
+    }
+
+    static func fileItem(path: String, id: UUID, modified: Date?, now: String) -> FileItem? {
+        guard let type = fileType(path) else { return nil }
+        let title = String((fileTitle(path) ?? (type == "pdf" ? "PDF" : "Video")).prefix(300))
+        return FileItem(id: id, slug: linkSlug(title, id: id), title: title, kind: type,
+                        addedAt: modified.map(iso) ?? now, file: path)
+    }
+
+    /// The folder path an item's `meta.file` names, or nil.
+    static func metaFile(_ metadataJSON: String?) -> String? {
+        guard let json = metadataJSON, let data = json.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let file = obj["file"] as? String, !file.isEmpty else { return nil }
+        return file
+    }
+
+    /// `metadataJSON` with `file` set to a new place (a renamed or moved PDF or video).
+    static func movingFile(_ metadataJSON: String?, to path: String) -> String {
+        var obj: [String: Any] = [:]
+        if let json = metadataJSON, let data = json.data(using: .utf8),
+           let old = try? JSONSerialization.jsonObject(with: data) as? [String: Any] { obj = old }
+        obj["file"] = path
+        let data = (try? JSONSerialization.data(withJSONObject: obj, options: [.withoutEscapingSlashes, .sortedKeys])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
     }
 }

@@ -74,6 +74,7 @@
   const TYPES = {
     jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif',
     heic: 'image/heic', avif: 'image/avif', svg: 'image/svg+xml', pdf: 'application/pdf',
+    mp4: 'video/mp4', mov: 'video/quicktime', m4v: 'video/x-m4v',
     md: 'text/markdown', markdown: 'text/markdown', txt: 'text/plain', csv: 'text/csv', html: 'text/html',
     htm: 'text/html', json: 'application/json',
   };
@@ -262,6 +263,11 @@
       const e = this._dir.files.get(this.name);
       if (!e) throw fail('NotFoundError', 'File not found');
       return e;
+    }
+    /** Size and date from the listing, without reading the file (PDFs and videos). */
+    stat() {
+      const entry = this._entry();
+      return { size: entry.size, lastModified: entry.mtime };
     }
     async getFile() {
       const entry = this._entry();

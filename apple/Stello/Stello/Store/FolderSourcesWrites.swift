@@ -378,7 +378,10 @@ extension FolderSources {
         for loc in locs {
             guard let root = roots[loc.folderID], let rel = relativePath(loc, root: root) else { continue }
             let file = root.appendingPathComponent(rel)
-            let media = FolderFiles.read(file).flatMap { FolderWriter.readCopy($0.text) }.map { Self.mediaFiles(of: $0, at: rel) } ?? []
+            let copy = FolderFiles.read(file).flatMap { FolderWriter.readCopy($0.text) }
+            var media = copy.map { Self.mediaFiles(of: $0, at: rel) } ?? []
+            // A PDF or video item: deleting it in Stello deletes its file too (to .trash, like its pictures).
+            if let own = copy?.header["meta"]?["file"]?.string, Self.isOwnFile(own) { media.append(own) }
             do {
                 try FolderFiles.move(file, to: root.appendingPathComponent(FolderWriter.trashPath(rel)))
                 for m in media { try? FolderFiles.move(root.appendingPathComponent(m), to: root.appendingPathComponent(FolderWriter.trashPath(m))) }
@@ -466,6 +469,11 @@ extension FolderSources {
     }
 
     /// Folder-relative media files a copy's images point at (media/… only).
+    /// A `meta.file` path that stays inside the folder and names a PDF or video.
+    nonisolated static func isOwnFile(_ path: String) -> Bool {
+        !path.hasPrefix("/") && !path.split(separator: "/").contains("..") && FolderIngest.fileType(path) != nil
+    }
+
     nonisolated static func mediaFiles(of copy: FolderWriter.Copy, at rel: String) -> [String] {
         var out: [String] = []
         for img in copy.header["images"]?.array ?? [] {
@@ -484,4 +492,53 @@ extension FolderSources {
     private static func orderedImages(_ item: Item) -> [ItemImage] { FolderItemWire.orderedImages(item) }
 
     static func wire(_ item: Item) -> (FolderWriter.Obj, [Int: String]) { FolderItemWire.wire(item) }
+}
+
+// MARK: - PDF and video items' own files (detail view, `FileItemViewer`)
+
+extension FolderSources {
+    /// A PDF or video item's own file, opened for reading while the detail view shows it.
+    nonisolated final class FileAccess: @unchecked Sendable {
+        let url: URL
+        private let root: URL
+        private var scoped: Bool
+        init(root: URL, url: URL) {
+            self.root = root
+            self.url = url
+            scoped = root.startAccessingSecurityScopedResource()
+        }
+        func stop() {
+            if scoped { root.stopAccessingSecurityScopedResource() }
+            scoped = false
+        }
+        deinit { stop() }
+    }
+
+    /// Where an item's `meta.file` is: in the folders holding its Stello file first, then any
+    /// added folder. nil when no folder holds it (moved away, or no access).
+    func fileAccess(for item: Item) -> FileAccess? {
+        guard let rel = FolderIngest.metaFile(item.metadataJSON), Self.isOwnFile(rel) else { return nil }
+        let near = copies(for: item.id).map(\.folderID)
+        let order = near + folders.sorted { $0.addedAt < $1.addedAt }.map(\.id).filter { !near.contains($0) }
+        let fm = FileManager.default
+        for id in order {
+            guard let root = roots[id] else { continue }
+            let access = FileAccess(root: root, url: root.appending(path: rel, directoryHint: .notDirectory))
+            let stand = access.url.deletingLastPathComponent().appending(path: ".\(access.url.lastPathComponent).icloud", directoryHint: .notDirectory)
+            if fm.fileExists(atPath: access.url.path) || fm.fileExists(atPath: stand.path) { return access }
+            access.stop()
+        }
+        return nil
+    }
+
+    /// Waits (off the main thread) until iCloud has the file on this device. false when it can't be read.
+    nonisolated static func waitForDownload(_ url: URL) -> Bool {
+        try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        var ok = false
+        var error: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { real in
+            ok = FileManager.default.isReadableFile(atPath: real.path)
+        }
+        return ok && error == nil
+    }
 }

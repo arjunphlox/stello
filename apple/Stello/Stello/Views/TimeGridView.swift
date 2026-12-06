@@ -485,6 +485,8 @@ struct TimeGridView: View {
     private func dragOutItem(at p: CGPoint) -> Item? {
         let c = currentCam(at: .now)
         if let i = full {
+            // an open PDF or video takes its own drags (select text, scrub)
+            if fileRect?.contains(p) == true { return nil }
             return c.toScreen(fullRect(i)).contains(p) ? fullItem : nil
         }
         guard !filled, conDrag == nil, let i = layout.card(at: c.toWorld(p)), i < layout.cards.count,
@@ -870,7 +872,7 @@ struct TimeGridView: View {
         // touch: a tap brings the hidden detail-view chrome back
         .simultaneousGesture(SpatialTapGesture(count: 1).onEnded { _ in if full != nil { DetailViewState.shared.poke() } })
         #if os(macOS)
-        .background { CanvasScrollMonitor { e, p in scroll(e, at: p) } }
+        .background { CanvasScrollMonitor(onScroll: { e, p in scroll(e, at: p) }, passes: { fileRect?.contains($0) == true }) }
         .background { CanvasDragOutMonitor { dragOutItem(at: $0) } }
         #endif
         .focusable()
@@ -879,6 +881,30 @@ struct TimeGridView: View {
         .onKeyPress(phases: .down) { key($0) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Your saves as a calendar: one column per day, weeks in rows")
+        // PDFs and videos: the file itself over the detail view's box, outside the canvas's
+        // gestures so its pages scroll and its player takes taps (web `showFileView`).
+        .overlay(alignment: .topLeading) { fileLayer }
+    }
+
+    /// An open PDF or video: where its file shows (the detail view's box, or the window in the full view).
+    private var fileRect: CGRect? {
+        guard full != nil, let item = fullItem, Self.isFileItem(item) else { return nil }
+        return fullScreen ? CGRect(origin: .zero, size: size) : detailRect(size)
+    }
+
+    static func isFileItem(_ item: Item) -> Bool {
+        (item.kind == "pdf" || item.kind == "video") && FolderIngest.metaFile(item.metadataJSON) != nil
+    }
+
+    @ViewBuilder private var fileLayer: some View {
+        if let r = fileRect, let item = fullItem {
+            FileItemViewer(item: item)
+                .id(item.id)
+                .frame(width: r.width, height: r.height)
+                .clipShape(RoundedRectangle(cornerRadius: fullScreen ? 0 : radius, style: .continuous))
+                .offset(x: r.minX, y: r.minY)
+                .transition(.opacity.animation(.easeOut(duration: 0.2).delay(0.3)))
+        }
     }
 
     // MARK: - Cards
@@ -3681,19 +3707,23 @@ extension TimeGridView {
 /// gesture on macOS). A local monitor, so clicks and drags still reach SwiftUI.
 struct CanvasScrollMonitor: NSViewRepresentable {
     let onScroll: (NSEvent, CGPoint) -> Void
+    /// Points whose scrolls go to the view under them instead (an open PDF's pages).
+    var passes: ((CGPoint) -> Bool)? = nil
 
     func makeNSView(context: Context) -> MonitorView {
         let view = MonitorView()
         view.onScroll = onScroll
+        view.passes = passes
         return view
     }
 
-    func updateNSView(_ view: MonitorView, context: Context) { view.onScroll = onScroll }
+    func updateNSView(_ view: MonitorView, context: Context) { view.onScroll = onScroll; view.passes = passes }
 
     static func dismantleNSView(_ view: MonitorView, coordinator: ()) { view.stop() }
 
     final class MonitorView: NSView {
         var onScroll: ((NSEvent, CGPoint) -> Void)?
+        var passes: ((CGPoint) -> Bool)?
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
@@ -3712,6 +3742,7 @@ struct CanvasScrollMonitor: NSViewRepresentable {
             guard bounds.contains(p) else { return false }
             // NSView is bottom-left; SwiftUI's canvas space is top-left.
             let top = CGPoint(x: p.x, y: isFlipped ? p.y : bounds.height - p.y)
+            if passes?(top) == true { return false }
             onScroll?(event, top)
             return true
         }

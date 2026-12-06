@@ -84,6 +84,15 @@ test('part 3: a spreadsheet or export an item came from is tracked but never sho
   assert.strictEqual(F.countItems({ 'a.md': { id: ids[0] } }), 1);
   for (const n of ['links.md', 'export.csv', 'Bookmarks.html', 'x.webloc', 'y.url', 'z.txt']) assert.ok(F.ingestFile(n), n);
   for (const n of ['.x.md', 'photo.jpg', 'doc.pdf', 'stello.json']) assert.ok(!F.ingestFile(n), n);
+  // PDFs and videos are items themselves, never read for links.
+  for (const n of ['doc.pdf', 'Clips/a.MOV', 'b.mp4', 'c.m4v']) assert.ok(F.mediaFile(n), n);
+  for (const n of ['.doc.pdf', 'Clips/.a.mov', 'x.webm', 'photo.jpg', 'a.md']) assert.ok(!F.mediaFile(n), n);
+  assert.ok(F.ownFile('Docs/a.pdf'));
+  for (const p of ['/etc/a.pdf', '../a.pdf', 'Docs/../../a.pdf', 'a.md']) assert.ok(!F.ownFile(p), p);
+  assert.strictEqual(F.fileOf({ metadata: { file: 'Docs/a.pdf' } }), 'Docs/a.pdf');
+  assert.strictEqual(F.fileOf({ metadata: '{"file":"Clips/b.mov"}' }), 'Clips/b.mov');
+  assert.strictEqual(F.fileOf({ metadata: { file: '../x.pdf' } }), null);
+  assert.strictEqual(F.fileOf({ metadata: null }), null);
   const item = { slug: 's', title: 'T', added_at: '2026-11-20T00:00:00Z' };
   const rows = P.layout(item, { folders: m.get('A') }).cards[0].rows;
   assert.deepStrictEqual(rows.filter((r) => r.label === 'Folder').map((r) => r.folder.path), ['items/2026/11/a.md']);

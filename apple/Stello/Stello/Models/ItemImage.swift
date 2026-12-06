@@ -3,7 +3,7 @@ import Foundation
 import ImageIO
 import QuickLookThumbnailing
 import SwiftData
-#if canImport(SwiftDraw)
+#if canImport(SwiftDraw) && !STELLO_SHARE_EXTENSION
 import SwiftDraw   // the app only; the share extension shares this file without it
 #endif
 #if os(macOS)
@@ -230,7 +230,13 @@ nonisolated final class FolderCovers: @unchecked Sendable {
     /// iCloud's own thumbnail of a file not on this device yet (what Files shows), while
     /// the file itself is asked for.
     static func cloudThumbnail(_ url: URL, maxPixels: Int) async -> CGImage? {
-        try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        // A PDF or video item's own file: never downloaded whole just for its card (iCloud
+        // and Quick Look give a thumbnail without it).
+        // Same list as FolderIngest.fileType (not called here: the Share Extension compiles
+        // this file without FolderIngest).
+        if !["pdf", "mp4", "mov", "m4v"].contains(url.pathExtension.lowercased()) {
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+        }
         // Quick Look fills an SVG's see-through parts with white: wait for the file.
         if url.pathExtension.lowercased() == "svg" { return nil }
         let side = CGFloat(maxPixels)
@@ -432,7 +438,7 @@ enum CoverImageCache {
     }
 
     nonisolated static func svgThumbnail(data: Data, maxPixels: Int) -> CGImage? {
-        #if canImport(SwiftDraw)
+        #if canImport(SwiftDraw) && !STELLO_SHARE_EXTENSION
         guard let svg = SVG(data: data), svg.size.width > 0, svg.size.height > 0 else { return nil }
         let k = CGFloat(maxPixels) / max(svg.size.width, svg.size.height)
         let w = max(1, Int((svg.size.width * k).rounded())), h = max(1, Int((svg.size.height * k).rounded()))

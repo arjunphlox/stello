@@ -164,7 +164,7 @@ nonisolated struct TimeGridLayout {
     /// The kind's name the pill and boxes show (web `kindName`): a plain link is a Website.
     static func kindName(_ kind: String) -> String {
         let k = kind.isEmpty ? "link" : kind
-        return k == "link" ? "Website" : k.prefix(1).uppercased() + String(k.dropFirst())
+        return k == "link" ? "Website" : k == "pdf" ? "PDF" : k.prefix(1).uppercased() + String(k.dropFirst())
     }
 
     /// Kind: one row of kinds side by side, the biggest on the left. Each kind is a box

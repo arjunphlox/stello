@@ -329,6 +329,7 @@
             { "path": "DragOut.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "GridSelection.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "ItemCardView.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "FileItemViewer.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "LiveTextOverlay.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "LookAlikeCard.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "SaveFindersViews.swift", "target-membership": [ "Stello/compile-sources" ] },
@@ -577,6 +578,8 @@
           "$(inherited)",
           "-weak_framework",
           "FoundationModels",
+          "-framework",
+          "AVKit",
         ],
         "PRODUCT_BUNDLE_IDENTIFIER": "com.arjunphlox.Stello$(STELLO_ID_SUFFIX)",
         "REGISTER_APP_GROUPS": "YES",
@@ -608,6 +611,7 @@
         "CURRENT_PROJECT_VERSION": "1",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_FILE": "StelloShare/Info.plist",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "$(inherited) STELLO_SHARE_EXTENSION",
         "INFOPLIST_KEY_CFBundleDisplayName": "$(STELLO_SHARE_NAME_$(CONFIGURATION))",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",
         "LD_RUNPATH_SEARCH_PATHS": [
@@ -646,6 +650,7 @@
         "ENABLE_APP_SANDBOX": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_FILE": "StelloShareMac/Info.plist",
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS": "$(inherited) STELLO_SHARE_EXTENSION",
         "INFOPLIST_KEY_CFBundleDisplayName": "$(STELLO_NAME)",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",
         "LD_RUNPATH_SEARCH_PATHS": [
