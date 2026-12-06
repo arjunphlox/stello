@@ -304,6 +304,7 @@
             { "path": "DetailImageStrip.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "DetailView.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "FloatingSearchBar.swift", "target-membership": [ "Stello/compile-sources" ] },
+            { "path": "DragOut.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "GridSelection.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "ItemCardView.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "LiveTextOverlay.swift", "target-membership": [ "Stello/compile-sources" ] },

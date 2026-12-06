@@ -356,6 +356,7 @@
     if (c.it.has_image && c.it.image_path) {
       const img = document.createElement('img');
       img.alt = ''; img.decoding = 'async'; img.draggable = false;
+      el.draggable = true;   // hold, then drag: the picture file goes along (dragOut)
       img.src = App.pic(zoomed && zoomed.i === i && shownImg.get(c.it.slug) ? shownImg.get(c.it.slug).path : c.it.image_path);
       img.onload = () => {
         const k = c.it.slug;
@@ -845,6 +846,29 @@
 
   // ---------- input ----------
   const ptrs = new Map(); let drag = null, vel = { x: 0, y: 0 }, glideId = null, samples = [], pressT = null;
+  // Hold a save still, then drag: its picture file leaves Stello, into Figma, Mail or the
+  // desktop (Finder basics, Arjun chose hold-then-drag, Dec 6 2026; Apple twin DragOut.swift).
+  // A quick drag still pans, or moves the save in Free. Mouse and pen; a finger's hold is the menu.
+  const HOLD_MS = 350;
+  let holdT = null, holdOut = null;
+  const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', avif: 'image/avif', heic: 'image/heic' };
+  const fileName = t => { t = String(t || '').replace(/[\\/:?%*|"<>\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim(); return !t || t.startsWith('.') ? 'Stello picture' : t; };
+  function dragOut(e, c, el) {
+    const img = el.querySelector('img'), src = (img && img.currentSrc) || '';
+    if (!/^(blob:|https?:)/.test(src) || !img.naturalWidth) return false;
+    const p = (zoomed && zoomed.slug === c.it.slug && shownImg.get(c.it.slug) && shownImg.get(c.it.slug).path) || c.it.image_path || '';
+    const ext = ((/\.([a-z0-9]+)(?:[?#]|$)/i.exec(p) || [])[1] || 'png').toLowerCase();
+    const dt = e.dataTransfer; dt.effectAllowed = 'copy';
+    dt.setData('DownloadURL', `${MIME[ext] || 'application/octet-stream'}:${fileName(c.it.title || c.it.domain)}.${ext}:${new URL(src, location.href).href}`);
+    if (c.it.source_url) dt.setData('text/uri-list', c.it.source_url);
+    // a small copy of the picture under the pointer
+    const side = 120, k = side / Math.max(img.naturalWidth, img.naturalHeight), cv = document.createElement('canvas');
+    cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+    cv.style.cssText = 'position:fixed;left:-9999px;top:0;border-radius:8px';
+    cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+    document.body.appendChild(cv); dt.setDragImage(cv, cv.width / 2, cv.height / 2); setTimeout(() => cv.remove(), 0);
+    return true;
+  }
   function stopGlide() { cancelAnimationFrame(glideId); glideId = null; }
   const local = e => [e.clientX - VX, e.clientY - VY];
   function glide() {
@@ -875,9 +899,14 @@
       closeMenu();
       stage.setPointerCapture(e.pointerId); ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       stopGlide(); if (anim) { cancelAnimationFrame(anim); anim = null; }
-      clearTimeout(pressT);
+      clearTimeout(pressT); clearTimeout(holdT); holdOut = null;
       if (ptrs.size === 1) {
         drag = { sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, t: e.target }; samples = [];
+        const hc = e.pointerType !== 'touch' && e.target.closest('.tg-card[draggable="true"]'), id = e.pointerId;
+        if (hc && !hc.classList.contains('ghost') && (!zoomed || zoomed.i === +hc.dataset.i)) {
+          // held still: let go of the pointer so the browser's own drag can take the file
+          holdT = setTimeout(() => { if (drag && !drag.moved) { holdOut = +hc.dataset.i; try { stage.releasePointerCapture(id); } catch (_) {} } }, HOLD_MS);
+        }
         // Constellation: a save moves with the pointer (a tap still opens it)
         const cc = VIEW === 'con' && !zoomed && e.target.closest('.tg-card');
         if (cc) { const i = +cc.dataset.i, c = L.cards[i]; drag.card = { i, x0: c.x, y0: c.y }; }
@@ -889,6 +918,7 @@
       } else if (ptrs.size === 2) { const [p, q] = [...ptrs.values()]; drag = { pinch: Math.hypot(p.x - q.x, p.y - q.y), s: cam.s, moved: true, mx: (p.x + q.x) / 2 - VX, my: (p.y + q.y) / 2 - VY }; }
     });
     stage.addEventListener('pointermove', e => {
+      if (holdOut != null) return;   // the browser's drag has the pointer now
       if (!ptrs.has(e.pointerId) || !drag) return;
       ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (drag.pinch) {
@@ -913,7 +943,8 @@
       apply(); live();
     });
     const endPtr = e => {
-      clearTimeout(pressT);
+      clearTimeout(pressT); clearTimeout(holdT);
+      if (holdOut != null) { holdOut = null; ptrs.delete(e.pointerId); drag = null; stage.classList.remove('dragging'); return; }
       if (e.pointerType !== 'mouse' && hovered != null) { hovered = null; drawOverlay(); }
       if (!ptrs.has(e.pointerId)) return;
       ptrs.delete(e.pointerId); stage.classList.remove('dragging');
@@ -936,6 +967,13 @@
       } else settle();
     };
     stage.addEventListener('pointerup', endPtr); stage.addEventListener('pointercancel', endPtr);
+    // A drag the browser starts on a save: only after a hold (dragOut); a quick one stays a pan
+    world.addEventListener('dragstart', e => {
+      const el = e.target.closest && e.target.closest('.tg-card'), i = el ? +el.dataset.i : -1;
+      if (i < 0 || i !== holdOut || !L.cards[i] || !dragOut(e, L.cards[i], el)) { e.preventDefault(); holdOut = null; return; }
+      ptrs.clear(); drag = null;
+    });
+    world.addEventListener('dragend', () => { holdOut = null; });
     let wheelT;
     // A wheel burst's own camera, before the edges stretch it. Past an edge, the trackpad's
     // coasting (deltas that keep shrinking) stops pushing and the canvas springs back at once.
@@ -1084,6 +1122,8 @@
     else if (menu.classList.contains('open')) return;
     else if (zoomed && zoomed.i >= 0 && (k === 'ArrowLeft' || k === 'ArrowRight')) stepItem(k === 'ArrowLeft' ? -1 : 1);
     else if (zoomed && zoomed.i >= 0 && (k === 'Enter' || k === ' ')) { const it = L.cards[zoomed.i].it; if (App.openSlug() === it.slug) App.closeItem(); else App.openItem(it.slug); setTimeout(syncActs, 0); }
+    // Quick Look's habit (Dec 6 2026): space opens the save under the pointer in the full view
+    else if (k === ' ' && !zoomed && hovered != null && L.cards[hovered] && !L.cards[hovered].ghost) fillItem(hovered);
     else if (k === 'ArrowUp' || k === 'ArrowDown') { const y0 = cam.y; cam.y += k === 'ArrowUp' ? -step : step; clampCam(); const y = cam.y; cam.y = y0; unfill(); flyTo(cam.x, y, cam.s, 240); }
     else if ((k === 'ArrowLeft' || k === 'ArrowRight') && !zoomed) flyTo(cam.x + (k === 'ArrowLeft' ? -step : step), cam.y, cam.s, 240);
     else if (k === 'h' || k === 'H' || k === 'Home') goRecent(true);
