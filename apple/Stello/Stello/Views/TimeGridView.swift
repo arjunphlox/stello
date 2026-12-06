@@ -764,6 +764,9 @@ struct TimeGridView: View {
                 drawWorld(ctx, c, s, painting: painting, inView: open ? [] : inView)
                 drawOverlay(ctx, c, s, f)
             }
+            // Drawn on the GPU (Metal), not into a bitmap on the CPU: far out it draws
+            // thousands of pictures every frame of a pan or pinch (Dec 6 2026).
+            .drawingGroup()
             .allowsHitTesting(false)
             if !painting {
                 cardsLayer(inView, c)
