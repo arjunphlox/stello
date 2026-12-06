@@ -600,11 +600,14 @@
         const key = pkey(folderId, path);
         live.add(key);
         const rec = parsed.get(key);
-        if (!rec || rec.mtime !== e.mtime || rec.size !== e.size) todo.push({ key, path, id: String(e.id).toLowerCase() });
+        if (!rec || rec.v !== PARSE_V || rec.mtime !== e.mtime || rec.size !== e.size) todo.push({ key, path, id: String(e.id).toLowerCase() });
       }
       const show = () => { buildMedia(); itemsVersion++; document.dispatchEvent(new CustomEvent('stello:folderschange')); };
       // Safari folders (the extension) read more files per round.
       const step = folder.handle.batchSize || 48;
+      // A folder read for the first time on this browser is not news: everything in it would be.
+      const firstRead = ![...parsed.keys()].some((k) => k.startsWith(`${folderId}|`));
+      const news = [];
       for (let i = 0; i < todo.length; i += step) {
         const batch = todo.slice(i, i + step);
         const out = await Promise.all(batch.map(async ({ key, path, id }) => {
@@ -618,13 +621,14 @@
           const ours = last && last.folderId === folderId && last.path === path && last.mtime === r.mtime && last.size === r.size;
           if (before && !ours) {
             const e = R.fileEdits(before.row, r.text, { path, entities: ctx.entities, paths: [...ctx.paths] });
-            if (e) edits.push({ id, fields: e.fields, clock: r.mtime });
+            if (e) { edits.push({ id, fields: e.fields, clock: r.mtime }); news.push([id, 'changed']); }
           } else if (!before && host && host.known && !host.known(id)) {
             fresh.push({ ...c, clock: r.mtime });
           }
-          const row = { id: c.id, ...c.fields };
+          if (!before && !firstRead && !(host && host.known && host.known(id))) news.push([id, 'new']);
+          const row = { id: c.id, ...c.fields, palette: paletteOf(W, r.text) };
           return {
-            rec: { id: key, folderId, path, mtime: r.mtime, size: r.size, row, media: mediaOf(W, r.text, path) },
+            rec: { id: key, v: PARSE_V, folderId, path, mtime: r.mtime, size: r.size, row, media: mediaOf(W, r.text, path) },
             // The file as read is the item: a later web edit overwrites it rather than merging.
             written: { id, fp: W.fingerprint(row), folderId, path, mtime: r.mtime, size: r.size, extra: last ? last.extra || null : null },
           };
@@ -647,6 +651,7 @@
         changed += gone.length;
       }
       if (todo.length) await put('indexes', ix);
+      if (news.length) noteNews(news);
       if (changed) show();
     } finally {
       parsing.delete(folderId);
@@ -657,6 +662,37 @@
     }
     if (parseAgain.delete(folderId)) changed += await parseFolder(folderId);
     return changed;
+  }
+
+  // Rows read before the cover's colours (`palette`, written by the Apple apps) were kept:
+  // a launch reads those files once more so colour search sees every save.
+  const PARSE_V = 2;
+  /** The cover's main colours from a file (`#rrggbb`, biggest first), or null. */
+  function paletteOf(W, text) {
+    const copy = W.readCopy(text);
+    const p = copy && copy.header.palette;
+    return Array.isArray(p) ? p.filter((x) => typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x)).map((x) => x.toLowerCase()) : null;
+  }
+
+  // ---------------------------------------------------------- new in the folders
+
+  // What arrived in the folders, or was changed there by another app, agent or device,
+  // as this browser found it: id → [found at (ms), 'new' | 'changed']. A file Stello wrote
+  // here, or one whose only change is what Stello keeps up itself (colours, dates), is not news.
+  const NEWS_KEY = 'stello.news';
+  const NEWS_CAP = 400;
+  function readNews() { try { return JSON.parse(localStorage.getItem(NEWS_KEY)) || {}; } catch { return {}; } }
+  function noteNews(list) {
+    const now = Date.now(), all = readNews();
+    for (const [id, how] of list) all[id] = [now, all[id] && all[id][1] === 'new' ? 'new' : how];
+    const keep = Object.entries(all).sort((a, b) => b[1][0] - a[1][0]).slice(0, NEWS_CAP);
+    try { localStorage.setItem(NEWS_KEY, JSON.stringify(Object.fromEntries(keep))); } catch { /* full: skip */ }
+    document.dispatchEvent(new CustomEvent('stello:news'));
+  }
+  /** News found after `since` (ms): [{ id, at, how }], newest first. */
+  function news(since = 0) {
+    return Object.entries(readNews()).filter(([, v]) => v[0] > since)
+      .map(([id, v]) => ({ id, at: v[0], how: v[1] })).sort((a, b) => b.at - a.at);
   }
 
   // ---------------------------------------------------------- pictures from the folder
@@ -1640,7 +1676,7 @@
   }
 
   root.StelloFolders = {
-    readCanvasFiles, readCanvasFile, writeCanvasFile, trashCanvasFile, canWriteCanvases, itemPath,
+    readCanvasFiles, readCanvasFile, writeCanvasFile, trashCanvasFile, canWriteCanvases, itemPath, news,
     get supported() { return supported; }, get fromApp() { return fromApp; }, detect, appProblem: () => appProblem, load, list, add, replace, remove, reconnect, rescan: scan, foldersFor, agoLabel,
     setSavesFolder, itemChanged, itemDeleted, syncLibrary, setLibrary, setIngest,
     holds, state, putBack, plainFiles, itemFile, fileOf, heldVersion: () => heldVersion, items, itemsVersion: () => itemsVersion, pic, picFile, putPicture, readProfile, writeProfile, unsaved: unsavedState, retryUnsaved,

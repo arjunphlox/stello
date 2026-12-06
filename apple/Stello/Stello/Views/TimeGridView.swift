@@ -1163,7 +1163,12 @@ struct TimeGridView: View {
             ForEach(filterChips, id: \.self) { name in
                 Button { onRemoveFilter(name) } label: {
                     glassPill(HStack(spacing: 6) {
-                        Text(name)
+                        // A colour filter shows its colour (SaveFinders.colourChip "Colour #rrggbb").
+                        if name.hasPrefix("Colour #") {
+                            Circle().fill(Color(hex: String(name.dropFirst(7)))).frame(width: 14, height: 14)
+                                .overlay(Circle().stroke(.white.opacity(0.6), lineWidth: 1))
+                        }
+                        Text(name.hasPrefix("Colour #") ? String(name.dropFirst(7)) : name)
                         Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)).opacity(0.7)
                     })
                 }
@@ -2677,6 +2682,21 @@ extension TimeGridView {
             .onChange(of: constellation) { _, on in switchView(on); takeWidgetLink() }
             // A widget was tapped on a save: open it in the detail view.
             .onChange(of: WidgetLinks.shared.openSlug, initial: true) { _, _ in takeWidgetLink() }
+            // A colour or a view picked in the detail view: back to the saves (SaveFinders).
+            .onChange(of: SaveFinders.shared.closeToken) { _, _ in if full != nil { closeFull() } }
+            // The Cover: what arrived or changed in the folders since the last look.
+            .overlay(alignment: .bottom) {
+                if cover && full == nil {
+                    FolderNewsStrip(compactPhone: isPhone) {
+                        let ids = Set(FolderNews.shared.unseen.map { $0.id })
+                        FolderNews.shared.markSeen()
+                        zoomOutStello()
+                        SaveFinders.shared.newsIDs = ids
+                    }
+                    .padding(.horizontal, inset)
+                    .padding(.bottom, bottomReserve)
+                }
+            }
             .onChange(of: kindArrange) { _, _ in if !constellation { rearrange() } }
             .onChange(of: showKey) { _, _ in rebuildMonths(); if !constellation { rearrange() } }
             .onChange(of: FolderSources.shared.held.count) { _, _ in rebuildMonths() }

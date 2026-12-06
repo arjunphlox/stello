@@ -303,6 +303,7 @@
       <div id="tg-nav"><button id="tg-prev" class="tg-tb" type="button" aria-label="Older save" title="Older (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><button id="tg-next" class="tg-tb" type="button" aria-label="Newer save" title="Newer (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div>
       <div id="tg-tr"><button id="tg-exp" type="button" aria-label="Export what the canvas shows" title="Export" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14.5V3M8.5 6.5 12 3l3.5 3.5M8.5 9.5h-1A2.5 2.5 0 0 0 5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12a2.5 2.5 0 0 0-2.5-2.5h-1"/></svg></button></div>
       <div id="tg-xmenu" role="menu" aria-label="Export"></div>
+      <div id="tg-news" role="region" aria-label="New in your folders" hidden></div>
       <div id="tg-menu" role="menu" aria-label="Go to a time"></div>
       <div id="tg-a11y" class="sr-only" aria-live="polite"></div>
       <nav id="tg-list" class="sr-only" aria-label="Saves in view, oldest first"><ul></ul></nav>`;
@@ -333,7 +334,8 @@
     subPill = root.querySelector('#tg-yr'); subPh = subPill.querySelector('.ph');
     navEl = root.querySelector('#tg-nav');
     trEl = root.querySelector('#tg-tr'); xmenu = root.querySelector('#tg-xmenu');
-    bindInput();
+    newsEl = root.querySelector('#tg-news');
+    bindInput(); bindNews();
   }
 
   // ---------- render ----------
@@ -386,7 +388,13 @@
       want.forEach(i => { if (rendered.has(i)) return; const r = cardEl(L.cards[i], i); rendered.set(i, r); frag.appendChild(r.el); });
       world.appendChild(frag);
       rendered.forEach((r, i) => r.el.classList.toggle('miss', !!matchSet && !matchSet.has(L.cards[i].it.slug)));
+      paintSelected();
     }
+  }
+  /** Selected cards wear a ring (only cards on screen are touched). */
+  function paintSelected() {
+    const on = App.selecting && App.selecting();
+    rendered.forEach((r, i) => r.el.classList.toggle('sel', !!on && App.isSelected(L.cards[i].it.slug)));
   }
   // Far out: each save paints as a tiny bitmap of its image (colour block until it loads)
   const bitmaps = new Map(), loading = new Set(), BM_CAP = 2500, BM_W = 96;
@@ -551,6 +559,50 @@
     if (on === cover) return;
     cover = on; root.classList.toggle('cover', on);
     if (on) { closeMenu(); swapLabel('Cover', '', 'cover'); }
+    renderNews();
+  }
+
+  // ---------- New in your folders (on the Cover) ----------
+  // What arrived in the folders, or was changed there by another app, agent or device, since
+  // the last look (folders.js `news`). A tap opens a save; See all shows them all on the
+  // calendar; the cross marks them seen. Apple twin: FolderNews.swift + NewsStrip.
+  const SEEN_KEY = 'stello.news.seen', NEWS_THUMBS = 8;
+  let newsEl = null, newsList = [];
+  const newsSeen = () => +(localStorage.getItem(SEEN_KEY) || 0);
+  function markNewsSeen() { localStorage.setItem(SEEN_KEY, String(Date.now())); renderNews(); }
+  function renderNews() {
+    if (!newsEl) return;
+    const F = window.StelloFolders;
+    newsList = cover && F && F.news ? F.news(newsSeen()).map(n => ({ ...n, it: App.itemById(n.id) })).filter(n => n.it) : [];
+    if (!newsList.length) { newsEl.hidden = true; newsEl.innerHTML = ''; return; }
+    const esc = App.esc, n = newsList.length, changed = newsList.filter(x => x.how === 'changed').length;
+    const line = changed === n ? `${n} changed` : changed ? `${n - changed} new, ${changed} changed` : `${n} new`;
+    newsEl.innerHTML = `<span class="tg-news-t">New in your folders <span>${line}</span></span>
+      <div class="tg-news-thumbs">${newsList.slice(0, NEWS_THUMBS).map((x, k) => {
+        const it = x.it, t = esc(it.title || it.domain || 'Save');
+        const inner = it.has_image && it.image_path ? `<img src="${esc(App.pic(it.image_path))}" alt="" decoding="async" draggable="false">` : `<span class="g">${App.glyphSVG(it)}</span>`;
+        return `<button type="button" data-k="${k}" title="${t}${x.how === 'changed' ? ' (changed)' : ''}" aria-label="Open ${t}">${inner}</button>`;
+      }).join('')}</div>
+      <button type="button" class="tg-news-all">See all</button>
+      <button type="button" class="tg-news-x" aria-label="Mark as seen" title="Mark as seen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg></button>`;
+    newsEl.hidden = false;
+  }
+  function bindNews() {
+    document.addEventListener('stello:news', renderNews);
+    document.addEventListener('stello:loaded', renderNews);
+    let newsT = 0;   // a new file's item can come a moment after the news of it
+    document.addEventListener('stello:folderschange', () => { if (!cover) return; clearTimeout(newsT); newsT = setTimeout(renderNews, 300); });
+    newsEl.addEventListener('pointerdown', e => e.stopPropagation());
+    newsEl.addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b) return;
+      if (b.classList.contains('tg-news-x')) { markNewsSeen(); return; }
+      if (b.classList.contains('tg-news-all')) {
+        const ids = newsList.map(x => x.id), since = newsSeen();
+        markNewsSeen(); zoomOutStello(); App.setNews(ids, since); return;
+      }
+      const x = newsList[+b.dataset.k]; if (!x) return;
+      const i = L && L.bySlug.get(x.it.slug); if (i != null) fillItem(i); else App.openItem(x.it.slug);
+    });
   }
   const ARR_NAME = { time: 'Time', kind: 'Kind', free: 'Free' };
   let shown = '', subShown = '', pending = null, pendT = 0, labelRAF = null;
@@ -939,6 +991,12 @@
   }
   let lastTap = { t: 0, x: 0, y: 0, el: null };
   function tap(e, target) {
+    // Selecting (a card's Select, or ⌘/Ctrl-click): a tap adds or removes the card.
+    const sc = !zoomed && target.closest('.tg-card');
+    if (sc && App.toggleSelect && ((App.selecting && App.selecting()) || (e.pointerType === 'mouse' && (e.metaKey || e.ctrlKey)))) {
+      const c = L.cards[+sc.dataset.i]; if (c && !c.ghost) App.toggleSelect(c.it.slug);
+      lastTap = { t: 0, el: null }; return;
+    }
     const el = target.closest('.tg-card, .tg-hdr'), now = performance.now();
     const dbl = el && lastTap.el === el && now - lastTap.t < 340 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 24;
     lastTap = dbl ? { t: 0, el: null } : { t: now, x: e.clientX, y: e.clientY, el };
@@ -1950,6 +2008,7 @@
     document.addEventListener('stello:canvas-focus', e => { const slug = e.detail && e.detail.slug; if (!slug) return; const go = () => { const i = L.bySlug.get(slug); if (i != null) { const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); } }; if (VIEW !== 'con') { html.classList.add('view-con'); setTimeout(go, 760); } else go(); });
     document.addEventListener('stello:results', () => { clearTimeout(relayT); relayT = setTimeout(() => relayout(true), 120); });
     document.addEventListener('stello:themechange', () => { if (active && painting) render(); });
+    document.addEventListener('stello:selection', () => { if (active) paintSelected(); });
     document.addEventListener('stello:loaded', () => { if (active && L) drawOverlay(); });
     let rz;
     const onResize = () => { clearTimeout(rz); rz = setTimeout(() => { if (!active) return; const z = zoomed; measure(); placeFrame(); if (z && z.i >= 0) { refit(); syncActs(); return; } clearCards(); layout(); renderGroups(); if (z) refit(); else { clampCam(); apply(); } }, 120); };
@@ -1963,7 +2022,7 @@
       if (RM) { next(); return; }
       otg.classList.add('out'); setTimeout(() => { next(); otg.classList.remove('out'); }, 400);
     }, 4000);
-    window.StelloCalendar = { showPicture: showPictureBySlug, shownPath: slug => { const p = zoomed && zoomed.i >= 0 && zoomed.slug === slug && shownImg.get(slug); return p ? p.path : null; }, _debug: () => ({ L, cam, rendered: rendered.size, painting }), openItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; fillItem(i); return true; }, flyToItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); return true; }, active: () => active };
+    window.StelloCalendar = { showPicture: showPictureBySlug, shownPath: slug => { const p = zoomed && zoomed.i >= 0 && zoomed.slug === slug && shownImg.get(slug); return p ? p.path : null; }, _debug: () => ({ L, cam, rendered: rendered.size, painting }), openItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; fillItem(i); return true; }, closeItem: () => zoomOutItem(), showView: id => setShow(id), flyToItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); return true; }, active: () => active };
   }
   if (window.StelloApp) init();
   else document.addEventListener('stello:ready', init, { once: true });

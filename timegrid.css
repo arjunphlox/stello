@@ -231,3 +231,28 @@ html.view-calendar .panel-tool[data-tool="settings"] fieldset:has(#grid-columns)
 .tg-file video { width: 100%; height: 100%; object-fit: contain; background: #000; }
 .tg-file-note { padding: 24px; text-align: center; color: var(--text-secondary, rgba(255,255,255,.6)); font-size: 14px; }
 html.tg-full .tg-file { border-radius: 0; }
+
+/* Selecting cards (a card's Select, or ⌘/Ctrl-click): selected cards wear the accent ring */
+.tg-card.sel { box-shadow: 0 0 0 3px var(--accent); }
+.tg-card.sel.miss { opacity: 1; }
+
+/* New in your folders: the Cover's strip, just above the bottom bar (FolderNews on Apple) */
+#tg-news { position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); bottom: calc(var(--gap-bottom, 12px) + var(--pill-h) + 12px);
+  display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); height: 60px; padding: 0 6px 0 16px; border-radius: 30px;
+  border: 1px solid var(--border); background: color-mix(in srgb, var(--bg-secondary) 62%, transparent); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); box-shadow: 0 8px 24px rgba(0,0,0,.18); color: var(--text); font-size: var(--pill-font); }
+#tg-news[hidden], #tg:not(.cover) #tg-news { display: none; }
+#tg-news .tg-news-t { flex: none; white-space: nowrap; }
+#tg-news .tg-news-t span { color: var(--text-secondary); margin-left: 6px; }
+#tg-news .tg-news-thumbs { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+#tg-news .tg-news-thumbs button { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--tg-card, var(--card-bg)); cursor: pointer; }
+#tg-news .tg-news-thumbs img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#tg-news .tg-news-thumbs .g { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-secondary); }
+#tg-news .tg-news-thumbs .g svg { width: 18px; height: 18px; }
+#tg-news .tg-news-all { flex: none; height: 44px; padding: 0 var(--pill-pad); border: 1px solid var(--border); border-radius: 22px; background: none; color: var(--text); font: inherit; cursor: pointer; }
+#tg-news .tg-news-x { flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-secondary); display: grid; place-items: center; cursor: pointer; }
+#tg-news .tg-news-x svg { width: 16px; height: 16px; }
+#tg-news button:hover { background: color-mix(in srgb, var(--card-hover) 85%, transparent); }
+@media (max-width: 600px) {
+  #tg-news { left: 12px; right: 12px; transform: none; max-width: none; padding-left: 12px; }
+  #tg-news .tg-news-t span { display: none; }
+}
