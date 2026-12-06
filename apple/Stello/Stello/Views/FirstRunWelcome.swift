@@ -19,7 +19,8 @@ struct FirstRunWelcome: View {
     @State private var picking = false
     @State private var message: String?
 
-    static let folderName = "Stello Library"
+    /// Stello Dev makes its own test library on the device, never the real one (Dec 6 2026).
+    static let folderName = AppIdentity.isDev ? "Stello Dev Library" : "Stello Library"
 
     private var waiting: FolderSources.SharedFolder? { sources.sharedAwaitingAccess.first }
     private var buttonHeight: CGFloat { StelloLayout.isPhone ? 44 : 36 }
@@ -49,7 +50,7 @@ struct FirstRunWelcome: View {
             finish(url)
         }
         #if os(macOS)
-        .fileDialogDefaultDirectory(waiting.map { Self.iCloudDrive.appendingPathComponent(String($0.place.dropFirst("iCloud Drive/".count))) } ?? Self.iCloudDrive)
+        .fileDialogDefaultDirectory(waiting.map { Self.iCloudDrive.appendingPathComponent(String($0.place.dropFirst("iCloud Drive/".count))) } ?? Self.makeIn)
         #endif
     }
 
@@ -126,6 +127,7 @@ struct FirstRunWelcome: View {
         case .duplicate(let name): message = "\(name) is already added."
         case .covered(let name): message = "Already covered by \(name)."
         case .covers(let name): message = "That folder holds \(name), which is already added."
+        case .devRefused: message = FolderSources.devRefusedMessage
         case .failed: message = "Couldn’t open that folder. Try “Use a folder I already have”."
         }
         if case .added = outcome { return true }
@@ -142,6 +144,13 @@ struct FirstRunWelcome: View {
         return URL(fileURLWithPath: home).appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs", isDirectory: true)
     }
 
+    /// Where the welcome makes the library: iCloud Drive, or ~/Documents for Stello Dev.
+    static var makeIn: URL {
+        guard AppIdentity.isDev else { return iCloudDrive }
+        return iCloudDrive.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Documents", isDirectory: true)
+    }
+
     /// A save sheet already set to "Stello Library" in iCloud Drive: one more click makes it.
     /// A folder of that name that already exists is used as it is, never replaced.
     private func make() {
@@ -151,7 +160,7 @@ struct FirstRunWelcome: View {
         panel.prompt = "Create"
         panel.nameFieldLabel = "Name:"
         panel.nameFieldStringValue = Self.folderName
-        panel.directoryURL = Self.iCloudDrive
+        panel.directoryURL = Self.makeIn
         panel.canCreateDirectories = true
         panel.isExtensionHidden = true
         panel.begin { response in

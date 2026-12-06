@@ -1960,7 +1960,15 @@ struct TimeGridView: View {
     fileprivate func takeWidgetLink() {
         guard let slug = WidgetLinks.shared.openSlug, !constellation, placed, size.width > 0 else { return }
         guard let idx = items.firstIndex(where: { $0.slug == slug }) else {
-            if libraryWindow?.limit == nil { WidgetLinks.shared.openSlug = nil } else { libraryWindow?.loadAll() }
+            if libraryWindow?.limit != nil { libraryWindow?.loadAll(); return }
+            // Every save is loaded and it isn't there yet: at launch the folders may still be
+            // read (Dec 6 2026: links opened on the Cover did nothing). Keep the link; the
+            // relayout that brings new saves calls back here. Give up after a while.
+            if WidgetLinks.shared.waitedTooLong { WidgetLinks.shared.openSlug = nil; return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(WidgetLinks.patience + 1))
+                if WidgetLinks.shared.openSlug == slug, WidgetLinks.shared.waitedTooLong { WidgetLinks.shared.openSlug = nil }
+            }
             return
         }
         WidgetLinks.shared.openSlug = nil

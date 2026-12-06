@@ -59,7 +59,11 @@ struct StelloApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(container: container)
+                // Links and files go to the window that's open (Dec 6 2026: on the Mac a widget
+                // link opened a second window behind, and the one on screen did nothing).
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         }
+        .handlesExternalEvents(matching: ["*"])
         #if os(macOS)
         .defaultSize(width: 1200, height: 800)
         #endif
