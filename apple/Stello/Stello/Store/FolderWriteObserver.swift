@@ -168,7 +168,7 @@ final class FolderWriteObserver {
         }
         for transaction in transactions {
             last = transaction.token
-            // CloudKit's own author, as SyncBridge reads it.
+            // CloudKit's own author: changes it brings from other devices.
             isImport = transaction.author?.hasPrefix("NSCloudKitMirroringDelegate") == true
             for change in transaction.changes {
                 switch change {

@@ -157,7 +157,7 @@ extension FolderSources {
                 more = false // no retry loop: the files stay to read on the next folder read
                 return // the files stay to read next time
             }
-            if added > 0 { NotificationCenter.default.post(name: SyncBridge.webSavesQueued, object: nil) }
+            if added > 0 { NotificationCenter.default.post(name: WebLibraryImporter.savesQueued, object: nil) }
         }
         unread[id] = list
         Self.saveUnread(id, list)

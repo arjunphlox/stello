@@ -10,7 +10,7 @@ import UIKit
 
 /// Name, designation and photo for the preferences header. Kept on this device and in
 /// the library folder's stello.json (`profile`, shared with the web app; the folder wins
-/// when it has one). `ProfileSync` (the old server copy) no longer runs.
+/// when it has one).
 @Observable
 @MainActor
 final class UserProfileStore {
@@ -64,7 +64,6 @@ final class UserProfileStore {
         if changed, !applyingFolder { writeToFolder() }
         guard changed, !applyingRemote else { return }
         UserDefaults.standard.set(Self.nowMs, forKey: clockKey)
-        SyncBridge.requestSync(reason: "profile edited")
     }
 
     nonisolated static var nowMs: Int { Int((Date.now.timeIntervalSince1970 * 1000).rounded()) }
@@ -112,7 +111,6 @@ final class UserProfileStore {
         avatarRemotePath = nil
         UserDefaults.standard.set(Self.nowMs, forKey: Keys.avatarClock)
         avatarRevision &+= 1
-        SyncBridge.requestSync(reason: "profile photo edited")
     }
 
     static var avatarFileURL: URL {

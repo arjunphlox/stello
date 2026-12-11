@@ -35,7 +35,7 @@ final class MenuBarDropZone: NSObject, NSWindowDelegate, NSDraggingDestination, 
     }
 
     func install() {
-        guard statusItem == nil, !WebInboxProcessor.isDisabled else { return }
+        guard statusItem == nil, !AppIdentity.isDevOrTestRun else { return }
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.autosaveName = "StelloDropZone"
         statusItem = item
