@@ -42,7 +42,7 @@ export function makeSlug(title) {
   return `${base || 'untitled'}-${randomHex()}`;
 }
 
-/** Removes `## Heading` sections (up to the next `## `), as src/lib/markdown.js does. */
+/** Removes `## Heading` sections (up to the next `## `). */
 export function stripSections(md, headings) {
   if (!md) return '';
   let out = md;

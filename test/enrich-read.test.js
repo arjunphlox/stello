@@ -2,11 +2,8 @@
 // snippets written onto the item like EnrichmentService.apply.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { canApply, freshReadFields, mergeProduct, mergePost } from '../src/lib/readers/enrich-read.js';
 
-const require = createRequire(import.meta.url);
-const { stripSections } = require('../src/lib/markdown.js');
 
 test('canApply: same kind, link to reader kind, migrations only', () => {
   const read = (kind) => ({ kind, metadata: {} });
@@ -73,19 +70,4 @@ test('post title follows the new reading only while it is the rule-made one', ()
   assert.match(ours.title, /^@ann: /);
   const edited = freshReadFields(read, { kind: 'post', title: 'My own title', metadata: { authorHandle: 'ann', text: 'Old' } });
   assert.equal(edited.title, undefined);
-});
-
-test('stripSections still drops a section', () => {
-  assert.equal(stripSections('# T\n\n## Key Snippets\n> a\n\n## Notes\nx', ['Key Snippets']), '# T\n\n## Notes\nx');
-});
-
-test('AI snippets: a user-run Enrich replaces earlier AI picks, never the user\'s own', () => {
-  const { mergeAISnippets, withKeySnippets } = require('../src/routes/enrich.js');
-  const existing = [{ text: 'Menu Home About', source: 'ai' }, { text: 'Mine', source: 'manual' }];
-  const r = mergeAISnippets(existing, ['A real line', 'mine'], { replace: true, now: 't' });
-  assert.deepEqual(r.snippets.map(s => s.text), ['Mine', 'A real line']);
-  assert.equal(r.snippets[1].source, 'ai');
-  const auto = mergeAISnippets(existing, ['menu home about'], { now: 't' });
-  assert.equal(auto.changed, false);
-  assert.equal(withKeySnippets('# T\n\n## Key Snippets\n> old', r.snippets), '# T\n\n## Key Snippets\n> Mine\n\n> A real line');
 });

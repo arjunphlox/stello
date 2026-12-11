@@ -21,7 +21,7 @@ Personal knowledge base — a rich item analysis and discovery tool with weighte
 
 ## Architecture
 
-Vanilla HTML/CSS/JS frontend served as plain files on Cloudflare (no Worker code since 2026-12-03, [`docs/plans/folder-web-app.md`](docs/plans/folder-web-app.md)): the web app reads and writes the person's Stello Library folder in the browser. The Apple apps keep SwiftData + CloudKit and write the same folder; their server sync is off. The old Worker code (`src/`), D1 and R2 still exist, unused, until Arjun says yes to deleting them. Minimal build step (asset allowlist copy only, no framework).
+Vanilla HTML/CSS/JS frontend served as plain files on Cloudflare (no Worker since 2026-12-03, [`docs/plans/folder-web-app.md`](docs/plans/folder-web-app.md)): the web app reads and writes the person's Stello Library folder in the browser. The Apple apps keep SwiftData + CloudKit and write the same folder. `src/lib/` holds the shared engine and folder code (no server code). Retiring the D1 database and R2 bucket: [plan](https://claude.ai/artifact/CLg7R1FnN7g7geBfUTu6Rr). Minimal build step (asset allowlist copy only, no framework).
 
 Layer detail and the key-files table: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). Read it before touching an unfamiliar file; add new files there.
 
@@ -31,7 +31,7 @@ Items have weighted tags across categories: `intent` (why saved), `format`, `dom
 
 ## Content Structure
 
-Items live in D1 (web) and SwiftData + CloudKit (Apple). Moving to a user-owned folder of Markdown files: `docs/plans/folder-engine.md`, format in `src/lib/folder-format.js`, export via `scripts/export-folder.mjs` (scripts and flags: `docs/ARCHITECTURE.md`). The old `cosmos/` topic notes moved out of the repo into iCloud Drive/Stello on 2026-11-27.
+Items live in the person's Stello Library folder as Markdown files (`docs/plans/folder-engine.md`, format in `src/lib/folder-v2.js`); the Apple apps also keep SwiftData + CloudKit (scripts and flags: `docs/ARCHITECTURE.md`). The old `cosmos/` topic notes moved out of the repo into iCloud Drive/Stello on 2026-11-27.
 
 ## Active Work
 - [~] **Time grid main screen** — one Canvas on web + Apple (`timegrid.js`, `Views/TimeGridView.swift`): Show × Arrange (Time / Kind / Free), Folders button. Plan: [`docs/plans/time-grid.md`](docs/plans/time-grid.md). Next: view filters, Add to view, hover lines.
