@@ -447,7 +447,7 @@ struct TimeGridTagPills: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Text(text).font(.karst(size: StelloLayout.pillFontSize)).lineLimit(1)
-                if let count { Text("\(count)").font(.karst(size: 11)).foregroundStyle(theme.textSecondary) }
+                if let count { Text("\(count)").font(.karst(size: 11)).foregroundStyle(on ? theme.accentContrast : theme.textSecondary) }
             }
             .foregroundStyle(on ? theme.accentContrast : theme.textPrimary)
             .padding(.horizontal, StelloLayout.pillPadding)
