@@ -1,5 +1,6 @@
 /**
- * Builds the Stello extension for the Claude desktop app: dist-claude/stello.mcpb.
+ * Builds the Stello extension for the Claude desktop app (dist-claude/stello.mcpb) and the
+ * same server as a Claude plugin with skills (dist-claude/stello-plugin.zip).
  *
  *   node scripts/build-claude-extension.mjs
  *
@@ -29,6 +30,13 @@ await build({
 await fs.copyFile(path.join(src, 'manifest.json'), path.join(stage, 'manifest.json'));
 await fs.copyFile(path.join(root, 'icons', 'app', 'icon-512.png'), path.join(stage, 'icon.png'));
 await fs.writeFile(path.join(stage, 'server', 'package.json'), '{ "type": "module" }\n');
+
+// The same server as a Claude plugin (with skills), zipped for Customize › Plugins › Upload.
+const plugin = path.join(out, 'stello-plugin');
+await fs.cp(path.join(src, 'plugin'), plugin, { recursive: true });
+await fs.cp(path.join(stage, 'server'), path.join(plugin, 'server'), { recursive: true });
+await fs.copyFile(path.join(src, 'README.md'), path.join(plugin, 'README.md'));
+execFileSync('zip', ['-qrX', path.join(out, 'stello-plugin.zip'), '.'], { cwd: plugin });
 
 const file = path.join(out, 'stello.mcpb');
 execFileSync('zip', ['-qrX', file, '.'], { cwd: stage });

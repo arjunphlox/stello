@@ -1,0 +1,8 @@
+{
+  "name": "stello",
+  "displayName": "Stello",
+  "version": "0.1.0",
+  "description": "Ask Claude about your Stello library: search your saves, see how your taste changed over time, and pull saves for a brief. Reads your Stello Library folder on this computer.",
+  "author": { "name": "Arjun Phlox", "url": "https://stello.arjunphlox.workers.dev" },
+  "license": "UNLICENSED"
+}
