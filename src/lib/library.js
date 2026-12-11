@@ -1,11 +1,11 @@
 /**
- * The library as the Figma plugin and the MCP connector see it: slim items,
- * search, and "related" by the Layer 1 rules of the Exploration canvas
+ * The library as the engine sees it: slim items, search, and "related" by the
+ * Layer 1 rules of the Exploration canvas
  * (same colour, same style, same idea, same kind, same place, same source).
  * Rules only, no AI.
  *
  * COLOR_MAP is a copy of app.js's swatch map (colour tag name → hex), used to
- * turn colours picked up from Figma fills into Stello colour tags.
+ * turn colour values into Stello colour tags.
  */
 
 export const COLOR_MAP = {
@@ -49,7 +49,6 @@ export const COLOR_MAP = {
   beige: '#f5f5dc', off_white: '#faf0e6', 'off-white': '#faf0e6',
   };
 
-const SLIM_COLS = 'slug, title, kind, domain, source_url, author, location, summary, og_image_path, tags, added_at, last_opened_at, cover_aspect';
 const STOP = new Set('a an and the of for to in on with by from at is are this that your my our it its as or be how what why new'.split(' '));
 
 function parseTags(v) {
@@ -104,14 +103,6 @@ export function slimItem(row, origin = '') {
   };
 }
 
-export async function loadLibrary(db, userId, origin = '') {
-  const { results } = await db.prepare(
-    `SELECT ${SLIM_COLS} FROM items
-      WHERE user_id = ? AND deleted_at IS NULL AND purged_at IS NULL
-      ORDER BY added_at DESC`
-  ).bind(userId).all();
-  return (results || []).map((r) => slimItem(r, origin));
-}
 
 export function words(text) {
   return String(text || '').toLowerCase().split(/[^a-z0-9À-ɏ]+/)

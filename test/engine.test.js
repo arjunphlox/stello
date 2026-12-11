@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { read, ruleTags, matchEntity, makeNet } from '../engine/index.js';
-import { readInput, blockedImageURL, fetchImage } from '../src/routes/read.js';
 
 const noNet = makeNet({ fetchImpl: async () => { throw new Error('no network in tests'); } });
 
@@ -40,29 +39,3 @@ test('matchEntity matches names and aliases loosely', () => {
   assert.equal(matchEntity(people, 'Someone else'), null);
 });
 
-test('/api/read input checks', () => {
-  assert.equal(readInput({ url: 'ftp://x' }), 'url must be an http(s) link');
-  const i = readInput({ url: 'https://a.b', html: '' });
-  assert.equal(i.fetchPage, false);
-  assert.equal(readInput({ url: 'https://a.b' }).fetchPage, true);
-});
-
-test('image proxy blocks local and private hosts', async () => {
-  for (const u of ['http://localhost/a.png', 'https://127.0.0.1/a.png', 'https://10.0.0.2/a.png', 'https://192.168.1.4/x', 'https://[::1]/x', 'https://nas.local/x', 'file:///etc/passwd', 'https://u:p@example.com/a.png']) {
-    assert.equal(blockedImageURL(u), true, u);
-  }
-  assert.equal(blockedImageURL('https://images.example.com/a.png'), false);
-  const bad = await fetchImage('https://10.0.0.1/a.png');
-  assert.equal(bad.status, 400);
-});
-
-test('image proxy passes images and refuses other types', async () => {
-  const fake = (type, body = 'x') => async () => new Response(body, { status: 200, headers: { 'content-type': type } });
-  const ok = await fetchImage('https://cdn.example.com/a.png', { fetchImpl: fake('image/png') });
-  assert.equal(ok.status, 200);
-  assert.equal(ok.headers.get('content-type'), 'image/png');
-  assert.equal((await fetchImage('https://cdn.example.com/a', { fetchImpl: fake('text/html') })).status, 415);
-  const gone = async () => new Response('', { status: 404 });
-  assert.equal((await fetchImage('https://cdn.example.com/missing.png', { fetchImpl: gone })).status, 404);
-  assert.equal((await fetchImage('https://cdn.example.com/a.svg', { fetchImpl: fake('image/svg+xml') })).status, 415);
-});

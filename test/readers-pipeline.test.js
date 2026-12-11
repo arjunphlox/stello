@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { eq } from './readers-helpers.js';
 import { readPage, makeNet, confidenceFor } from '../src/lib/readers/pipeline.js';
 import { sortSavedItem, sortedFields } from '../src/lib/readers/sort-item.js';
-import { classifyPages, pageInput, batchMax } from '../src/routes/classify.js';
+import { classifyPages, pageInput, batchMax } from '../src/lib/readers/classify.js';
 
 /** A fetch stub: url → { status, body } (string or object); anything else 404s. */
 function fakeFetch(routes) {
@@ -166,12 +166,6 @@ test('/api/classify: html "" is URL-only (never fetched); asKind and kindOnly pa
   eq(pageInput({ url: 'https://a.com/x', asKind: 'typeface' }).asKind, null);
   eq(pageInput({ url: 'https://a.com/x' }).kindOnly, false);
 
-  const { readBody } = await import('../src/routes/classify.js');
-  const json = JSON.stringify({ url: 'https://a.com/x', html: '<p>hi</p>' });
-  const deflated = await new Response(new Blob([json]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
-  const req = new Request('https://w/api/classify', { method: 'POST', headers: { 'X-Stello-Encoding': 'deflate-raw' }, body: deflated });
-  eq((await readBody(req)).html, '<p>hi</p>');
-  eq((await readBody(new Request('https://w/', { method: 'POST', body: json }))).url, 'https://a.com/x');
 });
 
 test('asKind keeps the earlier-build migrations: Framer product → resource, Figma tool → resource', async () => {

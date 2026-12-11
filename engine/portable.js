@@ -16,7 +16,7 @@
  */
 import './polyfills.js';
 import { readPage as pipelineReadPage, makeNet, BROWSER_UA, READ_AS_KINDS } from '../src/lib/readers/pipeline.js';
-import { pageInput } from '../src/routes/classify.js';
+import { pageInput } from '../src/lib/readers/classify.js';
 import { read as engineRead, ENGINE_VERSION } from './index.js';
 
 /** The same budget and answers as makeNet, over the app's native fetch. */

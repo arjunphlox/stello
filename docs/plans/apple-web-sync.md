@@ -1,5 +1,7 @@
 # Apple apps ↔ web sync (step 2 of the Supabase exit)
 
+**Retired.** The server sync was switched off on 2026-12-03 and its Worker code removed in Dec 2026. Kept as a record only.
+
 Status: design + Worker API + Swift bridge written 2026-11-06. Swift not built yet
 (Mac off). Depends on step 1 ("Replace Supabase with Cloudflare storage") for the D1
 `items`/`users` tables, Sign in with Apple, and `requireUser`.

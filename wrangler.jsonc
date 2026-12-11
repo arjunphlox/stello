@@ -11,7 +11,7 @@
   //
   // The D1 database (stello, acfb6760-4a81-4606-aeee-359c16a8719e), the R2 bucket
   // (stello-item-images) and the secrets are no longer bound but are NOT deleted:
-  // deleting them needs Arjun's separate yes. The old Worker code stays in src/ until then.
+  // deleting them needs Arjun's separate yes. The old Worker code left the repo in Dec 2026 (last in 0b5e7b0).
   "assets": {
     "directory": "./dist",
     "html_handling": "auto-trailing-slash"

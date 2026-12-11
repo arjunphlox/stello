@@ -8119,7 +8119,7 @@ var StelloEngine = (() => {
     return { confidence: filled >= 3 ? 0.95 : 0.85, signal: "rules" };
   }
 
-  // src/routes/classify.js
+  // src/lib/readers/classify.js
   var MAX_LABELS = 50;
   function pageInput(p) {
     if (!p || typeof p !== "object") return "page must be an object";

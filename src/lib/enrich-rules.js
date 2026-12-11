@@ -2,8 +2,7 @@
  * Rule-based text enrichment for Stello.
  *
  * Keyword dictionaries and platform maps (first ported from the old Python
- * enrich/analyze scripts, now removed) used by capture-time enrichment in
- * src/routes/capture.js.
+ * enrich/analyze scripts, now removed) used by the engine at capture.
  *
  * Pure string matching — no network calls, safe to run synchronously
  * inside the capture handler.

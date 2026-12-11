@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { bundle, OUT } from '../scripts/build-engine.mjs';
-import { classifyPages } from '../src/routes/classify.js';
+import { classifyPages } from '../src/lib/readers/classify.js';
 import { makeNet } from '../src/lib/readers/pipeline.js';
 
 const NOW = '2026-11-20T10:00:00.000Z';

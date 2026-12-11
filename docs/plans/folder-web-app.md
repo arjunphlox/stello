@@ -34,6 +34,5 @@ Source: MDN browser-compat-data for `showDirectoryPicker`, read Dec 3 2026.
 
 ## Still to decide or do
 
-- The old Worker code (`src/`), the D1 database, the R2 bucket, the secrets and the accounts still exist, unbound and unused. Deleting them needs Arjun's separate yes.
-- The Figma plugin and the Stello MCP stopped working with the server. They could come back later by reading the folder, but this isn't planned.
+- The old Worker code, the Figma plugin and the Stello MCP were removed from the repo in Dec 2026 (last commit with them: `0b5e7b0`). The D1 database, the R2 bucket and the secrets still exist, unbound and unused; deleting each needs Arjun's separate yes ([plan](https://claude.ai/artifact/CLg7R1FnN7g7geBfUTu6Rr)).
 - Not yet tried on Windows: how fast the first open is with iCloud for Windows (turning on "Always keep on this device" may help), and Chrome's "Allow on every visit" folder permission.

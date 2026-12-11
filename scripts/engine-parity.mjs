@@ -12,7 +12,7 @@
  */
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
-import { classifyPages } from '../src/routes/classify.js';
+import { classifyPages } from '../src/lib/readers/classify.js';
 import { makeNet } from '../src/lib/readers/pipeline.js';
 import { OUT } from './build-engine.mjs';
 
