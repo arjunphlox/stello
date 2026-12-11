@@ -413,11 +413,37 @@
     while (inflight < 10 && loadQ.length) {
       const it = loadQ.pop(); inflight++;
       App.picFile(it.image_path).then(b => b || Promise.reject(404))
-        .then(b => createImageBitmap(b.type === 'image/svg+xml' ? svgImage(b) : b, { resizeWidth: BM_W, resizeQuality: 'low' }))
+        .then(b => farBitmap(it.image_path, b))
         .then(bm => keepBitmap(it.slug, bm))
         .catch(() => { bitmaps.set(it.slug, null); })
         .finally(() => { inflight--; loading.delete(it.slug); pump(); });
     }
+  }
+  // Far-zoom pictures kept between visits (Cache Storage, like the Apple apps' thumbs-64 on
+  // disk): one small WebP a picture, named by its path, size, date and width, so a changed
+  // file gets a new name. The next visit reads a few KB instead of decoding the whole
+  // picture again (Dec 11 2026). Without Cache Storage it decodes the file as before.
+  const THUMBS = 'stello-thumbs-v1';
+  let thumbsOpen = null;
+  const thumbs = () => thumbsOpen || (thumbsOpen = (window.caches ? caches.open(THUMBS) : Promise.reject(0)).catch(() => null));
+  const thumbKey = (path, b) => `/__thumb/${BM_W}/${b.size}/${b.lastModified || 0}/${encodeURIComponent(path)}`;
+  async function farBitmap(path, b) {
+    const cache = b.lastModified ? await thumbs() : null;   // a picture not in a file yet: not kept
+    const key = cache && thumbKey(path, b);
+    if (cache) {
+      const hit = await cache.match(key).catch(() => null);
+      if (hit) { try { return await createImageBitmap(await hit.blob()); } catch { /* unreadable: made again */ } }
+    }
+    const bm = await createImageBitmap(b.type === 'image/svg+xml' ? await svgImage(b) : b, { resizeWidth: BM_W, resizeQuality: 'low' });
+    if (cache && window.OffscreenCanvas) {
+      try {
+        const oc = new OffscreenCanvas(bm.width, bm.height);
+        oc.getContext('2d').drawImage(bm, 0, 0);
+        const small = await oc.convertToBlob({ type: 'image/webp', quality: 0.9 });
+        cache.put(key, new Response(small, { headers: { 'Content-Type': small.type } })).catch(() => {});
+      } catch { /* not kept: made again next visit */ }
+    }
+    return bm;
   }
   // createImageBitmap can't read an SVG file: it reads the <img> the SVG draws into.
   function svgImage(blob) {
