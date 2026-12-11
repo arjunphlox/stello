@@ -3,7 +3,7 @@ import SwiftData
 
 @Model
 final class Item {
-    /// Kept in delete history so the web sync bridge can send the delete (`SyncBridge`).
+    /// Kept in delete history so folder writes can delete the item's file (`FolderWriteObserver`).
     @Attribute(.preserveValueOnDeletion) var id: UUID = UUID()
     var slug: String = ""
     var title: String = ""

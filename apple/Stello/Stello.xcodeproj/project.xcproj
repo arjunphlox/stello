@@ -57,7 +57,6 @@
           "kind": "group",
           "path": "Canvas",
           "children": [
-            { "path": "CanvasAPI.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "CanvasDoc.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "CanvasFile.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "UnsavedPill.swift", "target-membership": [ "Stello/compile-sources" ] },
@@ -248,7 +247,6 @@
             { "path": "FolderSourcesWrites.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "FolderSourcesRead.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "FolderSourcesCanvas.swift", "target-membership": [ "Stello/compile-sources" ] },
-            { "path": "FolderMoveIn.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "FolderReader.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "FolderShow.swift", "target-membership": [ "Stello/compile-sources" ] },
             { "path": "FolderWriteObserver.swift", "target-membership": [ "Stello/compile-sources" ] },
@@ -297,9 +295,6 @@
           "kind": "group",
           "path": "Sync",
           "children": [
-            { "path": "ProfileSync.swift", "target-membership": [ "Stello/compile-sources" ] },
-            { "path": "SyncAPI.swift", "target-membership": [ "Stello/compile-sources" ] },
-            { "path": "SyncBridge.swift", "target-membership": [ "Stello/compile-sources" ] },
             {
               "path": "SyncWire.swift",
               "target-membership": [
@@ -307,7 +302,6 @@
                 "StelloShare/compile-sources",
               ],
             },
-            { "path": "WebInboxProcessor.swift", "target-membership": [ "Stello/compile-sources" ] },
           ],
         }, {
           "kind": "group",
@@ -482,7 +476,6 @@
         { "path": "RevisitTrackingTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "SearchBlobTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "SearchQueryTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
-        { "path": "ProfileSyncTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "CanvasDocTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "SetSumUpTests.swift", "target-membership": [ "StelloTests/compile-sources" ] },
         { "path": "CanvasFileFixtures.swift", "target-membership": [ "StelloTests/compile-sources" ] },

@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import Security
 
 #if os(macOS)
 import AppKit
@@ -49,11 +50,34 @@ struct StelloApp: App {
             container = try! StelloStore.makeLocalContainer()
         }
         StelloStore.live = container
+        Self.clearOldServerState()
         LaunchClock.mark("store")
         SeedData.prepareSyncedStore(in: container.mainContext)
         LaunchClock.mark("dedupe")
         _ = SyncChildTracking.install
         _ = CoverImageCache.watchMemoryPressure
+    }
+
+    /// Once, on the first launch of a build without server code: drop what the old web
+    /// sync, web inbox and one-time move-in left behind (settings and the saved sign-in
+    /// token). Nothing in the library or the folders is touched.
+    private static func clearOldServerState() {
+        let d = UserDefaults.standard
+        let doneKey = "stello.oldServerCleared.v1"
+        guard !d.bool(forKey: doneKey) else { return }
+        for key in [
+            "webSync.cursor", "webSync.historyToken", "webSync.linked", "webSync.linkedAt",
+            "webInbox.subscribed.v1", "stello.moveIn.canvases.v2", "stello.moveIn.items.v1",
+        ] { d.removeObject(forKey: key) }
+        let token: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.arjunphlox.Stello.webSync",
+            kSecUseDataProtectionKeychain as String: true,
+        ]
+        let status = SecItemDelete(token as CFDictionary)
+        // Keep trying on later launches if the keychain is locked (before first unlock).
+        guard status == errSecSuccess || status == errSecItemNotFound else { return }
+        d.set(true, forKey: doneKey)
     }
 
     var body: some Scene {
@@ -125,12 +149,6 @@ private struct RootView: View {
             }
             // Keep the Home Screen / desktop widgets' cache in step with the library.
             .task { WidgetCacheWriter.shared.start(container: container) }
-            // Apply saves/edits made in the web app (iCloud inbox).
-            .task {
-                WebInboxProcessor.shared.start(context: container.mainContext, coordinator: enrichmentCoordinator)
-            }
-            // Keep the web copy (Stello account) in step with this library.
-            .task { SyncBridge.shared.start(container: container) }
             // Write saves, edits and deletes to the folders in Settings › Folders.
             .task { FolderWriteObserver.shared.start(container: container) }
             // Safari extension test: let Stello in Safari read the folders through this app.
@@ -141,8 +159,6 @@ private struct RootView: View {
             .task { FolderSources.shared.refreshAll() }
             // Canvases and saved views are files in the folder: read them again.
             .task { await CanvasStore.shared.syncWithFolder() }
-            // Mac, once: put the canvases and items only the old copies hold into the folder.
-            .task { await FolderMoveIn.runOnce(container: container) }
             #if os(macOS)
             // On the Mac, switching back from Finder or an editor doesn't change scenePhase:
             // read the folders again when Stello comes to the front, and every minute while
@@ -165,21 +181,15 @@ private struct RootView: View {
                     SafariBridge.publishBookmarks()
                     FolderWriteObserver.shared.poke()
                     SafariInbox.shared.processSoon()
-                    Task { await WebInboxProcessor.shared.processPending() }
-                    Task { await SyncBridge.shared.sync() }
                 }
                 if phase == .background { WidgetCacheWriter.shared.flush() }
-                #if os(iOS)
-                if phase == .background { SyncBridge.scheduleBackgroundRefresh() }
-                #endif
             }
     }
 }
 
-// MARK: - Remote notifications (web inbox pushes)
+// MARK: - App delegate
 
-/// Registers for CloudKit silent pushes and hands inbox pushes to
-/// `WebInboxProcessor`, so web saves are processed without opening the app.
+/// Registers for CloudKit silent pushes, so the library's iCloud copy stays current.
 #if os(macOS)
 final class StelloAppDelegate: NSObject, NSApplicationDelegate {
     /// Read before launch finishes, while the launch event is still the current one.
@@ -203,11 +213,6 @@ final class StelloAppDelegate: NSObject, NSApplicationDelegate {
                               returnType: NSPasteboard.PasteboardType?) -> Any? {
         MenuBarDropZone.shared.requestor(sendType: sendType, returnType: returnType)
     }
-
-    func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
-        guard WebInboxProcessor.isInboxNotification(userInfo) else { return }
-        Task { @MainActor in await WebInboxProcessor.shared.processPending() }
-    }
 }
 #else
 final class StelloAppDelegate: NSObject, UIApplicationDelegate {
@@ -216,17 +221,7 @@ final class StelloAppDelegate: NSObject, UIApplicationDelegate {
         didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
     ) -> Bool {
         if !AppIdentity.isDev { application.registerForRemoteNotifications() }
-        if !SyncBridge.isDisabled { SyncBridge.registerBackgroundRefresh() }
         return true
-    }
-
-    func application(
-        _ application: UIApplication,
-        didReceiveRemoteNotification userInfo: [AnyHashable: Any]
-    ) async -> UIBackgroundFetchResult {
-        guard WebInboxProcessor.isInboxNotification(userInfo) else { return .noData }
-        await WebInboxProcessor.shared.processPending()
-        return .newData
     }
 }
 #endif

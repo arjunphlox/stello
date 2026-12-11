@@ -86,7 +86,7 @@ final class WebLibraryImporter {
             return
         }
 
-        let baseURL = URL(string: export.imageBaseURL ?? "https://stello.arjunphlox.workers.dev/img/")
+        let baseURL = export.imageBaseURL.flatMap { URL(string: $0) }
         let existing = (try? context.fetch(FetchDescriptor<Item>())) ?? []
         var existingIDs = Set(existing.map(\.id))
         var existingURLs = Set(existing.compactMap(\.sourceURL))
@@ -125,6 +125,10 @@ final class WebLibraryImporter {
     }
 
     // MARK: - Background classify pass
+
+    /// Posted when new plain links arrived from the folders, so the pass below sorts
+    /// them now instead of at the next launch.
+    nonisolated static let savesQueued = Notification.Name("Stello.savesQueued")
 
     /// Runs the deferred work on imported items, cheapest and most visible first. Every
     /// stage keeps its queue on the rows themselves, so it's safe to stop anywhere: the

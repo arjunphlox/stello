@@ -21,7 +21,7 @@ final class SafariInbox {
     private var again = false
 
     func start(context: ModelContext, coordinator: EnrichmentCoordinator) {
-        guard !WebInboxProcessor.isDisabled, self.context == nil else { return }
+        guard !AppIdentity.isDevOrTestRun, self.context == nil else { return }
         self.context = context
         self.coordinator = coordinator
         Task {
