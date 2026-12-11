@@ -16,8 +16,10 @@ node scripts/build-claude-extension.mjs   # → dist-claude/stello.mcpb
 ## Install
 
 1. Open the Claude desktop app, then Settings › Extensions.
-2. Open Advanced settings and choose Install Extension…, then pick `stello.mcpb` (or double-click the file).
+2. Drag `stello.mcpb` onto the page (or double-click the file), then choose Install.
 3. When it asks for the Stello Library folder, pick `iCloud Drive/Stello Library`.
+
+Why an extension and not a plugin (checked 2026-12-11): a plugin's local MCP server is ignored in Claude chat and loads only in Cowork and Claude Code ([platform support](https://claude.com/docs/plugins/platform-support)). Reading the folder needs a program on the computer, so chat needs the extension. A plugin with skills and this same server can come later.
 
 ## Try it by hand
 
