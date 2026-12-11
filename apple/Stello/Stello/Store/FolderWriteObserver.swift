@@ -190,3 +190,29 @@ final class FolderWriteObserver {
                 last.flatMap { try? JSONEncoder().encode($0) })
     }
 }
+
+/// Marks an item when its images or snippets change, so the change shows up in
+/// SwiftData history as an Item update that `FolderWriteObserver` writes to the item's
+/// file (child rows don't name their item once they're deleted).
+enum SyncChildTracking {
+    static let install: Void = {
+        NotificationCenter.default.addObserver(forName: ModelContext.willSave, object: nil, queue: nil) { note in
+            guard Thread.isMainThread, let context = note.object as? ModelContext else { return }
+            nonisolated(unsafe) let saving = context
+            MainActor.assumeIsolated { mark(saving) }
+        }
+    }()
+
+    private static func mark(_ context: ModelContext) {
+        let now = Date.now
+        var images = Set<PersistentIdentifier>()
+        var snippets = Set<PersistentIdentifier>()
+        for model in context.insertedModelsArray + context.changedModelsArray + context.deletedModelsArray {
+            if let image = model as? ItemImage, let item = image.item, !item.isDeleted, images.insert(item.persistentModelID).inserted {
+                item.imagesChangedAt = now
+            } else if let snippet = model as? Snippet, let item = snippet.item, !item.isDeleted, snippets.insert(item.persistentModelID).inserted {
+                item.snippetsChangedAt = now
+            }
+        }
+    }
+}
