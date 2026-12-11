@@ -427,7 +427,7 @@ final class FolderSources {
                 var list = out[entry.id, default: []]
                 if !list.contains(where: { $0.folderID == folder.id }) {
                     list.append(Location(folderID: folder.id, name: folder.name,
-                                         fileURL: root.appendingPathComponent(path)))
+                                         fileURL: root.appending(path: path, directoryHint: .notDirectory)))
                 }
                 out[entry.id] = list
             }
@@ -437,12 +437,12 @@ final class FolderSources {
             for (path, entry) in seen {
                 // A PDF or video: its own file holds the item here too.
                 if let f = entry.file, !(out[f]?.contains(where: { $0.folderID == folder.id && $0.found }) ?? false) {
-                    out[f, default: []].append(Location(folderID: folder.id, name: folder.name, fileURL: root.appendingPathComponent(path), found: true))
+                    out[f, default: []].append(Location(folderID: folder.id, name: folder.name, fileURL: root.appending(path: path, directoryHint: .notDirectory), found: true))
                 }
                 for l in entry.links {
                     var list = out[l.id, default: []]
                     if !list.contains(where: { $0.folderID == folder.id && $0.found }) {
-                        list.append(Location(folderID: folder.id, name: folder.name, fileURL: root.appendingPathComponent(path), found: true))
+                        list.append(Location(folderID: folder.id, name: folder.name, fileURL: root.appending(path: path, directoryHint: .notDirectory), found: true))
                     }
                     out[l.id] = list
                 }

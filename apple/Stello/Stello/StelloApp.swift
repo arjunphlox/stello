@@ -52,7 +52,11 @@ struct StelloApp: App {
         StelloStore.live = container
         Self.clearOldServerState()
         LaunchClock.mark("store")
-        SeedData.prepareSyncedStore(in: container.mainContext)
+        if SeedData.oneTimeLaunchWorkDone {
+            SeedData.checkDuplicateSlugsInBackground(container)
+        } else {
+            SeedData.prepareSyncedStore(in: container.mainContext)
+        }
         LaunchClock.mark("dedupe")
         _ = SyncChildTracking.install
         _ = CoverImageCache.watchMemoryPressure

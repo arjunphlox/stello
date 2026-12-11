@@ -63,6 +63,32 @@ enum SeedData {
     private static let demoSeedsRemovedKey = "stello.demoSeedsRemoved.v1"
     private static let entitiesDecodedKey = "stello.entitiesDecoded.v1"
 
+    /// Both one-time cleanups have run: a launch only needs the duplicate-slug check.
+    static var oneTimeLaunchWorkDone: Bool {
+        UserDefaults.standard.bool(forKey: demoSeedsRemovedKey)
+            && UserDefaults.standard.bool(forKey: entitiesDecodedKey)
+    }
+
+    /// The usual launch: the slugs are read off the main thread, after the window is up,
+    /// and the main thread is used only when a slug is held twice (rare: CloudKit
+    /// delivering one item from two devices). Reading every slug on the main thread before
+    /// the window held the first frame ~200 ms on the Mac (Dec 11 2026 launch profile).
+    static func checkDuplicateSlugsInBackground(_ container: ModelContainer) {
+        Task.detached(priority: .utility) {
+            guard Self.hasDuplicateSlugs(container) else { return }
+            await MainActor.run { _ = prepareSyncedStore(in: container.mainContext) }
+        }
+    }
+
+    nonisolated static func hasDuplicateSlugs(_ container: ModelContainer) -> Bool {
+        let ctx = ModelContext(container)
+        var slugsOnly = FetchDescriptor<Item>()
+        slugsOnly.propertiesToFetch = [\.slug]
+        var seen = Set<String>()
+        for item in (try? ctx.fetch(slugsOnly)) ?? [] where !seen.insert(item.slug).inserted { return true }
+        return false
+    }
+
     /// Launch pass for the real iCloud-synced library. Runs before any view renders,
     /// so no card is on screen while a row is deleted. The demo catalog is never
     /// seeded here: the library is the user's own data, shared by every device.
