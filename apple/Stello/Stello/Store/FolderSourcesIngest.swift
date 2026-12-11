@@ -201,8 +201,8 @@ extension FolderSources {
             }
         }
         if made > 0 {
-            // Plain links: let the background pass sort them now, as for new web saves.
-            NotificationCenter.default.post(name: SyncBridge.webSavesQueued, object: nil)
+            // Plain links: let the background pass sort them now.
+            NotificationCenter.default.post(name: WebLibraryImporter.savesQueued, object: nil)
         }
         found[id] = seen
         Self.saveFound(id, seen)

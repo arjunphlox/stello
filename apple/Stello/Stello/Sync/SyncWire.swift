@@ -1,15 +1,15 @@
 import Foundation
 import SwiftData
 
-/// Item ↔ the web copy's row shape (`src/lib/sync.js` FIELDS). Field names are the
-/// web's snake_case; tags/images/snippets keep the web's JSON shapes so the web app
-/// reads them unchanged.
+/// Item ↔ the row shape the folder files use (`FolderItemWire`, `FolderReader`, the web
+/// app's `src/lib/folder-*`). The name is left from the old web sync, which is gone;
+/// field names are snake_case and tags/images/snippets keep the web's JSON shapes.
 enum SyncWire {
-    /// Where the web copy serves its `/img/` pictures (same host as `SyncAPI.baseURL`;
-    /// spelled here because the share extension compiles this file without `SyncAPI`).
+    /// The old server's host. Pictures from before the folder move still carry
+    /// `/img/<key>` paths on it in their files: they are kept as ids (the server is gone).
     nonisolated static let webBaseURL = URL(string: "https://stello.arjunphlox.workers.dev")!
 
-    /// Every synced field, in wire names.
+    /// Every field, in wire names.
     nonisolated static let allFields: [String] = [
         "slug", "title", "source_url", "domain", "author", "summary", "body_markdown", "status",
         "needs_review", "kind", "enrichment_status", "added_at", "analyzed_at", "cover_aspect",
@@ -34,42 +34,22 @@ enum SyncWire {
         \Item.paletteJSON: "palette", \Item.imageText: "image_text", \Item.lookPrint: "look",
     ]
 
-    /// One row from `/api/sync/pull`. Values stay as parsed JSON (`NSNull` for null).
+    /// One item row read from a folder file. Values stay as parsed JSON (`NSNull` for null).
     nonisolated struct Row: @unchecked Sendable {
         let id: UUID
-        let seq: Int
         let values: [String: Any]
-        let deletedAt: Int?
-        let purged: Bool
 
         init?(_ json: [String: Any]) {
             guard let raw = json["id"] as? String, let id = UUID(uuidString: raw) else { return nil }
             self.id = id
-            seq = json["seq"] as? Int ?? 0
             values = json
-            deletedAt = json["deleted_at"] as? Int
-            purged = json["purged"] as? Bool ?? false
         }
     }
-
-    /// One change for `/api/sync/push`.
-    struct Change: @unchecked Sendable {
-        let id: UUID
-        var fields: [String: Any]
-        var clock: [String: Int]
-        var full: Bool
-
-        var json: [String: Any] {
-            ["id": id.uuidString.lowercased(), "fields": fields, "clock": clock, "full": full]
-        }
-    }
-
-    nonisolated static func ms(_ date: Date) -> Int { Int((date.timeIntervalSince1970 * 1000).rounded()) }
 
     // MARK: Item → wire
 
     /// The named fields of `item` (all of them when `only` is nil). Images that have no
-    /// web path yet are left out; `SyncBridge` uploads them first.
+    /// web path are left out (`FolderItemWire` writes the folder's image list).
     static func values(of item: Item, only: Set<String>? = nil) -> [String: Any] {
         var out: [String: Any] = [:]
         func want(_ f: String) -> Bool { only?.contains(f) ?? true }
@@ -205,7 +185,7 @@ enum SyncWire {
     }
 
     /// Image rows the item should gain or lose to match the row. New images come back
-    /// as paths for the bridge to download; nothing here touches the network.
+    /// as paths; nothing here touches the network.
     static func applyImages(_ row: Row, to item: Item) -> [(ItemImage, String)] {
         guard let list = row.values["images"] as? [[String: Any]], let context = item.modelContext else { return [] }
         var byPath: [String: ItemImage] = [:]

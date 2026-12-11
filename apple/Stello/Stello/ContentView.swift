@@ -136,7 +136,7 @@ struct ContentView: View {
                 await SeedData.backfillSeedCovers(in: context)
             }
             await enrichmentCoordinator.enrichPendingItems(context: context)
-            if !WebInboxProcessor.isDisabled {
+            if !AppIdentity.isDevOrTestRun {
                 await WebLibraryImporter.classifyPending(context: context, coordinator: enrichmentCoordinator)
             }
         }
@@ -151,9 +151,9 @@ struct ContentView: View {
             guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
             await LookAlikePass.run(container: context.container)
         }
-        .onReceive(NotificationCenter.default.publisher(for: SyncBridge.webSavesQueued)) { _ in
-            // New web saves arrived as plain links: give them kinds now, not next launch.
-            guard !WebInboxProcessor.isDisabled else { return }
+        .onReceive(NotificationCenter.default.publisher(for: WebLibraryImporter.savesQueued)) { _ in
+            // New saves arrived from the folders as plain links: give them kinds now, not next launch.
+            guard !AppIdentity.isDevOrTestRun else { return }
             Task(priority: .background) {
                 await WebLibraryImporter.classifyPending(context: context, coordinator: enrichmentCoordinator)
             }

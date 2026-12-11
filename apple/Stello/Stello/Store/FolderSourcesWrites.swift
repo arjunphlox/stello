@@ -347,7 +347,8 @@ extension FolderSources {
         }
     }
 
-    /// Copies an item's images into media/: bytes this device holds, else the web copy.
+    /// Copies an item's images into media/: bytes this device holds, else the picture's
+    /// own web address.
     private func copyMedia(_ item: Item, _ media: [FolderWriter.MediaCopy], root: URL) {
         guard !media.isEmpty else { return }
         let images = Self.orderedImages(item)
@@ -357,8 +358,7 @@ extension FolderSources {
             if m.index < images.count, let data = images[m.index].data {
                 _ = try? FolderFiles.write(data, to: dest)
             } else if !m.remote.isEmpty {
-                let url = m.remote.hasPrefix("http") ? URL(string: m.remote) : URL(string: m.remote, relativeTo: SyncAPI.baseURL)
-                guard let url else { continue }
+                guard m.remote.hasPrefix("http"), let url = URL(string: m.remote) else { continue }
                 Task.detached(priority: .utility) {
                     guard let (data, response) = try? await URLSession.shared.data(from: url),
                           (response as? HTTPURLResponse)?.statusCode == 200, !data.isEmpty else { return }

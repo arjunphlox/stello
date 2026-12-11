@@ -3,8 +3,8 @@ import Foundation
 import SwiftData
 @testable import Stello
 
-/// Item ↔ web-copy row mapping used by `SyncBridge` (wire shape: src/lib/sync.js).
-@Suite("Web sync wire mapping")
+/// Item ↔ row mapping the folder files use (`FolderItemWire`, `FolderReader`).
+@Suite("Item row mapping")
 @MainActor
 struct SyncWireTests {
     private func makeContext() throws -> ModelContext {
@@ -14,35 +14,10 @@ struct SyncWireTests {
     private func row(_ item: Item, overriding extra: [String: Any] = [:]) -> SyncWire.Row {
         var json = SyncWire.values(of: item)
         json["id"] = item.id.uuidString.lowercased()
-        json["seq"] = 1
-        json["clock"] = [String: Int]()
-        json["deleted_at"] = NSNull()
         for (k, v) in extra { json[k] = v }
-        // Round-trip through JSON, as a pull would.
+        // Round-trip through JSON, as a folder read would.
         let data = try! JSONSerialization.data(withJSONObject: json)
         return SyncWire.Row(try! JSONSerialization.jsonObject(with: data) as! [String: Any])!
-    }
-
-    @Test func duplicateIDRowsCollapseToTheRichestCopy() throws {
-        let context = try makeContext()
-        let id = UUID()
-        let plain = Item(id: id, title: "Nimvo")
-        let rich = Item(id: id, title: "Nimvo")
-        let other = Item(title: "Other")
-        context.insert(plain); context.insert(rich); context.insert(other)
-        let snippet = Snippet(text: "a quote", source: "web")
-        context.insert(snippet)
-        snippet.item = rich
-        try context.save()
-
-        #expect(SyncBridge.collapseDuplicateIDs(nil, in: context) == 1)
-        try context.save()
-        let left = try context.fetch(FetchDescriptor<Item>())
-        #expect(left.count == 2)
-        #expect(left.filter { $0.id == id }.count == 1)
-        #expect(left.first { $0.id == id }?.snippets?.count == 1)
-        // A scoped check with nothing duplicated deletes nothing.
-        #expect(SyncBridge.collapseDuplicateIDs([other.id], in: context) == 0)
     }
 
     @Test func roundTripChangesNothing() throws {
@@ -93,7 +68,7 @@ struct SyncWireTests {
     @Test func plainWebSavesJoinTheClassifyQueue() throws {
         let context = try makeContext()
         func wire(_ fields: [String: Any]) -> SyncWire.Row {
-            var json: [String: Any] = ["id": UUID().uuidString.lowercased(), "seq": 1, "clock": [String: Int](), "deleted_at": NSNull(),
+            var json: [String: Any] = ["id": UUID().uuidString.lowercased(),
                                        "title": "x", "slug": "x", "kind": "link", "metadata": NSNull(), "enrichment_status": "done"]
             for (k, v) in fields { json[k] = v }
             return SyncWire.Row(json)!

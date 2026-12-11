@@ -3,11 +3,11 @@ import Foundation
 import CoreGraphics
 @testable import Stello
 
-/// The canvas doc is shared with the web through /api/projects (src/lib/projects.js).
+/// The canvas doc, as the folder's projects/*.canvas files and the web app hold it.
 @Suite("Canvas doc")
 @MainActor
 struct CanvasDocTests {
-    @Test func decodesAServerDocWithMissingArrays() throws {
+    @Test func decodesADocWithMissingArrays() throws {
         let json = #"{"name":"Moodboard","v":2,"cards":[{"slug":"a","x":10,"y":-20,"state":"use"}],"links":[{"id":"l1","a":"a","b":"b","kind":"influence","source":"web"}]}"#
         let doc = try JSONDecoder().decode(CanvasDoc.self, from: Data(json.utf8))
         #expect(doc.name == "Moodboard")
