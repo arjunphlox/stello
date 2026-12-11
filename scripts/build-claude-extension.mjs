@@ -1,0 +1,36 @@
+/**
+ * Builds the Stello extension for the Claude desktop app: dist-claude/stello.mcpb.
+ *
+ *   node scripts/build-claude-extension.mjs
+ *
+ * The server and the shared folder code it imports (src/lib) are bundled into one file,
+ * so the .mcpb needs nothing installed beyond the Node.js Claude ships with. A .mcpb is a
+ * zip of manifest.json, icon.png and server/.
+ */
+import { build } from 'esbuild';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const src = path.join(root, 'claude-extension');
+const out = path.join(root, 'dist-claude');
+const stage = path.join(out, 'stello');
+
+await fs.rm(out, { recursive: true, force: true });
+await fs.mkdir(path.join(stage, 'server'), { recursive: true });
+await build({
+  entryPoints: [path.join(src, 'server', 'index.js')],
+  outfile: path.join(stage, 'server', 'index.js'),
+  bundle: true, platform: 'node', format: 'esm', target: 'node18',
+  legalComments: 'none', logLevel: 'warning',
+});
+await fs.copyFile(path.join(src, 'manifest.json'), path.join(stage, 'manifest.json'));
+await fs.copyFile(path.join(root, 'icons', 'app', 'icon-512.png'), path.join(stage, 'icon.png'));
+await fs.writeFile(path.join(stage, 'server', 'package.json'), '{ "type": "module" }\n');
+
+const file = path.join(out, 'stello.mcpb');
+execFileSync('zip', ['-qrX', file, '.'], { cwd: stage });
+const { size } = await fs.stat(file);
+console.log(`built ${path.relative(root, file)} (${Math.round(size / 1024)} KB)`);
