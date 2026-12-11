@@ -83,9 +83,15 @@ enum SeedData {
     nonisolated static func hasDuplicateSlugs(_ container: ModelContainer) -> Bool {
         let ctx = ModelContext(container)
         var slugsOnly = FetchDescriptor<Item>()
-        slugsOnly.propertiesToFetch = [\.slug]
-        var seen = Set<String>()
-        for item in (try? ctx.fetch(slugsOnly)) ?? [] where !seen.insert(item.slug).inserted { return true }
+        slugsOnly.propertiesToFetch = [\.slug, \.id]
+        // Only a slug held by two different ids is something the pass removes. Two rows
+        // with the same slug AND id are left as they are (the pass keeps both), so they
+        // must not wake it: on the Mac one such pair ran it on the main thread at every
+        // launch, a 265 ms hang that deleted nothing (Dec 11 2026).
+        var first: [String: UUID] = [:]
+        for item in (try? ctx.fetch(slugsOnly)) ?? [] {
+            if let had = first[item.slug] { if had != item.id { return true } } else { first[item.slug] = item.id }
+        }
         return false
     }
 
