@@ -1,4 +1,4 @@
-// Port of StelloTests/PageClassifierTests.swift + the classification half of ProductKindTests.swift.
+// Port of SenapsoTests/PageClassifierTests.swift + the classification half of ProductKindTests.swift.
 import { test } from 'node:test';
 import { eq, classify } from './readers-helpers.js';
 import * as PC from '../src/lib/readers/classifier.js';

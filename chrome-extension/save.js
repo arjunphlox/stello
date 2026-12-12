@@ -1,9 +1,9 @@
 /**
- * Save to Stello: one link → one item file in the Stello folder, the same open file the
- * Stello apps write (src/lib/folder-write.js). The page is read and sorted into its kind with
- * the Stello engine (StelloEngine, the shared bundle the Apple apps run too); its picture is
+ * Save to Senapso: one link → one item file in the Senapso folder, the same open file the
+ * Senapso apps write (src/lib/folder-write.js). The page is read and sorted into its kind with
+ * the Senapso engine (SenapsoEngine, the shared bundle the Apple apps run too); its picture is
  * copied into media/. People and places it names are matched to the folder's own files.
- * The Stello apps pick the file up from the folder.
+ * The Senapso apps pick the file up from the folder.
  */
 import { itemFile } from './lib/folder-write.js';
 import { normaliseUrl, itemPathV2 } from './lib/folder-v2.js';
@@ -28,9 +28,9 @@ function tagList(grouped) {
 }
 
 async function readLink(url, title) {
-  const E = globalThis.StelloEngine;
+  const E = globalThis.SenapsoEngine;
   if (E && typeof E.read === 'function') {
-    try { return await E.read({ url }); } catch (err) { console.warn('[stello] read failed', err); }
+    try { return await E.read({ url }); } catch (err) { console.warn('[senapso] read failed', err); }
   }
   return { url, kind: 'link', title: title || null, site: domainOf(url), summary: null, tags: {}, images: [] };
 }

@@ -184,7 +184,7 @@ export async function readPage({ url, html = null, status = null, finalURL = nul
     const isbn = ids.isbn13 ?? ids.isbn10;
     let openLibrary = null;
     if (isbn) {
-      const body = await net.json(Book.openLibraryLookupURL(isbn), { timeout: 10000, okOnly: true, headers: { 'User-Agent': 'Stello/1.0 (book lookup)' } });
+      const body = await net.json(Book.openLibraryLookupURL(isbn), { timeout: 10000, okOnly: true, headers: { 'User-Agent': 'Senapso/1.0 (book lookup)' } });
       openLibrary = body ? Book.parseOpenLibrary(body, isbn) : null;
     }
     book = Book.build({ ...common, ogImageURL: ogImage, openLibrary });
@@ -194,7 +194,7 @@ export async function readPage({ url, html = null, status = null, finalURL = nul
     const api = Tool.githubAPIURL(source) ?? (finalU ? Tool.githubAPIURL(finalU) : null);
     let github = null;
     if (api) {
-      const r = await net.get(api, { timeout: 10000, headers: { 'User-Agent': 'Stello/1.0', Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } });
+      const r = await net.get(api, { timeout: 10000, headers: { 'User-Agent': 'Senapso/1.0', Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } });
       github = r ? Tool.parseGitHubRepo(r.text, r.status) : null;
     }
     tool = Tool.build({ ...common, ogDescription: og.description, github });

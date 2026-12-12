@@ -1,4 +1,4 @@
-// Port of StelloTests/PostKindTests.swift (display and SwiftData tests stay with the Apple app).
+// Port of SenapsoTests/PostKindTests.swift (display and SwiftData tests stay with the Apple app).
 import { test } from 'node:test';
 import { eq, classify } from './readers-helpers.js';
 import * as PC from '../src/lib/readers/classifier.js';

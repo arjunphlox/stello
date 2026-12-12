@@ -1,10 +1,10 @@
 ---
 name: Native Apple app — SwiftUI multiplatform architecture
-description: Stello native app under apple/Stello — local-first SwiftData+CloudKit, on-device Foundation Models enrichment, JSON .xcproj project (XcodeGen retired), macOS inset-glass header pattern, CloudKit seed dedupe gotchas; coexists with web app
+description: Senapso native app under apple/Senapso — local-first SwiftData+CloudKit, on-device Foundation Models enrichment, JSON .xcproj project (XcodeGen retired), macOS inset-glass header pattern, CloudKit seed dedupe gotchas; coexists with web app
 type: project
 originSessionId: native-app-foundation-ship
 ---
-Stello's native Apple app lives at `apple/Stello/` — a SwiftUI multiplatform target (iOS/iPadOS/macOS 27) that coexists with the web app. Web is NOT sunset until explicit OK.
+Senapso's native Apple app lives at `apple/Senapso/` — a SwiftUI multiplatform target (iOS/iPadOS/macOS 27) that coexists with the web app. Web is NOT sunset until explicit OK.
 
 ## Architecture
 
@@ -16,9 +16,9 @@ Stello's native Apple app lives at `apple/Stello/` — a SwiftUI multiplatform t
 
 ## Build harness
 
-- **Source of truth:** `apple/Stello/Stello.xcodeproj/project.xcproj`, Apple's JSON project format (Xcode 27.2+, converted 2026-11-05 with `xcodebuild -convert-project xcproj`). Edit it directly or in Xcode. XcodeGen and `project.yml` are retired: never run `xcodegen generate` (it reports "Unable to read project" and breaks it). The file allows trailing commas, so it isn't strict JSON. *Historical:* 2026-06-26 to 2026-11-05 the source was an XcodeGen `project.yml`.
-- **Two identities (2026-12-02):** Debug = **Stello Dev** (`com.arjunphlox.Stello.dev`, own App Group, no iCloud, no web sync, amber icon); Release = the real Stello. Install on the Mac, iPad and iPhone only from a **Release** build of main (`-configuration Release`); a Debug build is never the real app. See `Stello/AppIdentity.swift`.
-- **CLI test:** `xcodebuild -project apple/Stello/Stello.xcodeproj -scheme Stello -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test` (99 tests, unsigned iOS 27 sim)
+- **Source of truth:** `apple/Senapso/Senapso.xcodeproj/project.xcproj`, Apple's JSON project format (Xcode 27.2+, converted 2026-11-05 with `xcodebuild -convert-project xcproj`). Edit it directly or in Xcode. XcodeGen and `project.yml` are retired: never run `xcodegen generate` (it reports "Unable to read project" and breaks it). The file allows trailing commas, so it isn't strict JSON. *Historical:* 2026-06-26 to 2026-11-05 the source was an XcodeGen `project.yml`.
+- **Two identities (2026-12-02):** Debug = **Senapso Dev** (`com.arjunphlox.Senapso.dev`, own App Group, no iCloud, no web sync, amber icon); Release = the real Senapso. Install on the Mac, iPad and iPhone only from a **Release** build of main (`-configuration Release`); a Debug build is never the real app. See `Senapso/AppIdentity.swift`.
+- **CLI test:** `xcodebuild -project apple/Senapso/Senapso.xcodeproj -scheme Senapso -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test` (99 tests, unsigned iOS 27 sim)
 - **Model routing:** the Fable 5.1 orchestrator plans/reviews and never builds UI directly (orchestrator-built passes caused UI drift from the web reference); building goes to task-shape sub-agents — Opus 5.5 for layout/visual parity, Sonnet 5.5 for scoped components — or a closed-scope Grok 4.7 Cursor brief. *Historical:* until 2026-09-23 this read "Composer 2.5 builds, Opus orchestrates".
 - **macOS screenshots:** use `open -g` (non-foreground) to avoid focus-stealing during visual verification
 - **Beta SDK/OS symbol skew (2026-07-11):** Xcode 27 beta's FoundationModels SDK declares APIs (image `Attachment`) the installed macOS 27.0 (26A5378j, framework 2.0.59) doesn't ship. Strong `-framework` linking → dyld abort at launch (`__abort_with_payload`); after switching to `-weak_framework`, *calling* the missing symbol jumps to pc=0x0 (SIGSEGV — a `catch` cannot intercept this). Pattern: weak-link availability-gated frameworks in `OTHER_LDFLAGS`; note a `dlsym` probe of the TYPE's metadata accessor is NOT sufficient — the type can resolve while a specific initializer is still missing (probe passed, crash recurred), and initializer manglings aren't guessable, so `FoundationModelsEnricher.imageAttachmentSupported` is hard-`false` until an OS build verifiably ships the API. Vision enrichment disabled until then; text jobs (snippets/why-saved) unaffected. Diagnose launch/dyld issues by running the binary directly: `<app>.app/Contents/MacOS/<name>` in Terminal prints the full dyld/crash reason.
@@ -31,11 +31,11 @@ Native window controls float on an inset glass-amber card — **never reposition
 - Controls stay at native top-left; content card inset ~12pt on all edges
 - Sketch.app is the reference: controls float native, card is inset — repositioning buttons drops/loses them
 
-See `MacWindowConfigurator.swift`, `StelloHeaderView.swift`, `StelloLayout.swift`.
+See `MacWindowConfigurator.swift`, `SenapsoHeaderView.swift`, `SenapsoLayout.swift`.
 
 ## SwiftData + CloudKit gotchas
 
-- **Seed dedupe:** dedupe by slug + idempotent upsert in `SeedData`/`StelloStore.dedupe` — editing `SeedData.swift` alone never migrates persisted/CloudKit rows
+- **Seed dedupe:** dedupe by slug + idempotent upsert in `SeedData`/`SenapsoStore.dedupe` — editing `SeedData.swift` alone never migrates persisted/CloudKit rows
 - **Broken ItemImage shells:** rows with `isPrimary` set but `externalStorage` nil win cover selection → blank cards. Fix: purge shell rows + prefer renderable covers (`backfillSeedCovers`, `SampleCoverGenerator`)
 - **CloudKit dupes:** if dupes recur after dedupe, consider a local-only seed container (non-synced)
 
@@ -55,20 +55,20 @@ Large web-parity + interaction pass (Karst font, single grid + timeline, panel, 
 - **Zip a folder with zero SPM deps:** `NSFileCoordinator().coordinate(readingItemAt: folderURL, options: [.forUploading]) { zippedURL in … }` returns a `.zip` of the directory — read its `Data`, export via `.fileExporter(UTType.zip)`.
 - **Video local-only (avoid CloudKit bloat):** write bytes to Application Support and store only a path `String` in a `LocalAttachment` @Model (NOT `@Attribute(.externalStorage)`), so CloudKit syncs a non-resolving path = effectively device-local. Register the model in the container schema.
 - **Model name collision:** `Attachment` clashes with FoundationModels' `Attachment` → name it `LocalAttachment`.
-- **Typography:** rem has no native equivalent and hardcoding it breaks Dynamic Type. Use points + Dynamic Type via `Font.custom(_, size:, relativeTo: style)`. Base body = 14pt with a derived monotonic scale centralized in `StelloFont.defaultSize(for:)`; keep deliberate fixed sizes (wordmark, card title/pill zoom curve, timeline label) explicit.
+- **Typography:** rem has no native equivalent and hardcoding it breaks Dynamic Type. Use points + Dynamic Type via `Font.custom(_, size:, relativeTo: style)`. Base body = 14pt with a derived monotonic scale centralized in `SenapsoFont.defaultSize(for:)`; keep deliberate fixed sizes (wordmark, card title/pill zoom curve, timeline label) explicit.
 - **App-icon / Open-With capture:** declare `CFBundleDocumentTypes` (+ `UTImportedTypeDeclarations`) in `Info.plist` and handle `.onOpenURL` on the root scene; SwiftUI non-document apps still receive Dock-dropped files this way.
-- *(Historical, XcodeGen era)* **XcodeGen + iCloud path** spawned `Stello 2.xcodeproj` / `Stello 3.xcodeproj` duplicate siblings on `xcodegen generate`. Gitignore `apple/**/*[0-9].xcodeproj/` and delete strays; only `Stello.xcodeproj` is real.
-- **Codesign "resource fork / detritus"** on `StelloShare.appex` blocks signed build/test under the iCloud/space workspace path. Clear with `xattr -cr <project>` and build/test into `-derivedDataPath /tmp/StelloDD`.
+- *(Historical, XcodeGen era)* **XcodeGen + iCloud path** spawned `Senapso 2.xcodeproj` / `Senapso 3.xcodeproj` duplicate siblings on `xcodegen generate`. Gitignore `apple/**/*[0-9].xcodeproj/` and delete strays; only `Senapso.xcodeproj` is real.
+- **Codesign "resource fork / detritus"** on `SenapsoShare.appex` blocks signed build/test under the iCloud/space workspace path. Clear with `xattr -cr <project>` and build/test into `-derivedDataPath /tmp/SenapsoDD`.
 - **`.build-artifacts/` (Xcode DerivedData) is ~1.3 GB** — must be gitignored, never committed.
 
 ## Optacos CMS import + typed detail panel (2026-07-02, branch `cursor/native-visual-karst-zoom`)
 
 - **Schema:** `Item.kind` (String) + `Item.metadataJSON` (Codable per-kind: `TypefaceMeta`, `WebsiteMeta`, …) + `ItemImage.role` (cover/specimen/gallery). Avoids SwiftData model explosion + keeps CloudKit syncable.
-- **Seed:** `Stello/Resources/OptacosSeed.json` — 10 Framer CMS collections (162 entity rows + 197 tag rows). Export via `@framer/agent`; bundle as app resource.
+- **Seed:** `Senapso/Resources/OptacosSeed.json` — 10 Framer CMS collections (162 entity rows + 197 tag rows). Export via `@framer/agent`; bundle as app resource.
 - **Import:** `OptacosImporter.importIfNeeded` runs once after demo seed (UserDefaults guard + skip if typed items exist). Tag collections applied in a second pass; entity refs resolve by slug. Cross-collection slug collisions → `slug-kind` suffix.
 - **Images:** async fetch w/ concurrency 5; Optacos SVGs skip the 500-byte OG floor. Offline test hook: `Options.offline` (no network, no guard).
 - **Panel:** `CardSubcards` — outline-only sub-cards, render-if-data, 2 columns at ≥520pt panel width. Entity refs → tappable chips when target `Item` exists in store.
-- **App icon:** Icon Composer `.icon` bundle in `Stello/Stello.icon/`; `ASSETCATALOG_COMPILER_APPICON_NAME = Stello`. Copy from Downloads when the design updates — do not hand-edit PNG layers inside the bundle.
+- **App icon:** Icon Composer `.icon` bundle in `Senapso/Senapso.icon/`; `ASSETCATALOG_COMPILER_APPICON_NAME = Senapso`. Copy from Downloads when the design updates — do not hand-edit PNG layers inside the bundle.
 
 ## Native quick-wins sprint (2026-07-06, branch `cursor/native-quick-wins`)
 
@@ -76,7 +76,7 @@ Shipped A–E (117→138 macOS tests). Timeline nudge session same day **reverte
 
 | Task | What shipped |
 |---|---|
-| A Revisit tracking | `Item.lastOpenedAt`, `Item.openCount`; `StelloStore.recordOpen(for:)` + session debounce; `DetailView.onAppear` |
+| A Revisit tracking | `Item.lastOpenedAt`, `Item.openCount`; `SenapsoStore.recordOpen(for:)` + session debounce; `DetailView.onAppear` |
 | B Why-saved intent | Tappable chips → intent tag @0.9; dismiss; `TagFilterSheet` "Why saved" first |
 | C Search blob | `ItemSearchBlob.swift`; extended `ItemFilter` full-text match |
 | D Awaiting review strip | `AwaitingReviewFilter.swift`, `AwaitingReviewStripView.swift`, masonry integration + seed `-screenshotAwaitingReview` (2026-07-06: strip view replaced by an on-card review badge in `ItemCardView.swift` — see Handoff log; `AwaitingReviewFilter.isEligible`/`dismissReview` lifecycle unchanged; 2026-07-06 also added a "Needs review" toggle in `TagFilterSheet` — `ItemFilter.apply(needsReviewOnly:)`, same `isEligible` predicate as the badge, wired through `ContentView`/`MasonryGridView`/`SidePanelView` bindings + `hasActiveFilters`/`filterPillsRow`) |
@@ -98,9 +98,9 @@ A timeline nudge pass (4px left, +1px bar, max corners) broke macOS chrome. Root
 - **`embedInPanelLayout: true` on macOS** — gating timeline tweaks on `!embedInPanelLayout` meant offsets never applied on macOS (the primary surface).
 - **Negative `.offset(x:)`** — parent `.clipped()` cut the timeline off-screen.
 - **`gridLeadingInset` on cards** — pushed masonry; timeline looked like it invaded the grid gutter.
-- **Header/toolbar edits** — removing macOS top padding, square-top shape, solid-at-rest fill, scroll inset changes, and `MacWindowConfigurator` NSToolbar/`showsBaselineSeparator = false` caused clipped header + **duplicate "Stello" title** in the titlebar.
+- **Header/toolbar edits** — removing macOS top padding, square-top shape, solid-at-rest fill, scroll inset changes, and `MacWindowConfigurator` NSToolbar/`showsBaselineSeparator = false` caused clipped header + **duplicate "Senapso" title** in the titlebar.
 
-**Do not touch (future timeline session):** `StelloHeaderView.swift`, `MacWindowConfigurator.swift`, `ContentView.headerOverlay`, `StelloLayout` header constants, negative offsets, NSToolbar/titlebar separator.
+**Do not touch (future timeline session):** `SenapsoHeaderView.swift`, `MacWindowConfigurator.swift`, `ContentView.headerOverlay`, `SenapsoLayout` header constants, negative offsets, NSToolbar/titlebar separator.
 
 **Safe scope for timeline nudges:** `TimelineOverlay.swift` only, plus at most one targeted padding tweak on the card/masonry stack in `MasonryGridView.swift` — trace macOS vs iPhone invariants first (`embedInPanelLayout`), one change at a time, screenshot gate before done, revert on first visual fail.
 

@@ -1,7 +1,7 @@
 {
   "kinds": [
     {
-      "name": "a Stello item file",
+      "name": "a Senapso item file",
       "path": "items/2026/11/kometa.md",
       "head": "---\nid: \"4c9f1824-45ad-4265-98a6-95b71f16338b\"\ntitle: \"Kometa\"\nkind: \"typeface\"\n---\nNotes.\n",
       "state": null,
@@ -46,7 +46,7 @@
       }
     },
     {
-      "name": "a written note outside items/ with a Stello header",
+      "name": "a written note outside items/ with a Senapso header",
       "path": "Notes/My essay.md",
       "head": "---\nid: \"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee\"\ntitle: \"My essay\"\n---\nNotes.\n",
       "state": null,
@@ -130,7 +130,7 @@
       }
     },
     {
-      "name": "items/: an id that is not a Stello id",
+      "name": "items/: an id that is not a Senapso id",
       "path": "items/2026/11/hello.md",
       "head": "---\nid: \"hello\"\n---\nNotes.\n",
       "state": null,
@@ -197,7 +197,7 @@
     },
     {
       "name": "items/ deeper inside the added folder",
-      "path": "Stello/items/2026/11/deep.md",
+      "path": "Senapso/items/2026/11/deep.md",
       "head": "# no header\n",
       "state": null,
       "expect": {
@@ -414,7 +414,7 @@
       }
     },
     {
-      "name": "files Stello can't read are counted as plain cards",
+      "name": "files Senapso can't read are counted as plain cards",
       "folders": [
         {
           "id": "f1",

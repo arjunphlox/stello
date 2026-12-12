@@ -86,7 +86,7 @@ test('tags group and ungroup without loss', () => {
   assert.equal(ungroupTags(g).length, item.tags.length);
 });
 
-test('canvas becomes JSON Canvas with the Stello doc kept', () => {
+test('canvas becomes JSON Canvas with the Senapso doc kept', () => {
   const project = {
     id: 'p1', name: 'Brand refresh', rev: 3,
     doc: {
@@ -101,5 +101,5 @@ test('canvas becomes JSON Canvas with the Stello doc kept', () => {
   assert.equal(c.nodes.filter((n) => n.type === 'file').length, 2);
   assert.equal(c.nodes.find((n) => n.id === 'card-gone').type, 'text');
   assert.deepEqual(c.edges[0], { id: 'link-l1', fromNode: 'card-a', toNode: 'card-b', label: 'influence' });
-  assert.equal(c.stello.doc, project.doc);
+  assert.equal(c.senapso.doc, project.doc);
 });

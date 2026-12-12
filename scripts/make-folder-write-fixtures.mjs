@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Writes test/fixtures/folder-write.json (inputs + the JS writer's output) and the Swift
- * copy apple/Stello/StelloTests/FolderWriteFixtures.swift, so the web writer
+ * copy apple/Senapso/SenapsoTests/FolderWriteFixtures.swift, so the web writer
  * (src/lib/folder-write.js) and the Mac one (Store/FolderWriter.swift) are checked
  * against the same expected files. Run after changing either writer:
  *   node scripts/make-folder-write-fixtures.mjs
@@ -85,5 +85,5 @@ ${json}
 """#
 }
 `;
-writeFileSync(new URL('../apple/Stello/StelloTests/FolderWriteFixtures.swift', import.meta.url), swift);
+writeFileSync(new URL('../apple/Senapso/SenapsoTests/FolderWriteFixtures.swift', import.meta.url), swift);
 console.log(`${cases.length} item cases, ${merges.length} merge cases`);

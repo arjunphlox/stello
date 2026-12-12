@@ -1,4 +1,4 @@
-/* === Stello — service worker (offline app shell + offline images) ===
+/* === Senapso — service worker (offline app shell + offline images) ===
  *
  *   pages, app.js, style.css, fonts, icons → network first, cached copy
  *                                            when offline or slow (4 s)
@@ -10,8 +10,8 @@
  * The page posts { type: 'precache', urls } after load (offline.js), so the
  * shell cache holds exactly the files that page used.
  */
-const SHELL = 'stello-shell-v1';
-const IMG = 'stello-offline-img-v2';
+const SHELL = 'senapso-shell-v1';
+const IMG = 'senapso-offline-img-v2';
 const NETWORK_TIMEOUT_MS = 4000;
 
 self.addEventListener('install', (event) => {
@@ -22,8 +22,8 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     for (const key of await caches.keys()) {
-      if (key.startsWith('stello-shell-') && key !== SHELL) await caches.delete(key);
-      if (key.startsWith('stello-offline-img-') && key !== IMG) await caches.delete(key);
+      if (key.startsWith('senapso-shell-') && key !== SHELL) await caches.delete(key);
+      if (key.startsWith('senapso-offline-img-') && key !== IMG) await caches.delete(key);
     }
     await self.clients.claim();
   })());

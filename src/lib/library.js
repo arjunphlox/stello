@@ -5,7 +5,7 @@
  * Rules only, no AI.
  *
  * COLOR_MAP is a copy of app.js's swatch map (colour tag name → hex), used to
- * turn colour values into Stello colour tags.
+ * turn colour values into Senapso colour tags.
  */
 
 export const COLOR_MAP = {
@@ -99,7 +99,7 @@ export function slimItem(row, origin = '') {
     colours,
     image: img ? origin + img : null,
     figma_image: img && img.startsWith('/img/') ? `${origin}${img}?format=figma` : null,
-    stello_url: `${origin}/detail.html?slug=${encodeURIComponent(row.slug)}`,
+    senapso_url: `${origin}/detail.html?slug=${encodeURIComponent(row.slug)}`,
   };
 }
 
@@ -179,7 +179,7 @@ export function related(items, seed, { limit = 12, exclude = [] } = {}) {
 }
 
 /**
- * Related for something that isn't a Stello item (a Figma selection): its
+ * Related for something that isn't a Senapso item (a Figma selection): its
  * words (layer names, text) and fill colours become a pseudo-item.
  */
 export function pseudoItem({ text = '', colours = [] } = {}) {

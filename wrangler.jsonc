@@ -1,16 +1,16 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "stello",
+  "name": "senapso",
   "compatibility_date": "2025-04-01",
 
   // Plain files only (Arjun, Dec 3 2026, folder web app step 4): the web app reads and
-  // writes the person's Stello Library folder in the browser, so there is no Worker code,
+  // writes the person's Senapso Library folder in the browser, so there is no Worker code,
   // database, picture store or sign-in. dist/ is an allowlisted copy of the frontend
   // files (scripts/build-assets.js); the repo root holds tooling that must NOT be served.
   // auto-trailing-slash keeps /privacy (App Store Connect's privacy policy URL) working.
   //
-  // The D1 database (stello, acfb6760-4a81-4606-aeee-359c16a8719e), the R2 bucket
-  // (stello-item-images) and the secrets are no longer bound but are NOT deleted:
+  // The D1 database (senapso, acfb6760-4a81-4606-aeee-359c16a8719e), the R2 bucket
+  // (senapso-item-images) and the secrets are no longer bound but are NOT deleted:
   // deleting them needs Arjun's separate yes. The old Worker code left the repo in Dec 2026 (last in 0b5e7b0).
   "assets": {
     "directory": "./dist",

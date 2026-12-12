@@ -90,14 +90,14 @@ Subtype from URL path (album/track/playlist/artist). Zero AI needed.
 
 ## Where the extraction line is drawn (the 70–80% principle)
 
-Stello is not a mirror of the platform page — the link exists for deep-dive; Stello holds the
+Senapso is not a mirror of the platform page — the link exists for deep-dive; Senapso holds the
 *vetted, connected* layer the web can't aggregate. In scope: identity (title/artist/subtype/
 edition), artwork, year, genre, label, duration, tracklist (albums), curator (playlists),
 film/context (film-music grammar), preview/embed URLs, mood mapping into the shared tag
 facet, artist EntityRefs. **Out of scope, deliberately:** play counts, comments, likes,
 lyrics (rights + bulk), the artist's full catalog, pricing/offers, recommendations, video
 files — that's the platform's live layer, one click away. The test for any field: does it
-make the item findable, connectable, or teachable inside Stello? If it's only impressive on
+make the item findable, connectable, or teachable inside Senapso? If it's only impressive on
 the platform, it stays on the platform.
 
 ## What music items must NOT run

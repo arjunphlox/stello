@@ -13,11 +13,11 @@
  *   --from <date>     first day, inclusive (default 2024-01-01)
  *   --to <date>       last day, inclusive (default 2026-01-31)
  *   --seed <n>        random seed (default 20261127), so plan and apply give the same dates
- *   --base, --token   as in the other scripts (STELLO_TOKEN works; default: pair now)
+ *   --base, --token   as in the other scripts (SENAPSO_TOKEN works; default: pair now)
  *   --keep-token      don't revoke a token this run paired
  *
  * Before writing, the items' current added_at is saved to
- * ~/Documents/Stello-backups/backdate-before-<date>.json (and the new dates beside it).
+ * ~/Documents/Senapso-backups/backdate-before-<date>.json (and the new dates beside it).
  * Writes go through /api/sync/push, so the Apple apps pull them as normal edits.
  * Undo: push the backup's added_at values back the same way.
  */
@@ -28,7 +28,7 @@ import { execFile } from 'node:child_process';
 import { rng, spreadDates, shuffle, weeks } from '../src/lib/backdate.js';
 
 const args = parseArgs(process.argv.slice(2));
-const BASE = (args.base || 'https://stello.arjunphlox.workers.dev').replace(/\/$/, '');
+const BASE = (args.base || 'https://senapso.arjunphlox.workers.dev').replace(/\/$/, '');
 const APPLY = !!args.apply;
 const DAY = 86400000;
 const FROM = Date.parse(`${args.from || '2024-01-01'}T00:00:00Z`);
@@ -40,7 +40,7 @@ main().catch((e) => die(e && e.stack || String(e)));
 
 async function main() {
   if (!(FROM < TO)) die('--from must be before --to.');
-  let token = args.token || process.env.STELLO_TOKEN || '';
+  let token = args.token || process.env.SENAPSO_TOKEN || '';
   let paired = false;
   if (!token) { token = await pair(); paired = true; }
   const api = (path, init = {}) => fetchJson(`${BASE}${path}`, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers || {}) } });
@@ -82,7 +82,7 @@ async function main() {
     log(JSON.stringify(summary));
     if (!APPLY) { log('Plan only. Re-run with --apply to write.'); return; }
 
-    const dir = join(homedir(), 'Documents', 'Stello-backups');
+    const dir = join(homedir(), 'Documents', 'Senapso-backups');
     await mkdir(dir, { recursive: true });
     const day = new Date().toISOString().slice(0, 10);
     const before = join(dir, `backdate-before-${day}.json`);
@@ -106,7 +106,7 @@ async function main() {
 
 async function pair() {
   const start = await fetchJson(`${BASE}/api/pair/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: 'Back-date import' }) });
-  log(`Approve this in Stello: ${start.url}  (code ${start.code})`);
+  log(`Approve this in Senapso: ${start.url}  (code ${start.code})`);
   if (process.platform === 'darwin') execFile('open', [start.url], () => {});
   const until = Date.now() + (start.expires_in || 600) * 1000;
   while (Date.now() < until) {

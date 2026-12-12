@@ -1,5 +1,5 @@
-/* Save to Stello: the Stello folder, picked once on the settings page and kept on this browser. */
-const DB = 'stello-save';
+/* Save to Senapso: the Senapso folder, picked once on the settings page and kept on this browser. */
+const DB = 'senapso-save';
 
 function db() {
   return new Promise((resolve, reject) => {

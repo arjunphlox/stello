@@ -1,4 +1,4 @@
-// Port of the reader half of StelloTests/ProductKindTests.swift (display-only and
+// Port of the reader half of SenapsoTests/ProductKindTests.swift (display-only and
 // SwiftData item tests stay with the Apple app).
 import { test } from 'node:test';
 import { eq, FIXED_NOW } from './readers-helpers.js';

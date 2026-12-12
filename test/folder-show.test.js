@@ -1,4 +1,4 @@
-// The one rule for what Stello shows (folder-only plan step 1): src/lib/folder-show.js against
+// The one rule for what Senapso shows (folder-only plan step 1): src/lib/folder-show.js against
 // the shared cases (the Apple FolderShowTests reads the same ones), plus the web scanner's use.
 const test = require('node:test');
 const assert = require('node:assert');

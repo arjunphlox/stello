@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * Save to Stello for Chrome: builds the extension into dist-chrome/ (load it unpacked in Chrome).
+ * Save to Senapso for Chrome: builds the extension into dist-chrome/ (load it unpacked in Chrome).
  *
- * The extension is light: a toolbar button that saves the open page into the Stello folder
+ * The extension is light: a toolbar button that saves the open page into the Senapso folder
  * (chrome-extension/). It reuses, unchanged:
  *   - src/lib/ folder-format modules (the same file writer the web and Apple apps use)
- *   - the shared Stello engine bundle (apple/Stello/Stello/Capture/stello-engine.js) that
+ *   - the shared Senapso engine bundle (apple/Senapso/Senapso/Capture/senapso-engine.js) that
  *     reads and sorts the page, so a save gets its kind like an Apple save does
  *   - theme.css and the Karst fonts
  */
@@ -29,11 +29,11 @@ for (const f of FONTS) fs.copyFileSync(path.join(ROOT, 'fonts', f), path.join(OU
 fs.copyFileSync(path.join(ROOT, 'theme.css'), path.join(OUT, 'theme.css'));
 fs.copyFileSync(path.join(ROOT, 'icons', 'app', 'icon-192.png'), path.join(OUT, 'icon-192.png'));
 
-const engine = path.join(ROOT, 'apple', 'Stello', 'Stello', 'Capture', 'stello-engine.js');
+const engine = path.join(ROOT, 'apple', 'Senapso', 'Senapso', 'Capture', 'senapso-engine.js');
 if (fs.existsSync(engine)) {
-  fs.copyFileSync(engine, path.join(OUT, 'stello-engine.js'));
+  fs.copyFileSync(engine, path.join(OUT, 'senapso-engine.js'));
 } else {
-  fs.writeFileSync(path.join(OUT, 'stello-engine.js'), '/* No Stello engine yet: saves stay plain links. */\n');
+  fs.writeFileSync(path.join(OUT, 'senapso-engine.js'), '/* No Senapso engine yet: saves stay plain links. */\n');
   console.warn('[build-chrome] no shared engine bundle (npm run build:engine): saves stay plain links');
 }
 
@@ -46,4 +46,4 @@ for (const f of LIB) {
 }
 
 const version = require(path.join(EXT, 'manifest.json')).version;
-console.log(`[build-chrome] dist-chrome/ ready (Save to Stello ${version}). Load it unpacked at chrome://extensions.`);
+console.log(`[build-chrome] dist-chrome/ ready (Save to Senapso ${version}). Load it unpacked at chrome://extensions.`);

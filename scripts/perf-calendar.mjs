@@ -3,9 +3,9 @@
 // Chromium with a mocked API serving N synthetic items, then measures launch,
 // panning, zooming out to the whole year and memory with the calendar on screen.
 //
-//   node scripts/perf-calendar.mjs [--n 10000] [--export path/to/stello-library.json] [--shots dir]
+//   node scripts/perf-calendar.mjs [--n 10000] [--export path/to/senapso-library.json] [--shots dir]
 //
-// Budgets (stello-performance-rules): launch-to-grid < 1 s, no main-thread
+// Budgets (senapso-performance-rules): launch-to-grid < 1 s, no main-thread
 // stall > 50 ms while scrolling, memory < 500 MB.
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -79,7 +79,7 @@ async function main() {
   const ctx = await browser.newContext({ viewport: args.phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, hasTouch: !!args.phone, serviceWorkers: 'block' });
   await ctx.route('**/*', async (route) => {
     const url = new URL(route.request().url());
-    if (url.hostname !== 'stello.test') {
+    if (url.hostname !== 'senapso.test') {
       if (url.hostname.includes('jsdelivr')) return route.continue().catch(() => route.fulfill({ body: '' }));
       return route.fulfill({ contentType: 'image/png', body: PNG });
     }
@@ -106,7 +106,7 @@ async function main() {
     const mo = new MutationObserver(() => { if (!window.__perf.first && document.querySelector('#tg .tg-hdr')) { window.__perf.first = performance.now(); mo.disconnect(); } });
     document.addEventListener('DOMContentLoaded', () => mo.observe(document.body, { childList: true, subtree: true }));
   });
-  await page.goto('http://stello.test/index.html' + (args.query ? '?' + args.query : ''));
+  await page.goto('http://senapso.test/index.html' + (args.query ? '?' + args.query : ''));
   await page.waitForFunction(() => window.__perf.first > 0, null, { timeout: 60000 });
   await page.waitForTimeout(6000);
   const shots = args.shots && String(args.shots);
@@ -114,8 +114,8 @@ async function main() {
   const shot = async n => { if (shots) await page.screenshot({ path: path.join(shots, n + '.png') }); };
   const heap = async () => { await page.evaluate(() => window.gc && window.gc()); return page.evaluate(() => Math.round(performance.memory.usedJSHeapSize / 1048576)); };
   const count = () => page.evaluate(() => ({ cards: document.querySelectorAll('#tg-world .tg-card').length, nodes: document.getElementsByTagName('*').length, label: document.querySelector('#tg-label').textContent }));
-  const launch = { first: Math.round(await page.evaluate(() => window.__perf.first)), items: await page.evaluate(() => window.StelloApp.items().length), ...(await count()), longTasks: await page.evaluate(() => window.__perf.longTasks.map(t => Math.round(t.dur)).sort((a, b) => b - a).slice(0, 6)), heapMB: await heap() };
-  await shot('1-stello-filled');
+  const launch = { first: Math.round(await page.evaluate(() => window.__perf.first)), items: await page.evaluate(() => window.SenapsoApp.items().length), ...(await count()), longTasks: await page.evaluate(() => window.__perf.longTasks.map(t => Math.round(t.dur)).sort((a, b) => b - a).slice(0, 6)), heapMB: await heap() };
+  await shot('1-senapso-filled');
   const frames = async fn => {
     await page.evaluate(() => { window.__perf.longTasks = []; window.__perf.frames = []; window.__perf.stopFrames = false; let last = performance.now(); const tick = t => { window.__perf.frames.push(t - last); last = t; if (!window.__perf.stopFrames) requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
     await fn();
@@ -123,10 +123,10 @@ async function main() {
     await page.waitForTimeout(800);
     return page.evaluate(() => ({ over50: window.__perf.longTasks.filter(t => t.dur > 50).length, longTasks: window.__perf.longTasks.map(t => Math.round(t.dur)).sort((a, b) => b - a).slice(0, 6), frames: window.__perf.frames.length, slowFrames: window.__perf.frames.filter(f => f > 50).length, p95FrameMs: Math.round([...window.__perf.frames].sort((a, b) => a - b)[Math.floor(window.__perf.frames.length * 0.95)]) }));
   };
-  // zoom out of the Stello card (double click), then a few weeks in view
+  // zoom out of the Senapso card (double click), then a few weeks in view
   const vw = args.phone ? 390 : 1440, vh = args.phone ? 844 : 900;
   await page.mouse.dblclick(vw / 2, vh * .45); await page.waitForTimeout(900);
-  await shot('2-around-stello');
+  await shot('2-around-senapso');
   await page.keyboard.down('Control');
   for (let i = 0; i < 6; i++) { await page.mouse.wheel(0, 60); await page.waitForTimeout(40); }
   await page.keyboard.up('Control'); await page.waitForTimeout(shots ? 2500 : 600);
@@ -211,7 +211,7 @@ async function main() {
   await pick('[data-show="all"]'); await shot('13-back-to-time');
   const back = await page.evaluate(() => !document.getElementById('tg').classList.contains('con') && !document.getElementById('tg').classList.contains('kind'));
   await page.click('#folders-btn').catch(() => {}); await page.waitForTimeout(700); await shot('14-folders');
-  // Cover (Dec 2 2026): from Kind, the view pill's Cover goes home to the filled Stello card
+  // Cover (Dec 2 2026): from Kind, the view pill's Cover goes home to the filled Senapso card
   await page.click('#folders-btn').catch(() => {}); await page.waitForTimeout(500);
   await pick('[data-arr="kind"]');
   await pick('[data-cover]'); await page.waitForTimeout(800); await shot('15-cover');

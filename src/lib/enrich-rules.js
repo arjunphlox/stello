@@ -1,5 +1,5 @@
 /**
- * Rule-based text enrichment for Stello.
+ * Rule-based text enrichment for Senapso.
  *
  * Keyword dictionaries and platform maps (first ported from the old Python
  * enrich/analyze scripts, now removed) used by the engine at capture.

@@ -1,7 +1,7 @@
 {
   "edits": [
     {
-      "name": "the file Stello wrote: nothing changed",
+      "name": "the file Senapso wrote: nothing changed",
       "item": {
         "id": "4c9f1824-45ad-4265-98a6-95b71f16338b",
         "slug": "kometa-fonts",
@@ -1147,7 +1147,7 @@
   ],
   "fresh": [
     {
-      "name": "a Stello file Stello did not have",
+      "name": "a Senapso file Senapso did not have",
       "text": "---\nid: \"4c9f1824-45ad-4265-98a6-95b71f16338b\"\ntitle: \"Future-facing fonts\"\nurl: \"https://kometa.xyz/\"\nkind: \"typeface\"\nsite: \"kometa.xyz\"\nsummary: \"Fonts with a “future” feel.\"\nstatus: \"active\"\nadded: \"2026-11-28T07:00:00.000Z\"\nanalyzed: \"2026-11-28T07:01:00.000Z\"\nopen_count: 2\ncover: \"../../../media/kometa-fonts/1.webp\"\ncover_aspect: 1.5\nenrichment: \"done\"\npeople:\n  - {\"id\":\"person-kometa\",\"role\":\"author\"}\n  - {\"id\":\"person-jane-doe\",\"role\":\"designer\"}\nplaces: [\"place-germany\"]\ntags:\n  style: {\"serif\":0.9}\n  color: {\"blue\":0.6}\nmeta: {\"price\":\"10\"}\nsnippets:\n  - {\"text\":\"A quote\",\"source\":\"page\",\"added_at\":\"2026-11-28T07:00:00.000Z\"}\nimages:\n  - {\"file\":\"../../../media/kometa-fonts/1.webp\",\"path\":\"/img/u/a.webp\",\"is_primary\":true,\"source\":\"og\",\"width\":1200,\"height\":800}\n---\nMy note about it.\n",
       "path": "items/2026/11/kometa-fonts.md",
       "entities": [

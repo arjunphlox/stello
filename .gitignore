@@ -9,7 +9,7 @@ __pycache__/
 *.pyc
 node_modules/
 config.json
-.stello-sync
+.senapso-sync
 
 # Vercel local dev — holds the real Supabase service role key
 .env
@@ -35,7 +35,7 @@ desktop-context/**/*.pyc
 desktop-context/*.egg-info/
 
 # Native Apple app — Xcode build output / QA artifacts (regenerated, not source)
-apple/Stello/.build-artifacts/
+apple/Senapso/.build-artifacts/
 **/DerivedData/
 **/xcuserdata/
 *.xcuserstate
