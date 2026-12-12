@@ -9,7 +9,7 @@
   "host_permissions": ["<all_urls>"],
   "content_scripts": [
     {
-      "matches": ["https://stello.arjunphlox.workers.dev/*", "http://localhost/*"],
+      "matches": ["https://senapso.com/*", "https://senapso.app/*", "https://stello.arjunphlox.workers.dev/*", "http://localhost/*"],
       "js": ["content.js"],
       "run_at": "document_start"
     },
