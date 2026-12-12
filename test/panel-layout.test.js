@@ -1,5 +1,5 @@
 // Web port of the Mac item panel (panel-layout.js). Dedupe cases mirror
-// apple/Stello/StelloTests/PanelDedupeTests.swift; layout cases check each
+// apple/Senapso/SenapsoTests/PanelDedupeTests.swift; layout cases check each
 // kind's cards and rows against CardSubcards.swift.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

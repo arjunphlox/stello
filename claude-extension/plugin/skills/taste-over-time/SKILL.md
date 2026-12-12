@@ -1,6 +1,6 @@
 ---
 name: taste-over-time
-description: Show how the person's taste or interests changed over time in Stello. Use for questions like "how did my taste change", "what was I into in 2025", "what am I saving more of lately".
+description: Show how the person's taste or interests changed over time in Senapso. Use for questions like "how did my taste change", "what was I into in 2025", "what am I saving more of lately".
 ---
 
 1. Call `library_stats` with `period: "year"` (or `"month"` for one year) and the field that fits: `tag` with a `category` such as style, subject or mood, or `kind`, `colour`, `site`.

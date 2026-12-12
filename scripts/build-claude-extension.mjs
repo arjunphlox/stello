@@ -1,6 +1,6 @@
 /**
- * Builds the Stello extension for the Claude desktop app (dist-claude/stello.mcpb) and the
- * same server as a Claude plugin with skills (dist-claude/stello-plugin.zip).
+ * Builds the Senapso extension for the Claude desktop app (dist-claude/senapso.mcpb) and the
+ * same server as a Claude plugin with skills (dist-claude/senapso-plugin.zip).
  *
  *   node scripts/build-claude-extension.mjs
  *
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const src = path.join(root, 'claude-extension');
 const out = path.join(root, 'dist-claude');
-const stage = path.join(out, 'stello');
+const stage = path.join(out, 'senapso');
 
 await fs.rm(out, { recursive: true, force: true });
 await fs.mkdir(path.join(stage, 'server'), { recursive: true });
@@ -32,13 +32,13 @@ await fs.copyFile(path.join(root, 'icons', 'app', 'icon-512.png'), path.join(sta
 await fs.writeFile(path.join(stage, 'server', 'package.json'), '{ "type": "module" }\n');
 
 // The same server as a Claude plugin (with skills), zipped for Customize › Plugins › Upload.
-const plugin = path.join(out, 'stello-plugin');
+const plugin = path.join(out, 'senapso-plugin');
 await fs.cp(path.join(src, 'plugin'), plugin, { recursive: true });
 await fs.cp(path.join(stage, 'server'), path.join(plugin, 'server'), { recursive: true });
 await fs.copyFile(path.join(src, 'README.md'), path.join(plugin, 'README.md'));
-execFileSync('zip', ['-qrX', path.join(out, 'stello-plugin.zip'), '.'], { cwd: plugin });
+execFileSync('zip', ['-qrX', path.join(out, 'senapso-plugin.zip'), '.'], { cwd: plugin });
 
-const file = path.join(out, 'stello.mcpb');
+const file = path.join(out, 'senapso.mcpb');
 execFileSync('zip', ['-qrX', file, '.'], { cwd: stage });
 const { size } = await fs.stat(file);
 console.log(`built ${path.relative(root, file)} (${Math.round(size / 1024)} KB)`);

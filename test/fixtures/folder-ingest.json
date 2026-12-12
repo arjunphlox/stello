@@ -84,13 +84,13 @@
     ],
     "items": [
      {
-      "id": "859a095f-dbaf-8c4b-a019-01a0e2747389",
+      "id": "28a30a39-8805-8953-801a-eec7244a2caa",
       "change": {
-       "id": "859a095f-dbaf-8c4b-a019-01a0e2747389",
+       "id": "28a30a39-8805-8953-801a-eec7244a2caa",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "atlas-of-type-859a09",
+        "slug": "atlas-of-type-28a30a",
         "title": "Atlas of Type",
         "source_url": "https://atlasoftype.com/?utm_source=tw",
         "domain": "atlasoftype.com",
@@ -125,13 +125,13 @@
       }
      },
      {
-      "id": "ebcde594-2541-8812-a2f8-82eab732c2ad",
+      "id": "935d27b6-2f96-80d5-a8f8-c4d722fcff95",
       "change": {
-       "id": "ebcde594-2541-8812-a2f8-82eab732c2ad",
+       "id": "935d27b6-2f96-80d5-a8f8-c4d722fcff95",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "kometa-xyz-ebcde5",
+        "slug": "kometa-xyz-935d27",
         "title": "kometa.xyz",
         "source_url": "https://kometa.xyz/fonts",
         "domain": "kometa.xyz",
@@ -161,13 +161,13 @@
       }
      },
      {
-      "id": "deed498e-1db2-83df-9fb0-fae8db12c4eb",
+      "id": "0e7335a9-6787-895d-822a-308daba67236",
       "change": {
-       "id": "deed498e-1db2-83df-9fb0-fae8db12c4eb",
+       "id": "0e7335a9-6787-895d-822a-308daba67236",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "example-org-deed49",
+        "slug": "example-org-0e7335",
         "title": "example.org",
         "source_url": "https://example.org/a_(b)",
         "domain": "example.org",
@@ -197,13 +197,13 @@
       }
      },
      {
-      "id": "69f7d348-1799-8673-a990-6ff558195587",
+      "id": "1dfd7a8f-0800-81aa-99f6-5f7ee944b9e5",
       "change": {
-       "id": "69f7d348-1799-8673-a990-6ff558195587",
+       "id": "1dfd7a8f-0800-81aa-99f6-5f7ee944b9e5",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "linear-app-69f7d3",
+        "slug": "linear-app-1dfd7a",
         "title": "linear.app",
         "source_url": "https://linear.app",
         "domain": "linear.app",
@@ -233,13 +233,13 @@
       }
      },
      {
-      "id": "88bf699a-b7a3-85d6-a4d4-7088b5b6b77d",
+      "id": "67ecb2f4-c07f-8b5d-85b6-415f0cf262ed",
       "change": {
-       "id": "88bf699a-b7a3-85d6-a4d4-7088b5b6b77d",
+       "id": "67ecb2f4-c07f-8b5d-85b6-415f0cf262ed",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "a-example-88bf69",
+        "slug": "a-example-67ecb2",
         "title": "a.example",
         "source_url": "https://a.example/one",
         "domain": "a.example",
@@ -269,13 +269,13 @@
       }
      },
      {
-      "id": "031e23cd-860b-8eeb-8416-533a18d321fb",
+      "id": "cbe79204-18ee-8bbf-b8b2-a978954c4a73",
       "change": {
-       "id": "031e23cd-860b-8eeb-8416-533a18d321fb",
+       "id": "cbe79204-18ee-8bbf-b8b2-a978954c4a73",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "b-example-031e23",
+        "slug": "b-example-cbe792",
         "title": "b.example",
         "source_url": "https://b.example/two",
         "domain": "b.example",
@@ -336,13 +336,13 @@
     ],
     "items": [
      {
-      "id": "96791633-02d6-849b-a770-b8997394019c",
+      "id": "764f46e8-55c2-8848-9837-2231067236dc",
       "change": {
-       "id": "96791633-02d6-849b-a770-b8997394019c",
+       "id": "764f46e8-55c2-8848-9837-2231067236dc",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "cafe-example-967916",
+        "slug": "cafe-example-764f46",
         "title": "cafe.example",
         "source_url": "https://cafe.example/menu?ref=nav",
         "domain": "cafe.example",
@@ -406,13 +406,13 @@
     ],
     "items": [
      {
-      "id": "34de1c80-6aff-8f26-b268-3ca7c131ac03",
+      "id": "1bb684c6-6a27-8288-b55b-3e3f04ba0165",
       "change": {
-       "id": "34de1c80-6aff-8f26-b268-3ca7c131ac03",
+       "id": "1bb684c6-6a27-8288-b55b-3e3f04ba0165",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "hello-world-34de1c",
+        "slug": "hello-world-1bb684",
         "title": "Hello, world",
         "source_url": "https://a.com/x",
         "domain": "a.com",
@@ -452,13 +452,13 @@
       }
      },
      {
-      "id": "48fb125d-2938-8894-9e98-97a270b4ef7b",
+      "id": "05c09e55-6232-87fa-b6d1-33ef7c86827e",
       "change": {
-       "id": "48fb125d-2938-8894-9e98-97a270b4ef7b",
+       "id": "05c09e55-6232-87fa-b6d1-33ef7c86827e",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "b-48fb12",
+        "slug": "b-05c09e",
         "title": "B",
         "source_url": "https://b.com",
         "domain": "b.com",
@@ -511,13 +511,13 @@
     ],
     "items": [
      {
-      "id": "ed4e0afb-4733-8cc2-829a-d5185260d40c",
+      "id": "3ec36db9-9de9-83ed-b6b4-50afefb467ed",
       "change": {
-       "id": "ed4e0afb-4733-8cc2-829a-d5185260d40c",
+       "id": "3ec36db9-9de9-83ed-b6b4-50afefb467ed",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "article-ed4e0a",
+        "slug": "article-3ec36d",
         "title": "Article",
         "source_url": "https://pocket.example/a",
         "domain": "pocket.example",
@@ -587,13 +587,13 @@
     ],
     "items": [
      {
-      "id": "692b1e3b-5888-8c71-bd94-0964f935a9d5",
+      "id": "5573c141-9b16-8fce-b79a-fada026ef9a3",
       "change": {
-       "id": "692b1e3b-5888-8c71-bd94-0964f935a9d5",
+       "id": "5573c141-9b16-8fce-b79a-fada026ef9a3",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "shop-692b1e",
+        "slug": "shop-5573c1",
         "title": "Shop",
         "source_url": "https://shop.example",
         "domain": "shop.example",
@@ -612,13 +612,13 @@
       }
      },
      {
-      "id": "9657c91d-d9f3-81c9-a78d-6c8949193fa3",
+      "id": "be7d3634-bb0b-83e6-a301-3dbd76957a7c",
       "change": {
-       "id": "9657c91d-d9f3-81c9-a78d-6c8949193fa3",
+       "id": "be7d3634-bb0b-83e6-a301-3dbd76957a7c",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "site-9657c9",
+        "slug": "site-be7d36",
         "title": "Site",
         "source_url": "https://site.example/",
         "domain": "site.example",
@@ -681,13 +681,13 @@
     ],
     "items": [
      {
-      "id": "5e13a657-9339-8899-928c-fc375fbc160e",
+      "id": "16c7a3de-7c39-8873-ac75-003f6496ec8b",
       "change": {
-       "id": "5e13a657-9339-8899-928c-fc375fbc160e",
+       "id": "16c7a3de-7c39-8873-ac75-003f6496ec8b",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "google-fonts-5e13a6",
+        "slug": "google-fonts-16c7a3",
         "title": "Google Fonts",
         "source_url": "https://fonts.google.com/",
         "domain": "fonts.google.com",
@@ -722,13 +722,13 @@
       }
      },
      {
-      "id": "afd5ef65-e126-8b7a-bc7d-0b8ef5cedea8",
+      "id": "95ddd73b-1a6f-8f70-a79a-2fe1162b3c56",
       "change": {
-       "id": "afd5ef65-e126-8b7a-bc7d-0b8ef5cedea8",
+       "id": "95ddd73b-1a6f-8f70-a79a-2fe1162b3c56",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "x-afd5ef",
+        "slug": "x-95ddd7",
         "title": "X",
         "source_url": "https://x.com/",
         "domain": "x.com",
@@ -798,13 +798,13 @@
     ],
     "items": [
      {
-      "id": "333bbb23-0728-897f-b41e-cc073967e77a",
+      "id": "b82157ac-9969-8516-8287-cc48446386d5",
       "change": {
-       "id": "333bbb23-0728-897f-b41e-cc073967e77a",
+       "id": "b82157ac-9969-8516-8287-cc48446386d5",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "atlas-of-type-333bbb",
+        "slug": "atlas-of-type-b82157",
         "title": "Atlas of type",
         "source_url": "https://atlasoftype.com/?a=1&b=2",
         "domain": "atlasoftype.com",
@@ -854,13 +854,13 @@
     ],
     "items": [
      {
-      "id": "11f38c4e-1b5e-82c8-af03-46a7ab8de920",
+      "id": "181076f9-c963-853c-b11d-b0118803c08a",
       "change": {
-       "id": "11f38c4e-1b5e-82c8-af03-46a7ab8de920",
+       "id": "181076f9-c963-853c-b11d-b0118803c08a",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "binary-11f38c",
+        "slug": "binary-181076",
         "title": "Binary",
         "source_url": "https://binary.example/p",
         "domain": "binary.example",
@@ -910,13 +910,13 @@
     ],
     "items": [
      {
-      "id": "29d70ef4-665b-879e-9ba9-a8328563a778",
+      "id": "0b63b531-3db9-82d3-852e-270fb4b3dc4c",
       "change": {
-       "id": "29d70ef4-665b-879e-9ba9-a8328563a778",
+       "id": "0b63b531-3db9-82d3-852e-270fb4b3dc4c",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "shortcut-29d70e",
+        "slug": "shortcut-0b63b5",
         "title": "Shortcut",
         "source_url": "https://foo.com/bar",
         "domain": "foo.com",
@@ -983,11 +983,11 @@
     "file": {
      "type": "pdf",
      "item": {
-      "id": "1aad3177-37db-855d-9ca7-c5507832c1a0",
+      "id": "6e240e29-4fb7-8a0d-8f3d-bf1304514257",
       "full": true,
       "clock": 1795856400000,
       "fields": {
-       "slug": "annual-report-2025-1aad31",
+       "slug": "annual-report-2025-6e240e",
        "title": "Annual report 2025",
        "source_url": null,
        "domain": null,
@@ -1032,11 +1032,11 @@
     "file": {
      "type": "video",
      "item": {
-      "id": "f998c95b-7f9b-809f-aaad-6bf8a365dff1",
+      "id": "da92c55f-b991-869c-9722-b2b849719f36",
       "full": true,
       "clock": 1795856400000,
       "fields": {
-       "slug": "walk-by-the-river-f998c9",
+       "slug": "walk-by-the-river-da92c5",
        "title": "Walk by the river",
        "source_url": null,
        "domain": null,
@@ -1106,13 +1106,13 @@
     ],
     "items": [
      {
-      "id": "2e50faa7-7d2d-84a5-bedb-35b51ef7226b",
+      "id": "a6789eb9-803a-8e6d-8205-b962be5b4afc",
       "change": {
-       "id": "2e50faa7-7d2d-84a5-bedb-35b51ef7226b",
+       "id": "a6789eb9-803a-8e6d-8205-b962be5b4afc",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "maps-example-2e50fa",
+        "slug": "maps-example-a6789e",
         "title": "maps.example",
         "source_url": "https://maps.example/kyoto",
         "domain": "maps.example",
@@ -1141,7 +1141,7 @@
      "words": 74,
      "written": true,
      "item": {
-      "id": "573ea3bf-aef7-878f-98b6-f8551431c1ef",
+      "id": "9a278e91-d3d5-85e1-b750-3155fae48a77",
       "extra": {
        "aliases": [
         "Kyoto trip"
@@ -1151,11 +1151,11 @@
       },
       "body": "# Day one\n\nWe walked from the station to the old wooden houses near the river. The light at dusk was soft and orange,\nand every lane seemed to end in a small shrine. I want to come back in autumn when the maples turn red,\nand stay longer near Arashiyama so the mornings are quiet before the crowds arrive. Café notes: try the\nmatcha place by the bridge — it was the best of the trip.\n\nMap: https://maps.example/kyoto\n```\nnot counted words here inside code\n```",
       "change": {
-       "id": "573ea3bf-aef7-878f-98b6-f8551431c1ef",
+       "id": "9a278e91-d3d5-85e1-b750-3155fae48a77",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "kyoto-spring-573ea3",
+        "slug": "kyoto-spring-9a278e",
         "title": "Kyoto, spring",
         "source_url": null,
         "domain": null,
@@ -1221,13 +1221,13 @@
     ],
     "items": [
      {
-      "id": "761a0b4c-65bc-8bd6-9b81-065244ba0635",
+      "id": "039daa40-8302-80e6-840b-700b8a8c8a6b",
       "change": {
-       "id": "761a0b4c-65bc-8bd6-9b81-065244ba0635",
+       "id": "039daa40-8302-80e6-840b-700b8a8c8a6b",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "short-example-761a0b",
+        "slug": "short-example-039daa",
         "title": "short.example",
         "source_url": "https://short.example",
         "domain": "short.example",
@@ -1290,15 +1290,15 @@
      "words": 98,
      "written": true,
      "item": {
-      "id": "3c13d16e-cbb6-8779-a0fa-9eb19756c2a9",
+      "id": "44e916fb-ec90-8cb8-9141-6a43d8ad0e59",
       "extra": {},
       "body": "Plain writing with no header at all. Plain writing with no header at all. Plain writing with no header at all. Plain writing with no header at all. Plain writing with no header at all. Plain writing with no header at all. Plain writing with no header at all. Plain writing with no header at all. Plain writing with no header at all. Plain writing with no header at all. Plain writing with no header at all. Plain writing with no header at all. Plain writing with no header at all. Plain writing with no header at all.\n",
       "change": {
-       "id": "3c13d16e-cbb6-8779-a0fa-9eb19756c2a9",
+       "id": "44e916fb-ec90-8cb8-9141-6a43d8ad0e59",
        "full": true,
        "clock": 1795856400000,
        "fields": {
-        "slug": "plain-note-3c13d1",
+        "slug": "plain-note-44e916",
         "title": "plain note",
         "source_url": null,
         "domain": null,

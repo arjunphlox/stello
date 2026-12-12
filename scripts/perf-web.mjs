@@ -2,13 +2,13 @@
 // Web perf check at library scale: loads the built app (dist/, run `npm run build`
 // first) in headless Chromium with a folder of N synthetic item files (cloned from a
 // real export when one is given) in the browser's private file system, added as the
-// Stello folder. The web reads items only from folder files (Dec 3 2026), so this
+// Senapso folder. The web reads items only from folder files (Dec 3 2026), so this
 // times the first read of every file, then a launch from what that read kept, and
 // measures scroll and memory with the grid visible.
 //
-//   node scripts/perf-web.mjs [--n 10000] [--export path/to/stello-library.json]
+//   node scripts/perf-web.mjs [--n 10000] [--export path/to/senapso-library.json]
 //
-// Budgets (stello-performance-rules): launch-to-grid < 1 s, no main-thread
+// Budgets (senapso-performance-rules): launch-to-grid < 1 s, no main-thread
 // stall > 50 ms while scrolling, memory < 500 MB.
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
@@ -77,7 +77,7 @@ async function main() {
   let apiBytes = 0;
   await ctx.route('**/*', async (route) => {
     const url = new URL(route.request().url());
-    if (url.hostname !== 'stello.test') {
+    if (url.hostname !== 'senapso.test') {
       if (url.hostname.includes('jsdelivr')) return route.continue().catch(() => route.fulfill({ body: '' }));
       return route.fulfill({ contentType: 'image/png', body: PNG });
     }
@@ -106,15 +106,15 @@ async function main() {
     document.addEventListener('DOMContentLoaded', () => mo.observe(document.body, { childList: true, subtree: true }));
   });
 
-  // The folder: every item file plus a small picture per image, added as Stello's folder.
-  await page.goto('https://stello.test/index.html');
+  // The folder: every item file plus a small picture per image, added as Senapso's folder.
+  await page.goto('https://senapso.test/index.html');
   await page.waitForTimeout(1500);
   const setup0 = Date.now();
   const entries = Object.entries(FILES);
   for (let i = 0; i < entries.length; i += 500) {
     await page.evaluate(async (list) => {
       const root = await navigator.storage.getDirectory();
-      const lib = await root.getDirectoryHandle('Stello Library', { create: true });
+      const lib = await root.getDirectoryHandle('Senapso Library', { create: true });
       const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
       const dirs = new Map();
       const dirOf = async (parts) => {
@@ -132,7 +132,7 @@ async function main() {
   for (let i = 0; i < MEDIA.length; i += 500) {
     await page.evaluate(async (list) => {
       const root = await navigator.storage.getDirectory();
-      const lib = await root.getDirectoryHandle('Stello Library', { create: true });
+      const lib = await root.getDirectoryHandle('Senapso Library', { create: true });
       const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
       await Promise.all(list.map(async (p) => {
         const parts = p.split('/'); const name = parts.pop();
@@ -143,25 +143,25 @@ async function main() {
   }
   await page.evaluate(async () => {
     const root = await navigator.storage.getDirectory();
-    const lib = await root.getDirectoryHandle('Stello Library');
-    await new Promise((res, rej) => { const r = indexedDB.open('stello-folders', 3); r.onsuccess = () => { const t = r.result.transaction('folders', 'readwrite'); t.objectStore('folders').put({ id: 'perf-folder', name: 'Stello Library', handle: lib, addedAt: 1, takesSaves: true }); t.oncomplete = res; t.onerror = rej; }; r.onerror = rej; });
+    const lib = await root.getDirectoryHandle('Senapso Library');
+    await new Promise((res, rej) => { const r = indexedDB.open('senapso-folders', 3); r.onsuccess = () => { const t = r.result.transaction('folders', 'readwrite'); t.objectStore('folders').put({ id: 'perf-folder', name: 'Senapso Library', handle: lib, addedAt: 1, takesSaves: true }); t.oncomplete = res; t.onerror = rej; }; r.onerror = rej; });
   });
   const setupSec = ((Date.now() - setup0) / 1000).toFixed(1);
 
   // First read: every file read into an item (once per browser; later launches read only changed files).
   const read0 = Date.now();
   await page.reload();
-  await page.waitForFunction((n) => window.StelloFolders && window.StelloFolders.items().length >= n && !window.StelloFolders.list().some((f) => f.reading), N, { timeout: 600000, polling: 500 });
+  await page.waitForFunction((n) => window.SenapsoFolders && window.SenapsoFolders.items().length >= n && !window.SenapsoFolders.list().some((f) => f.reading), N, { timeout: 600000, polling: 500 });
   const firstRead = { seconds: ((Date.now() - read0) / 1000).toFixed(1) };
 
   // --old: the scrolling grid (the calendar is the main screen since the time grid work).
-  await page.goto('https://stello.test/index.html' + (args.old ? '?grid=old' : ''));
+  await page.goto('https://senapso.test/index.html' + (args.old ? '?grid=old' : ''));
   await page.waitForFunction(() => window.__perf.firstCard > 0, null, { timeout: 60000 });
   // Let background paging + idle work settle.
   await page.waitForTimeout(6000);
   const launch = await page.evaluate(() => ({
     firstCard: Math.round(window.__perf.firstCard),
-    items: window.StelloApp ? window.StelloApp.items().length : 0,
+    items: window.SenapsoApp ? window.SenapsoApp.items().length : 0,
     cards: document.querySelectorAll('#masonry-grid .card').length,
     nodes: document.getElementsByTagName('*').length,
     longTasks: window.__perf.longTasks.map(t => Math.round(t.dur)).sort((a, b) => b - a).slice(0, 8),

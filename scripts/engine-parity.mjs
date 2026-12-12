@@ -54,11 +54,11 @@ async function one(url) {
 
   const ctx = vm.createContext({});
   vm.runInContext(bundleText, ctx);
-  ctx.__stelloNativeGet = (u, timeout, headersJSON, cb) => {
+  ctx.__senapsoNativeGet = (u, timeout, headersJSON, cb) => {
     const r = tape[u];
     Promise.resolve().then(() => (r ? cb(r.status, decodeLikeMakeNet(r.bytes), r.finalURL) : cb(null)));
   };
-  const device = await new Promise((resolve) => ctx.StelloEngine.readJSON(JSON.stringify({ ...body, now: NOW }),
+  const device = await new Promise((resolve) => ctx.SenapsoEngine.readJSON(JSON.stringify({ ...body, now: NOW }),
     (json, err) => resolve(json == null ? { error: err } : JSON.parse(json))));
   const w = JSON.parse(JSON.stringify(worker));
   const same = w.error ? device.error === w.error : JSON.stringify(device) === JSON.stringify(w);

@@ -1,4 +1,4 @@
-/* === Stello — Radix Colors themed editorial UI === */
+/* === Senapso — Radix Colors themed editorial UI === */
 
 /* Cross-document view transitions */
 @view-transition { navigation: auto; }
@@ -17,7 +17,7 @@
 }
 
 /* === FONTS ===
-   Karst, the Apple apps' typeface (StelloFont.swift), self-hosted as WOFF2
+   Karst, the Apple apps' typeface (SenapsoFont.swift), self-hosted as WOFF2
    from the same files the apps bundle. Only the weights the web uses. */
 @font-face {
   font-family: 'Karst';
@@ -88,7 +88,7 @@ body {
   position: sticky;
   top: 24px;
   z-index: 100;
-  /* Glass like the Mac header (StelloHeaderView): accent at 82% at the top,
+  /* Glass like the Mac header (SenapsoHeaderView): accent at 82% at the top,
      easing to 64% over the first 48px of scroll so the grid shows through.
      --header-scroll (0…1) is set by app.js. */
   background: color-mix(in srgb, var(--accent) calc(82% - 18% * var(--header-scroll, 0)), transparent);
@@ -496,7 +496,7 @@ html.arriving-from-login .header {
   transition: background 0.15s, color 0.15s, transform 0.15s;
 }
 .bar-btn svg { width: 18px; height: 18px; display: block; }
-/* The folder button (one Canvas, Dec 2026): the folders Stello reads, beside the
+/* The folder button (one Canvas, Dec 2026): the folders Senapso reads, beside the
    account button where the Calendar / Constellation switch was. */
 .bar-btn.bar-folders { width: auto; max-width: 220px; border-radius: 999px; padding: 0 var(--pill-pad) 0 12px; gap: 8px; font: inherit; font-size: var(--pill-font); }
 .bar-folders .folders-btn-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1992,7 +1992,7 @@ html.arriving-from-login .header {
 /* === LOGIN PAGE ===
    Mirrors the app header but expanded to fill the viewport with the
    24px edge spacing preserved, so the brand identity (accent bg,
-   Stello wordmark, superscript) scales up from "chrome" to "hero". */
+   Senapso wordmark, superscript) scales up from "chrome" to "hero". */
 .login-layout {
   display: flex;
   min-height: 100vh;
@@ -2120,7 +2120,7 @@ html.arriving-from-login .header {
 
 /* "← Sign in options" top-left link — the back-to-choose control.
    Text-link style with a leading arrow, anchored to the header's top-left
-   corner so it never crowds the Stello wordmark or the form row below.
+   corner so it never crowds the Senapso wordmark or the form row below.
    Only shown in email mode (toggled via data-mode on the header). */
 .login-back-link {
   position: absolute;
@@ -2311,7 +2311,7 @@ body.just-logged-in .search-input,
 body.just-logged-in .active-filters,
 body.just-logged-in .grid-container {
   opacity: 0;
-  animation: stello-login-reveal 0.2s cubic-bezier(0.2, 0, 0, 1) forwards;
+  animation: senapso-login-reveal 0.2s cubic-bezier(0.2, 0, 0, 1) forwards;
 }
 body.just-logged-in .search-input { animation-delay: 60ms; }
 body.just-logged-in .active-filters { animation-delay: 90ms; }
@@ -2319,10 +2319,10 @@ body.just-logged-in .grid-container { animation-delay: 110ms; }
 body.just-logged-in #masonry-grid > .date-section-header,
 body.just-logged-in #masonry-grid .masonry-section .card {
   opacity: 0;
-  animation: stello-login-reveal 0.2s cubic-bezier(0.2, 0, 0, 1) forwards;
+  animation: senapso-login-reveal 0.2s cubic-bezier(0.2, 0, 0, 1) forwards;
   animation-delay: calc(150ms + min(var(--idx, 0), 8) * 30ms);
 }
-@keyframes stello-login-reveal {
+@keyframes senapso-login-reveal {
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
@@ -3290,9 +3290,9 @@ html.is-dragging-in, html.is-dragging-in * { cursor: grabbing !important; user-s
 }
 html:not(.view-canvas) .grid-container .card.on-canvas .card-visual-area::after { display: none; }
 
-/* The Stello card at the centre of Constellation (world units, like the
+/* The Senapso card at the centre of Constellation (world units, like the
    calendar's: title 5.5% of the width, count and tagline 1.5%, inset 2%). */
-.lc-stello {
+.lc-senapso {
   position: absolute; border-radius: 8px; background: var(--accent); pointer-events: none;
   color: var(--accent-contrast); overflow: hidden;
 }
@@ -3480,7 +3480,7 @@ html.is-carrying .header { visibility: hidden; }
 }
 
 /* === SETTINGS: FOLDERS (folder engine plan 4b, Nov 28 2026) ===
-   One row per folder Stello reads: name + item count, then Allow / Replace / Remove. */
+   One row per folder Senapso reads: name + item count, then Allow / Replace / Remove. */
 .panel-tool[data-tool="settings"] .settings-folders { gap: 10px; }
 .settings-folders-list:empty { display: none; }
 .settings-folder { min-width: 0; }
@@ -3501,10 +3501,10 @@ html.is-carrying .header { visibility: hidden; }
 }
 .settings-folder-action:hover { text-decoration: underline; }
 .settings-folder-action[data-act="remove"] { color: var(--text-dim); }
-/* Part 3: asked once per folder on Add (Stello items only, or also its other files). */
+/* Part 3: asked once per folder on Add (Senapso items only, or also its other files). */
 .settings-folder-ask { display: flex; flex-direction: column; gap: 8px; }
 .settings-folder-ask .settings-hint { margin: 0; }
-/* Grid part 1: items saved in Stello that no folder holds, with a way to put them back. */
+/* Grid part 1: items saved in Senapso that no folder holds, with a way to put them back. */
 .settings-folders-missing { display: flex; flex-direction: column; gap: 6px; }
 .settings-folders-missing[hidden] { display: none; }
 .settings-folders-missing-text { font-size: 0.7rem; color: var(--text-dim); margin: 0; }

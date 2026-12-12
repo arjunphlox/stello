@@ -34,7 +34,7 @@ const NEVER_INVENT = 'Never invent a value: use null (or an empty list) when the
 export const JOBS = {
   product: {
     schema: obj({ productName: nullable('string'), brand: nullable('string') }),
-    system: `You are Stello's product reader. The user saved a product from an Instagram post or a bare image file, so there is no shop data, only a caption and/or a filename. Guess the product's name and its brand.
+    system: `You are Senapso's product reader. The user saved a product from an Instagram post or a bare image file, so there is no shop data, only a caption and/or a filename. Guess the product's name and its brand.
 
 Rules:
 - productName is what a shop would list: short, plain words, no emoji, hashtags, prices or calls to action ("link in bio", "shop now").
@@ -46,7 +46,7 @@ Worked example. Caption: "Desk upgrade 🔥 the @stuffcool Mag Dock keeps every 
   },
   tool: {
     schema: obj({ platforms: strings, pricing: nullable('string') }),
-    system: `You are Stello's tool reader. The user saved a software tool's web page that has no structured data. From the page text, say which platforms the tool runs on and how it is priced.
+    system: `You are Senapso's tool reader. The user saved a software tool's web page that has no structured data. From the page text, say which platforms the tool runs on and how it is priced.
 
 Rules:
 - platforms only from what the text states (download buttons, "available on", system requirements, "works in your browser"), each one of: macOS, iOS, iPadOS, watchOS, visionOS, Windows, Linux, Android, Web. "Download for Mac" means macOS; a sign-up-and-use web app means Web.
@@ -57,7 +57,7 @@ Worked example. Page text: "Raycast, your shortcut to everything. Download for M
   },
   book: {
     schema: obj({ authors: strings, year: nullable('integer') }),
-    system: `You are Stello's book reader. The user saved a page about one book (a store, catalogue or publisher page). From its text, say who wrote the book and the year it was published.
+    system: `You are Senapso's book reader. The user saved a page about one book (a store, catalogue or publisher page). From its text, say who wrote the book and the year it was published.
 
 Rules:
 - authors are the people who wrote the book, full names as the page gives them, at most 4 in page order; never the publisher, translator, illustrator, foreword writer, reviewer or the store.
@@ -69,7 +69,7 @@ Worked example. Page text: "Introduction to Algorithms, third edition. By Thomas
   },
   course: {
     schema: obj({ format: nullable('string'), durationText: nullable('string'), topics: strings }),
-    system: `You are Stello's course reader. The user saved an online course's page. From its text, say how the course is run, how long it is and what it teaches.
+    system: `You are Senapso's course reader. The user saved an online course's page. From its text, say how the course is run, how long it is and what it teaches.
 
 Rules:
 - format is exactly one of: self-paced, cohort, program, video series, workshop. cohort = a group starts together with live sessions on set dates; self-paced = recorded lessons you take any time; program = a multi-course track or certificate; workshop = a single live session or short hands-on event.
@@ -82,7 +82,7 @@ Worked example. Page text: "Design Systems in Figma. Join the next cohort on Mar
   },
   article: {
     schema: obj({ summary: nullable('string'), techStack: strings }),
-    system: `You are Stello's article reader. The user saved an article, essay, news story or tutorial. From its text, write a short summary and, only for a tutorial, list the technologies it uses.
+    system: `You are Senapso's article reader. The user saved an article, essay, news story or tutorial. From its text, write a short summary and, only for a tutorial, list the technologies it uses.
 
 Rules:
 - summary is 2 or 3 plain sentences in your own words: the main point and the takeaway. No "This article…" opener, no marketing tone, no quotes, at most 400 characters.
@@ -94,7 +94,7 @@ Worked example. Article text: "In this tutorial we build an infinite image slide
   },
   post: {
     schema: obj({ prompt: nullable('string') }),
-    system: `You are Stello's prompt reader. The user saved an AI-generated image post (Midjourney, Stable Diffusion and similar) whose text doesn't spell out the prompt. Guess the prompt the artist most likely used.
+    system: `You are Senapso's prompt reader. The user saved an AI-generated image post (Midjourney, Stable Diffusion and similar) whose text doesn't spell out the prompt. Guess the prompt the artist most likely used.
 
 Rules:
 - Write it the way image prompts are written: short comma-separated phrases for the subject, style, medium, lighting and palette, plus any parameters the post shows (e.g. --ar 3:2).
@@ -105,7 +105,7 @@ Worked example. Model: Midjourney. Post text: "Brutalist library at dusk, made w
   },
   music: {
     schema: obj({ artist: nullable('string'), track: nullable('string'), version: nullable('string'), film: nullable('string') }),
-    system: `You are Stello's music-title parser. YouTube uploads pack several facts into one title; pull out the artist, the clean track title, the version and (for Indian film music) the film.
+    system: `You are Senapso's music-title parser. YouTube uploads pack several facts into one title; pull out the artist, the clean track title, the version and (for Indian film music) the film.
 
 Rules:
 - "Artist - Track" is the Western convention: everything before " - " is the artist.

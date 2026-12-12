@@ -1,5 +1,5 @@
 ---
-name: Stello home layout architecture (single-panel + flex masonry)
+name: Senapso home layout architecture (single-panel + flex masonry)
 description: How PanelManager, the flex-column masonry, the JS-driven --grid-cols, and the panel transitions fit together as of PR #11 (May 2026). Read before touching index.html / app.js / style.css.
 type: project
 originSessionId: 451a3397-2449-463c-ae88-fa3c66dd07bd

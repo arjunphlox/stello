@@ -1,5 +1,5 @@
 #!/bin/bash
-# Archive Stello (Release) with the RELEASED Xcode and, with "upload", send it to
+# Archive Senapso (Release) with the RELEASED Xcode and, with "upload", send it to
 # App Store Connect for TestFlight. Never installs or launches anything.
 #
 #   scripts/testflight.sh ios archive      # archive + export check only (no upload)
@@ -34,8 +34,8 @@ esac
 echo "Using $VERSION at $XCODE_APP"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-WORK="$(mktemp -d /tmp/stello-testflight-XXXX)"
-ARCHIVE="$WORK/Stello-$PLATFORM.xcarchive"
+WORK="$(mktemp -d /tmp/senapso-testflight-XXXX)"
+ARCHIVE="$WORK/Senapso-$PLATFORM.xcarchive"
 OPTS="$WORK/ExportOptions.plist"
 
 cat > "$OPTS" <<EOF
@@ -54,7 +54,7 @@ cat > "$OPTS" <<EOF
 </plist>
 EOF
 
-xcodebuild -project "$ROOT/apple/Stello/Stello.xcodeproj" -scheme Stello \
+xcodebuild -project "$ROOT/apple/Senapso/Senapso.xcodeproj" -scheme Senapso \
   -configuration Release -destination "$DEST" \
   -archivePath "$ARCHIVE" -derivedDataPath "$WORK/dd" \
   -allowProvisioningUpdates archive

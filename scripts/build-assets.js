@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Stello — assemble the static-assets dir for Cloudflare Workers.
+ * Senapso — assemble the static-assets dir for Cloudflare Workers.
  *
  * The repo root doubles as a knowledge-base (dozens of topic .md files +
  * directories) and holds tooling (api/, scripts/, commands/, .claude/).

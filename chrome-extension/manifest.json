@@ -1,13 +1,13 @@
 {
   "manifest_version": 3,
-  "name": "Save to Stello",
+  "name": "Save to Senapso",
   "version": "0.2.0",
-  "description": "Save the page you're on into your Stello folder, and read links for the Stello web app. No account, no server.",
+  "description": "Save the page you're on into your Senapso folder, and read links for the Senapso web app. No account, no server.",
   "icons": {
     "192": "icon-192.png"
   },
   "action": {
-    "default_title": "Save to Stello",
+    "default_title": "Save to Senapso",
     "default_popup": "popup.html",
     "default_icon": {
       "192": "icon-192.png"
@@ -29,7 +29,7 @@
       "matches": [
         "https://senapso.com/*",
         "https://senapso.app/*",
-        "https://stello.arjunphlox.workers.dev/*",
+        "https://senapso.arjunphlox.workers.dev/*",
         "http://localhost/*",
         "http://127.0.0.1/*"
       ],

@@ -3,11 +3,11 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <title>Stello</title>
+  <title>Senapso</title>
   <script>
     /* Paint the stored theme before first paint. Mirrors ThemeManager in app.js:
        "system" follows the OS; each mode has its own accent set. */
-    (function(){try{var t=JSON.parse(localStorage.getItem('stello.theme'))||{};var m=t.mode==='light'||t.mode==='dark'?t.mode:(t.mode==='system'&&window.matchMedia&&!matchMedia('(prefers-color-scheme: dark)').matches?'light':'dark');var s={dark:['amber','lime','yellow','grass','cyan','orange'],light:['iris','violet','plum','indigo','teal','bronze']}[m];var a=s.indexOf(t.accent)>=0?t.accent:s[0];document.documentElement.setAttribute('data-theme',m);document.documentElement.setAttribute('data-accent',a);}catch(e){}try{if(!/[?&]grid=old\b/.test(location.search)&&localStorage.getItem('stello.oldGrid')!=='1')document.documentElement.classList.add('view-calendar');}catch(e){}})();
+    (function(){try{var t=JSON.parse(localStorage.getItem('senapso.theme'))||{};var m=t.mode==='light'||t.mode==='dark'?t.mode:(t.mode==='system'&&window.matchMedia&&!matchMedia('(prefers-color-scheme: dark)').matches?'light':'dark');var s={dark:['amber','lime','yellow','grass','cyan','orange'],light:['iris','violet','plum','indigo','teal','bronze']}[m];var a=s.indexOf(t.accent)>=0?t.accent:s[0];document.documentElement.setAttribute('data-theme',m);document.documentElement.setAttribute('data-accent',a);}catch(e){}try{if(!/[?&]grid=old\b/.test(location.search)&&localStorage.getItem('senapso.oldGrid')!=='1')document.documentElement.classList.add('view-calendar');}catch(e){}})();
   </script>
   <script>
     /* GSAP-fallback gate: when arriving from login on a browser that doesn't
@@ -29,7 +29,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/app/icon-192.png">
   <meta name="theme-color" content="#111111">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="Stello">
+  <meta name="apple-mobile-web-app-title" content="Senapso">
 </head>
 <body>
 
@@ -81,13 +81,13 @@
 
   <template id="tpl-folders">
     <fieldset class="settings-theme settings-folders">
-      <!-- Filled by app.js from folders.js: one row per folder Stello reads. -->
+      <!-- Filled by app.js from folders.js: one row per folder Senapso reads. -->
       <div class="settings-folders-list"></div>
       <div class="settings-actions">
         <button class="settings-save settings-folder-add" type="button">Add folder</button>
       </div>
       <p class="settings-hint settings-folders-hint"></p>
-      <!-- Items saved in Stello that no added folder holds (grid part 1 check). -->
+      <!-- Items saved in Senapso that no added folder holds (grid part 1 check). -->
       <div class="settings-folders-missing" hidden></div>
     </fieldset>
   </template>
@@ -114,7 +114,7 @@
              in the bottom floating bar, matching the Mac app. -->
         <header class="header">
           <div class="header-row">
-            <h1>Stello<sup class="header-count" id="header-count"></sup></h1>
+            <h1>Senapso<sup class="header-count" id="header-count"></sup></h1>
           </div>
         </header>
         <div class="active-filters" id="active-filters"></div>

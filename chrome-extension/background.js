@@ -1,12 +1,12 @@
 /**
- * Save to Stello: reads pages for the Stello web app (folder web app, Dec 3 2026).
+ * Save to Senapso: reads pages for the Senapso web app (folder web app, Dec 3 2026).
  *
- * A web page can't read another site's page (browsers block it), so the Stello web app asks
- * this extension, through page-bridge.js, to read a link with the shared Stello engine (the
+ * A web page can't read another site's page (browsers block it), so the Senapso web app asks
+ * this extension, through page-bridge.js, to read a link with the shared Senapso engine (the
  * same bundle the Apple apps and the toolbar button use) and fetch its picture. Only pages
- * on Stello's own address can ask (page-bridge.js runs only there). Nothing is stored here.
+ * on Senapso's own address can ask (page-bridge.js runs only there). Nothing is stored here.
  */
-importScripts('stello-engine.js');
+importScripts('senapso-engine.js');
 
 const domainOf = (url) => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return null; } };
 
@@ -34,10 +34,10 @@ async function picture(read) {
 }
 
 async function readLink(url) {
-  const E = globalThis.StelloEngine;
+  const E = globalThis.SenapsoEngine;
   let read = null;
   if (E && typeof E.read === 'function') {
-    try { read = await E.read({ url }); } catch (err) { console.warn('[stello] read failed', url, err); }
+    try { read = await E.read({ url }); } catch (err) { console.warn('[senapso] read failed', url, err); }
   }
   if (!read) return { read: null, picture: null, site: domainOf(url) };
   return { read, picture: await picture(read) };

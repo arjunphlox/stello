@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Bundles engine/portable.js into one plain script that sets `globalThis.StelloEngine`,
+ * Bundles engine/portable.js into one plain script that sets `globalThis.SenapsoEngine`,
  * for the Apple apps (JavaScriptCore) and the browser extensions. The output is
  * committed, so Xcode builds need no Node; `test/engine-bundle.test.js` fails when it
  * is out of date with the readers.
@@ -14,14 +14,14 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const OUT = path.join(ROOT, 'apple/Stello/Stello/Capture/stello-engine.js');
+export const OUT = path.join(ROOT, 'apple/Senapso/Senapso/Capture/senapso-engine.js');
 
 export async function bundle() {
   const r = await build({
     entryPoints: [path.join(ROOT, 'engine/portable.js')],
     bundle: true,
     format: 'iife',
-    globalName: 'StelloEngine',
+    globalName: 'SenapsoEngine',
     // Safari 17 / JavaScriptCore of the oldest supported OS, and Chrome.
     target: ['safari17', 'chrome120'],
     platform: 'neutral',
@@ -32,7 +32,7 @@ export async function bundle() {
     logLevel: 'error',
   });
   // IIFE assigns a `var`; make it a global in every host (JavaScriptCore, a page, a worker).
-  return `${r.outputFiles[0].text}globalThis.StelloEngine = StelloEngine;\n`;
+  return `${r.outputFiles[0].text}globalThis.SenapsoEngine = SenapsoEngine;\n`;
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
@@ -40,8 +40,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.argv.includes('--check')) {
     let old = '';
     try { old = readFileSync(OUT, 'utf8'); } catch { /* missing */ }
-    if (old !== text) { console.error('stello-engine.js is out of date: run npm run build:engine'); process.exit(1); }
-    console.log('stello-engine.js is up to date');
+    if (old !== text) { console.error('senapso-engine.js is out of date: run npm run build:engine'); process.exit(1); }
+    console.log('senapso-engine.js is up to date');
   } else {
     writeFileSync(OUT, text);
     console.log(`wrote ${path.relative(ROOT, OUT)} (${(text.length / 1024).toFixed(0)} KB)`);

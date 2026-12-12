@@ -1,22 +1,22 @@
-/* Stello calendar (time grid, chunk 1)
+/* Senapso calendar (time grid, chunk 1)
    ----------------------------------------------------------------------------
    The library as one pannable, zoomable calendar: 7 rows of ISO weeks, one
-   column per day, newest save at the top of its day. The Stello card sits in
+   column per day, newest save at the top of its day. The Senapso card sits in
    last week's Thursday column. One year at a time; the jump menu switches.
    Design: "Time grid – option 2" v23 (docs/plans/time-grid.md once merged).
 
    Speed: layout is plain arithmetic over the year's items (no DOM). Only the
    cards in view get DOM nodes (spatial hash, pooled); when columns get small
    or too many cards are in view, days paint as colour blocks on one canvas.
-   Screen-space text (labels, pills, the Stello title) sits on its own layer so
+   Screen-space text (labels, pills, the Senapso title) sits on its own layer so
    it stays crisp at any zoom.
 
-   Reads the library through window.StelloApp (app.js). Opening an item still
+   Reads the library through window.SenapsoApp (app.js). Opening an item still
    uses the side panel; the full view comes in chunk 2. */
 (function () {
   'use strict';
 
-  const OLD = new URLSearchParams(location.search).get('grid') === 'old' || localStorage.getItem('stello.oldGrid') === '1';
+  const OLD = new URLSearchParams(location.search).get('grid') === 'old' || localStorage.getItem('senapso.oldGrid') === '1';
   if (OLD) return;
 
   const DAY = 864e5, COL = 200, GAP = 16, ROWGAP = 240, PHH = 150, CELL = 800, WEEK_GAP = 48;
@@ -27,7 +27,7 @@
   const MON3 = MONTHS.map(m => m.slice(0, 3)), DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const TAGS = ['Explore', 'Stellate', 'Connect the dots', 'Think in constellations', 'See the pattern, not the pile', 'Collect to connect', 'Saved, not forgotten'];
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const A = () => window.StelloApp || {};
+  const A = () => window.SenapsoApp || {};
 
   let App = null;
   const html = document.documentElement;
@@ -55,14 +55,14 @@
   let VIEW = 'cal';             // how the stage arranges saves: 'cal' Time | 'kind' Kind | 'con' Free
   // One Canvas (Arjun, Dec 1 2026): Show = All or a saved view (a canvas: the saves added
   // to it); Arrange = Time, Kind or Free (the canvas's own layout, groups and lines).
-  const SHOW_KEY = 'stello.canvas.show', ARR_KEY = 'stello.canvas.arrange';
+  const SHOW_KEY = 'senapso.canvas.show', ARR_KEY = 'senapso.canvas.arrange';
   let SHOW = localStorage.getItem(SHOW_KEY) || 'all';
   let ARR = localStorage.getItem(ARR_KEY) || '';
   let SHOWSET = null;           // slugs of the saved view on show, null = All
   let CON = null;               // the canvas Constellation shows: { id, name, pos: Map slug → [x, y], groups, edited, off }
   let GHOSTS = new Map();       // Constellation while searching: matches not on the canvas, slug → [x, y]
   const cam = { x: 0, y: 0, s: 1 };
-  let zoomed = null;            // what is open: { i: -1 } = the Stello card, { i, slug } = a save; .full = full view
+  let zoomed = null;            // what is open: { i: -1 } = the Senapso card, { i, slug } = a save; .full = full view
   let matchSet = null;          // slugs that pass search + filters, null = everything
   let hovered = null, tagI = 0;
 
@@ -122,12 +122,12 @@
   }
   function layout() {
     const [hy, pw] = homeWeek(), isHome = YEAR === hy, now = today();
-    const fw = VW - 2 * INSET, fh = VH - (TOP + BAR_H + INSET) - botGap();   // the Stello card's shape: the box it fills
+    const fw = VW - 2 * INSET, fh = VH - (TOP + BAR_H + INSET) - botGap();   // the Senapso card's shape: the box it fills
     const HW = COL, HH = HW * Math.max(.3, fh / Math.max(1, fw));   // not rounded: it fills its box exactly
     const stackH = list => list.reduce((s, e) => s + hOf(e.it), 0) + GAP * (list.length - 1);
     // One row for the whole year (Arjun, Dec 1 2026): days run left to right, oldest to
     // newest. Only days with saves get a column; empty days and weeks take no room.
-    // The Stello day (this week's Thursday) keeps its column.
+    // The Senapso day (this week's Thursday) keeps its column.
     // A saved view shows every year that holds its saves, one row each, newest on top
     // (Arjun, Dec 2 2026); All shows the year on show.
     const multi = viewYears();
@@ -150,7 +150,7 @@
         const prev = R.cols.length > R.cur.c0 ? R.cols[R.cols.length - 1] : null;
         if (prev && prev.day.getMonth() !== day.getMonth()) R.x += WEEK_GAP - GAP;   // a new month mid-week: room for both months' boxes
         const c = { x: R.x, w: COL, day, list, n: list ? list.length : 0, h: list ? stackH(list) : 0 };
-        if (home) { c.stello = true; sc = c; R.home = true; }
+        if (home) { c.senapso = true; sc = c; R.home = true; }
         R.cols.push(c); R.x += COL + GAP;
       }
      }
@@ -166,7 +166,7 @@
     rows.forEach(row => {
       row.up = 0; row.down = 0;
       row.cols.forEach(c => {
-        if (c.stello) {
+        if (c.senapso) {
           const half = c.list ? Math.ceil(c.list.length / 2) : 0;
           c.above = c.list ? c.list.slice(0, half) : []; c.below = c.list ? c.list.slice(half) : [];
           c.ha = c.above.length ? stackH(c.above) + GAP : 0; c.hb = c.below.length ? stackH(c.below) + GAP : 0;
@@ -186,7 +186,7 @@
     rows.forEach(row => {
       row.cols.forEach(c => {
         c.top = row.y - c.up; c.bot = row.y + c.down;
-        if (c.stello) { put(c.above, c.x, c.top); put(c.below, c.x, row.y + HH / 2 + GAP); }
+        if (c.senapso) { put(c.above, c.x, c.top); put(c.below, c.x, row.y + HH / 2 + GAP); }
         else if (c.list) put(c.list, c.x, c.top);
         groups.push({ k: 'day', x: c.x, w: c.w, top: c.top, bot: c.bot, t: `${DAYS[c.day.getDay()]} ${c.day.getDate()}` + (c.list ? ` · ${c.n}` : '') });
         minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x + c.w); minY = Math.min(minY, c.top); maxY = Math.max(maxY, c.bot);
@@ -201,8 +201,8 @@
       const close = () => { if (run && run.any) groups.push({ k: 'mo', x: run.x0, w: run.x1 - run.x0, top: run.top, bot: run.bot, t: MONTHS[run.m] + (multi ? ' ' + row.year : '') }); run = null; };
       row.cols.forEach(c => {
         const m = c.day.getMonth();
-        if (!run || run.m !== m) { close(); run = { m, x0: c.x, x1: c.x + c.w, top: c.top, bot: c.bot, any: !!(c.list || c.stello) }; }
-        else { run.x1 = c.x + c.w; run.top = Math.min(run.top, c.top); run.bot = Math.max(run.bot, c.bot); run.any = run.any || !!(c.list || c.stello); }
+        if (!run || run.m !== m) { close(); run = { m, x0: c.x, x1: c.x + c.w, top: c.top, bot: c.bot, any: !!(c.list || c.senapso) }; }
+        else { run.x1 = c.x + c.w; run.top = Math.min(run.top, c.top); run.bot = Math.max(run.bot, c.bot); run.any = run.any || !!(c.list || c.senapso); }
       });
       close();
     });
@@ -211,8 +211,8 @@
     const bySlug = new Map(cards.map((c, i) => [c.it.slug, i]));
     const hdr = world.querySelector('.tg-hdr');
     hdr.style.cssText = sc ? `left:${-HW / 2}px;top:${-HH / 2}px;width:${HW}px;height:${HH}px` : 'display:none';
-    hdr.setAttribute('aria-label', `Stello, ${App.items().length} saves`);
-    L = { HW, HH, stello: !!sc, cards, groups, hash, bySlug, bounds: { minX, maxX, minY, maxY }, count: App.items().length,
+    hdr.setAttribute('aria-label', `Senapso, ${App.items().length} saves`);
+    L = { HW, HH, senapso: !!sc, cards, groups, hash, bySlug, bounds: { minX, maxX, minY, maxY }, count: App.items().length,
       rows: multi ? rows.map(r => ({ year: r.year, y: r.y, top: r.y - r.up, bot: r.y + r.down })) : null };
     Lcal = L;
     if (VIEW === 'con') L = conLayout();
@@ -259,7 +259,7 @@
     let minX = dx, maxX = dx + W, minY = dy, maxY = dy + maxH;
     if (!cards.length) { minX = -base.HW; maxX = base.HW; minY = -base.HH; maxY = base.HH; }
     const hdr = world.querySelector('.tg-hdr'); hdr.style.cssText = 'display:none';
-    return { HW: base.HW, HH: base.HH, stello: false, cards, groups, hash: spatial(cards), bySlug: new Map(cards.map((c, i) => [c.it.slug, i])),
+    return { HW: base.HW, HH: base.HH, senapso: false, cards, groups, hash: spatial(cards), bySlug: new Map(cards.map((c, i) => [c.it.slug, i])),
       bounds: { minX, maxX, minY, maxY }, members: { minX, maxX, minY, maxY }, count: base.count, kind: true, bands };
   }
   function fitKind(instant, ms = 700) {
@@ -296,9 +296,9 @@
     root = document.createElement('div');
     root.id = 'tg';
     root.innerHTML = `
-      <div id="tg-stage" aria-label="Your saves as a calendar: one column per day, weeks in rows" tabindex="-1"><div id="tg-world"><div class="tg-hdr" data-hdr="1" role="button" tabindex="0" aria-label="Stello"></div></div></div>
+      <div id="tg-stage" aria-label="Your saves as a calendar: one column per day, weeks in rows" tabindex="-1"><div id="tg-world"><div class="tg-hdr" data-hdr="1" role="button" tabindex="0" aria-label="Senapso"></div></div></div>
       <canvas id="tg-ink" aria-hidden="true"></canvas><canvas id="tg-lines" aria-hidden="true"></canvas>
-      <div id="tg-ov"><div class="tg-oh">Stello<sup></sup></div><div class="tg-otg">${TAGS[0]}</div><div class="tg-ot"></div><div class="tg-groups"></div><div class="tg-pills"></div><div class="tg-cgs"></div></div>
+      <div id="tg-ov"><div class="tg-oh">Senapso<sup></sup></div><div class="tg-otg">${TAGS[0]}</div><div class="tg-ot"></div><div class="tg-groups"></div><div class="tg-pills"></div><div class="tg-cgs"></div></div>
       <div id="tg-top"><button id="tg-back" class="tg-tb" type="button" aria-label="Back to all saves" title="Back (Esc)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><button id="tg-label" type="button" aria-haspopup="menu" aria-expanded="false" title="Change view"><span class="ph"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button><button id="tg-yr" type="button" aria-haspopup="menu" aria-expanded="false" hidden><span class="ph"></span><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
       <div id="tg-nav"><button id="tg-prev" class="tg-tb" type="button" aria-label="Older save" title="Older (←)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg></button><button id="tg-next" class="tg-tb" type="button" aria-label="Newer save" title="Newer (→)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button></div>
       <div id="tg-tr"><button id="tg-exp" type="button" aria-label="Export what the canvas shows" title="Export" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 14.5V3M8.5 6.5 12 3l3.5 3.5M8.5 9.5h-1A2.5 2.5 0 0 0 5 12v6.5A2.5 2.5 0 0 0 7.5 21h9a2.5 2.5 0 0 0 2.5-2.5V12a2.5 2.5 0 0 0-2.5-2.5h-1"/></svg></button></div>
@@ -423,7 +423,7 @@
   // disk): one small WebP a picture, named by its path, size, date and width, so a changed
   // file gets a new name. The next visit reads a few KB instead of decoding the whole
   // picture again (Dec 11 2026). Without Cache Storage it decodes the file as before.
-  const THUMBS = 'stello-thumbs-v1';
+  const THUMBS = 'senapso-thumbs-v1';
   let thumbsOpen = null;
   const thumbs = () => thumbsOpen || (thumbsOpen = (window.caches ? caches.open(THUMBS) : Promise.reject(0)).catch(() => null));
   const thumbKey = (path, b) => `/__thumb/${BM_W}/${b.size}/${b.lastModified || 0}/${encodeURIComponent(path)}`;
@@ -485,13 +485,13 @@
   }
   function drawOverlay() {
     drawGroups();
-    // Stello title + tagline, at screen size
+    // Senapso title + tagline, at screen size
     const oh = ov.querySelector('.tg-oh'), otg = ov.querySelector('.tg-otg');
-    if (L.stello) {
+    if (L.senapso) {
       const [hx, hy] = toScreen(-L.HW / 2, -L.HH / 2), hs = cam.s;
       const onH = hx < VW && hx + L.HW * hs > 0 && hy < VH && hy + L.HH * hs > 0;
       oh.style.display = onH ? '' : 'none';
-      // Stello card text in card units (200 across its longer side, so a tall phone card
+      // Senapso card text in card units (200 across its longer side, so a tall phone card
       // keeps the wide card's proportions): title 11, count 3, padding 4; the tagline
       // shows once the title is 30 px, never under 11 px.
       const u = hs * Math.max(1, L.HH / L.HW);
@@ -575,7 +575,7 @@
   let liveT;
   function live() { clearTimeout(liveT); liveT = setTimeout(scheduleLabel, 260); }
 
-  // Cover (Arjun, Dec 2 2026): the home screen, the Stello card filling the window over
+  // Cover (Arjun, Dec 2 2026): the home screen, the Senapso card filling the window over
   // All by time. Only Folders and the view pill, reading "Cover", show there.
   let cover = false;
   function setCover(on) {
@@ -589,9 +589,9 @@
   // What arrived in the folders, or was changed there by another app, agent or device, since
   // the last look (folders.js `news`). "New · N" filters the canvas to those saves; taking
   // the filter off marks them seen (app.js setNewsFilter). Apple twin: FolderNews.swift.
-  const SEEN_KEY = 'stello.news.seen';
+  const SEEN_KEY = 'senapso.news.seen';
   function newsIds() {
-    const F = window.StelloFolders;
+    const F = window.SenapsoFolders;
     if (!F || !F.news) return [];
     const since = +(localStorage.getItem(SEEN_KEY) || 0);
     return [...new Set(F.news(since).map(n => n.id))].filter(id => App.itemById(id));
@@ -656,15 +656,15 @@
     anim = requestAnimationFrame(step);
   }
   // ---------- detail view and full view (Arjun, Dec 2 2026) ----------
-  // The Stello card and every save open the same way. Detail view: the whole picture
-  // (or the Stello card) fits the box between the top toolbar and the bottom bar, its
+  // The Senapso card and every save open the same way. Detail view: the whole picture
+  // (or the Senapso card) fits the box between the top toolbar and the bottom bar, its
   // own shape, no box around it; the other saves fade out. Full view: zoom in from
   // there and it fits the whole window with every bar hidden; zoom and pan freely.
   // Zooming out past the fit pulls back with friction; let go past the line and the
   // detail view comes back (a haptic tap where the device has one).
   const FULL_MAX = 8, FULL_EXIT = .75;   // full view zooms to 8x its fit; let go under 75% of it to leave
   const detailBox = () => ({ l: INSET, t: TOP + BAR_H + INSET, r: VW - INSET, b: VH - botGap() });
-  function zRect() {   // what is open, in world units: the Stello card, or a save at its picture's shape
+  function zRect() {   // what is open, in world units: the Senapso card, or a save at its picture's shape
     if (!zoomed) return null;
     if (zoomed.i < 0) return hdrRect();
     const c = L.cards[zoomed.i]; return { x: c.x, y: c.y, w: c.w, h: trueH(c) };
@@ -724,16 +724,16 @@
     go(zoomed.full ? fullCam() : detailCam(), true);
     placeFileView();
   }
-  // The Stello card opens like a save: it fits the detail view's box
-  function fillStello(instant) {
-    if (!L.stello) return;
+  // The Senapso card opens like a save: it fits the detail view's box
+  function fillSenapso(instant) {
+    if (!L.senapso) return;
     if (zoomed && zoomed.i >= 0) leaveItem();
     zoomed = { i: -1 };
     root.classList.add('filled'); setFull(false); stopIdle(); setCover(true);
     go(detailCam(), instant);
   }
   function unfill() { if (!zoomed) return; if (zoomed.i >= 0) { leaveItem(); return; } setFull(false); zoomed = null; root.classList.remove('filled'); setCover(false); shown = ''; scheduleLabel(); }
-  function zoomOutStello() { const r = hdrRect(); unfill(); flyTo(r.x + r.w / 2, r.y + r.h / 2, outS(r), 640); }
+  function zoomOutSenapso() { const r = hdrRect(); unfill(); flyTo(r.x + r.w / 2, r.y + r.h / 2, outS(r), 640); }
 
   // ---------- a save's detail view ----------
   const shownImg = new Map();   // slug → the picture the detail view shows { path, width, height }
@@ -753,7 +753,7 @@
   // The file opens straight from the folder over the detail view's box (the whole window in
   // the full view): the browser's own PDF viewer, or a video player with its controls.
   let fileView = null;   // { slug, el, url }
-  const F_ = () => window.StelloFolders;
+  const F_ = () => window.SenapsoFolders;
   const isFileItem = it => !!(it && (it.kind === 'pdf' || it.kind === 'video') && F_() && F_().fileOf && F_().fileOf(it));
   function placeFileView() {
     if (!fileView) return;
@@ -777,7 +777,7 @@
     root.appendChild(el); placeFileView();
     let file = null; try { file = await F_().itemFile(it); } catch { file = null; }
     if (fileView !== mine) return;   // another save opened meanwhile
-    if (!file) { el.innerHTML = '<div class="tg-file-note">This file isn’t in your folders anymore, or Stello can’t open it here.</div>'; return; }
+    if (!file) { el.innerHTML = '<div class="tg-file-note">This file isn’t in your folders anymore, or Senapso can’t open it here.</div>'; return; }
     const type = it.kind === 'pdf' ? 'application/pdf' : (file.type || 'video/mp4');
     const blob = file.type === type ? file : new Blob([file], { type });
     mine.url = URL.createObjectURL(blob);
@@ -857,7 +857,7 @@
     const it = L.cards[zoomed.i].it, a = document.getElementById('tg-aopen');
     if (!a) return;
     a.href = it.source_url || '#'; a.style.display = it.source_url ? '' : 'none';
-    const onC = VIEW === 'con' ? CON.pos.has(it.slug) : !!(window.StelloCanvas && window.StelloCanvas.has && window.StelloCanvas.has(it.slug));
+    const onC = VIEW === 'con' ? CON.pos.has(it.slug) : !!(window.SenapsoCanvas && window.SenapsoCanvas.has && window.SenapsoCanvas.has(it.slug));
     const ac = document.getElementById('tg-acan'); ac.querySelector('span').textContent = onC ? 'On canvas' : 'Add to canvas'; ac.setAttribute('aria-pressed', onC);
     document.getElementById('tg-adet').setAttribute('aria-pressed', !!(App.openSlug && App.openSlug() === it.slug));
     document.getElementById('tg-ashare').style.display = it.source_url ? '' : 'none';
@@ -886,7 +886,7 @@
     const cur = () => zoomed && zoomed.i >= 0 ? L.cards[zoomed.i].it : null;
     const on = (id, f) => { const el = document.getElementById(id); if (el) el.addEventListener('click', f); };
     on('tg-adet', () => { const it = cur(); if (!it) return; if (App.openSlug() === it.slug) App.closeItem(); else App.openItem(it.slug); setTimeout(syncActs, 0); });
-    on('tg-acan', () => { const it = cur(); if (!it) return; if (VIEW === 'con') { toggleOnCon(it); setTimeout(syncActs, 0); return; } if (!window.StelloCanvas) return; if (!window.StelloCanvas.has(it.slug)) { window.StelloCanvas.addAuto(it.slug); App.toast && App.toast('Added to the canvas'); } setTimeout(syncActs, 0); });
+    on('tg-acan', () => { const it = cur(); if (!it) return; if (VIEW === 'con') { toggleOnCon(it); setTimeout(syncActs, 0); return; } if (!window.SenapsoCanvas) return; if (!window.SenapsoCanvas.has(it.slug)) { window.SenapsoCanvas.addAuto(it.slug); App.toast && App.toast('Added to the canvas'); } setTimeout(syncActs, 0); });
     on('tg-ashare', async () => {
       const it = cur(); if (!it || !it.source_url) return;
       try { if (navigator.share) { await navigator.share({ title: it.title || '', url: it.source_url }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
@@ -895,7 +895,7 @@
     on('tg-amore', e => { const it = cur(); if (!it) return; const r = e.currentTarget.getBoundingClientRect(); App.openCardMenu(it.slug, r.left + r.width / 2, r.top, true); });
   }
   function zoomAt(sx, sy, ns) {
-    // zooming in on an open save or the Stello card goes to its full view; zooming out leaves it
+    // zooming in on an open save or the Senapso card goes to its full view; zooming out leaves it
     if (zoomed && !zoomed.full && ns > cam.s * 1.001) { setFull(true); zoomed.entering = true; }
     if (zoomed && zoomed.full) { fullZoom(sx, sy, ns); return; }
     unfill();
@@ -906,7 +906,7 @@
   function clampCam() { if (zoomed) { if (zoomed.full) clampFull(); return; } const b = L.bounds; cam.x = Math.max(b.minX, Math.min(b.maxX, cam.x)); cam.y = Math.max(b.minY, Math.min(b.maxY, cam.y)); }
   // Past an edge or a zoom limit, the canvas stretches (feel.js) while a finger still pulls,
   // then springs back. Not in the detail view: that has its own rules.
-  const Feel = window.StelloFeel;
+  const Feel = window.SenapsoFeel;
   function stretchTo(x, y) {   // x, y: where the centre would be with no edges
     const b = L.bounds;
     cam.x = Feel.clamp(x, b.minX, b.maxX, VW / cam.s); cam.y = Feel.clamp(y, b.minY, b.maxY, VH / cam.s);
@@ -928,11 +928,11 @@
     return true;
   }
   let snapT;
-  function snapFill(delay = 0) {   // the Stello card snaps to fill when it covers 85% of the width
+  function snapFill(delay = 0) {   // the Senapso card snaps to fill when it covers 85% of the width
     clearTimeout(snapT);
     snapT = setTimeout(() => {
       if (zoomed || anim || glideId || ptrs.size) return;
-      if (L.stello && L.HW * cam.s / VW >= .85 && Math.hypot(cam.x, cam.y) < L.HW) { fillStello(); return; }
+      if (L.senapso && L.HW * cam.s / VW >= .85 && Math.hypot(cam.x, cam.y) < L.HW) { fillSenapso(); return; }
       if (COL * cam.s / VW < .85) return;   // a save covering 85% of the width snaps to its full view
       let bi = null, bd = Infinity; for (const i of query(viewRect(0))) { const c = L.cards[i], d = Math.hypot(c.x + c.w / 2 - cam.x, c.y + c.h / 2 - cam.y); if (d < bd) { bd = d; bi = i; } }
       if (bi != null) fillItem(bi);
@@ -951,13 +951,13 @@
 
   // ---------- input ----------
   const ptrs = new Map(); let drag = null, vel = { x: 0, y: 0 }, glideId = null, samples = [], pressT = null;
-  // Hold a save still, then drag: its picture file leaves Stello, into Figma, Mail or the
+  // Hold a save still, then drag: its picture file leaves Senapso, into Figma, Mail or the
   // desktop (Finder basics, Arjun chose hold-then-drag, Dec 6 2026; Apple twin DragOut.swift).
   // A quick drag still pans, or moves the save in Free. Mouse and pen; a finger's hold is the menu.
   const HOLD_MS = 350;
   let holdT = null, holdOut = null;
   const MIME = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml', avif: 'image/avif', heic: 'image/heic' };
-  const fileName = t => { t = String(t || '').replace(/[\\/:?%*|"<>\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim(); return !t || t.startsWith('.') ? 'Stello picture' : t; };
+  const fileName = t => { t = String(t || '').replace(/[\\/:?%*|"<>\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80).trim(); return !t || t.startsWith('.') ? 'Senapso picture' : t; };
   function dragOut(e, c, el) {
     const img = el.querySelector('img'), src = (img && img.currentSrc) || '';
     if (!/^(blob:|https?:)/.test(src) || !img.naturalWidth) return false;
@@ -1000,7 +1000,7 @@
     lastTap = dbl ? { t: 0, el: null } : { t: now, x: e.clientX, y: e.clientY, el };
     if (!dbl) return;
     if (zoomed && zoomed.full) { exitFull(); return; }   // full view: a double tap goes back to the detail view
-    if (el.dataset.hdr) { if (zoomed) zoomOutStello(); else fillStello(); return; }
+    if (el.dataset.hdr) { if (zoomed) zoomOutSenapso(); else fillSenapso(); return; }
     const i = +el.dataset.i;
     if (zoomed && zoomed.i === i) zoomOutItem(); else if (L.cards[i]) fillItem(i);
   }
@@ -1192,7 +1192,7 @@
     cards.forEach(c => { x0 = Math.min(x0, c.x); y0 = Math.min(y0, c.y); x1 = Math.max(x1, c.x + c.w); y1 = Math.max(y1, c.y + c.h); });
     groups.forEach(g => { x0 = Math.min(x0, g.x); y0 = Math.min(y0, g.y - 40); x1 = Math.max(x1, g.x + g.w); y1 = Math.max(y1, g.y + g.h); });
     if (!Number.isFinite(x0)) { x0 = 0; y0 = 0; x1 = 400; y1 = 300; }
-    const name = (SHOW === 'all' ? 'Stello' : showName()) + ' · ' + ({ time: 'Time', kind: 'Kind', free: 'Free' })[arr()];
+    const name = (SHOW === 'all' ? 'Senapso' : showName()) + ' · ' + ({ time: 'Time', kind: 'Kind', free: 'Free' })[arr()];
     const doc = { v: 2, name, cards: cards.map(c => ({ slug: c.slug, x: Math.round(c.x), y: Math.round(c.y) })), groups: groups.filter(g => g.user).map(g => ({ name: g.pills[0], slugs: g.slugs })), links: [], notes: [] };
     const label = id => { const c = bySlug.get(id); return c ? c.item.title || c.item.domain || id : id; };
     const centre = id => { const c = bySlug.get(id); return c ? { x: c.x + c.w / 2, y: c.y + c.h / 2 } : null; };
@@ -1200,7 +1200,7 @@
   }
   function openExport() {
     closeMenu();
-    const F = (window.StelloCanvasExport && StelloCanvasExport.FORMATS) || {};
+    const F = (window.SenapsoCanvasExport && SenapsoCanvasExport.FORMATS) || {};
     xmenu.innerHTML = '<div class="yr">Export</div>' + Object.entries(F).map(([k, v]) => `<button type="button" role="menuitem" data-export="${k}">${esc(v.label)}<span>${esc(v.hint)}</span></button>`).join('');
     xmenu.classList.add('open'); root.querySelector('#tg-exp').setAttribute('aria-expanded', 'true');
     const b = xmenu.querySelector('button'); if (b) b.focus({ preventScroll: true });
@@ -1209,10 +1209,10 @@
   async function exportAs(fmt) {
     closeExport();
     const toast = (A().toast || (t => console.log(t)));
-    if (!window.StelloCanvasExport) { toast('Export is still loading, try again'); return; }
+    if (!window.SenapsoCanvasExport) { toast('Export is still loading, try again'); return; }
     const m = exportModel();
     if (!m.cards.length) { toast('Nothing on the canvas to export yet'); return; }
-    try { await StelloCanvasExport.run(fmt, m, toast); }
+    try { await SenapsoCanvasExport.run(fmt, m, toast); }
     catch (err) { console.error(err); toast('Export failed: ' + (err && err.message || 'unknown error')); }
   }
   function bindExport() {
@@ -1229,7 +1229,7 @@
     // the details panel keeps its keys, except the full view's arrows and Esc
     if (a && a.closest && a.closest('.card-menu')) return;
     if (a && a.closest && a.closest('.panels-container') && !(zoomed && zoomed.i >= 0 && (k === 'ArrowLeft' || k === 'ArrowRight'))) return;
-    if (k === 'Escape') { if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.full) exitFull(); else if (zoomed && zoomed.i >= 0) zoomOutItem(); else if (zoomed) zoomOutStello(); else return; }
+    if (k === 'Escape') { if (menu.classList.contains('open')) closeMenu(); else if (zoomed && zoomed.full) exitFull(); else if (zoomed && zoomed.i >= 0) zoomOutItem(); else if (zoomed) zoomOutSenapso(); else return; }
     else if (menu.classList.contains('open')) return;
     else if (zoomed && zoomed.i >= 0 && (k === 'ArrowLeft' || k === 'ArrowRight')) stepItem(k === 'ArrowLeft' ? -1 : 1);
     else if (zoomed && zoomed.i >= 0 && (k === 'Enter' || k === ' ')) { const it = L.cards[zoomed.i].it; if (App.openSlug() === it.slug) App.closeItem(); else App.openItem(it.slug); setTimeout(syncActs, 0); }
@@ -1248,10 +1248,10 @@
   }
 
   // ---------- jump menu ----------
-  const RES_KEY = 'stello.calendar.resume';
+  const RES_KEY = 'senapso.calendar.resume';
   function noteResume() {
     if (zoomed || anim || !L || VIEW !== 'cal' || SHOW !== 'all') return;
-    if (L.stello && Math.hypot(cam.x, cam.y) < L.HW) return;   // looking at Stello is not a place to resume
+    if (L.senapso && Math.hypot(cam.x, cam.y) < L.HW) return;   // looking at Senapso is not a place to resume
     let best = null, bd = Infinity;
     L.groups.forEach(g => { if (g.k !== 'wk') return; const d = Math.max(0, g.x - cam.x, cam.x - g.x - g.w) + Math.max(0, g.top - cam.y, cam.y - g.bot); if (d < bd) { bd = d; best = g; } });
     if (!best || bd > 2000) return;
@@ -1325,7 +1325,7 @@
   // Show All or a saved view: the same cards, filtered where they stand.
   async function setShow(id) {
     const S = store();
-    // Leaving Cover (the filled Stello card) or an open save: the view shows, and its name on the pill.
+    // Leaving Cover (the filled Senapso card) or an open save: the view shows, and its name on the pill.
     if (zoomed && id !== 'all') { if (zoomed.i >= 0) leaveItem(); else unfill(); }
     if (id !== 'all' && S && S.id() !== id) { conSig = ''; await S.open(id); }
     SHOW = id; localStorage.setItem(SHOW_KEY, id);
@@ -1343,7 +1343,7 @@
   }
   function setArrange(a) {
     ARR = a; localStorage.setItem(ARR_KEY, a);
-    const C = window.StelloCanvas;
+    const C = window.SenapsoCanvas;
     if (a === 'free') { if (C && C.setMode) C.setMode('canvas'); else setView('con'); return; }
     if (VIEW === 'con') { if (C && C.setMode) C.setMode('grid'); else setView(a === 'kind' ? 'kind' : 'cal'); return; }
     setView(a === 'kind' ? 'kind' : 'cal');
@@ -1352,7 +1352,7 @@
     if (coverNext && VIEW === 'cal' && SHOW === 'all') { coverNext = false; goRecent(true); return; }
     if (VIEW === 'con') fitCon(false);
     else if (VIEW === 'kind') fitKind(false);
-    else { cam.s = Math.max(minS(), Math.min(maxS(), cam.s)); if (L.stello) flyTo(0, 0, Math.min(cam.s, outS(hdrRect())), 700); else { const b = L.bounds; flyTo((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, minS(), 700); } }
+    else { cam.s = Math.max(minS(), Math.min(maxS(), cam.s)); if (L.senapso) flyTo(0, 0, Math.min(cam.s, outS(hdrRect())), 700); else { const b = L.bounds; flyTo((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, minS(), 700); } }
   }
   let menuYears = new Map(), subEl = null;
   function openSub(b, focus) {
@@ -1381,7 +1381,7 @@
   function openMenu() { buildMenu.asked = false; buildMenu(); placeMenu(label); const b = menu.querySelector('button[aria-checked="true"], button'); if (b) b.focus({ preventScroll: true }); }
   function openSubMenu() { buildSubMenu(); placeMenu(subPill); const b = menu.querySelector('[aria-current], button'); if (b) b.focus({ preventScroll: true }); }
   function closeMenu() { closeSub(); if (!menu || !menu.classList.contains('open')) return; menu.classList.remove('open'); if (menuOwner) menuOwner.setAttribute('aria-expanded', 'false'); menuOwner = null; }
-  // Cover always goes home: All, by time, this year, the Stello card in the middle.
+  // Cover always goes home: All, by time, this year, the Senapso card in the middle.
   let coverNext = false;   // the switch to All by time ends on the filled card
   async function goCover() {
     if (VIEW === 'cal' && SHOW === 'all') { goRecent(true); return; }
@@ -1422,12 +1422,12 @@
   function glow(c) { const i = L.bySlug.get(c.it.slug), r = rendered.get(i); if (r) { r.el.classList.add('glow'); setTimeout(() => r.el.classList.remove('glow'), 900); } }
   function goRecent(fill) {
     if (VIEW === 'kind') { unfill(); fitKind(false); return; }
-    if (VIEW === 'con') { unfill(); if (fill) fillStello(); else flyTo(0, 0, Math.min(cam.s, outS(hdrRect())) || outS(hdrRect()), 700); return; }
+    if (VIEW === 'con') { unfill(); if (fill) fillSenapso(); else flyTo(0, 0, Math.min(cam.s, outS(hdrRect())) || outS(hdrRect()), 700); return; }
     const [hy] = homeWeek();
     if (YEAR !== hy) setYear(hy);
-    if (!L.stello) return;
+    if (!L.senapso) return;
     unfill();
-    if (fill) { fillStello(); return; }
+    if (fill) { fillSenapso(); return; }
     const r = hdrRect(); flyTo(0, 0, Math.min(cam.s, outS(r)) || outS(r), 700);
   }
   function setYear(y) {
@@ -1474,7 +1474,7 @@
     }
     if (newsN) fixed.push(`<button type="button" data-fx="news" aria-pressed="${!!news}">New<span>${newsN}</span></button>`);
     if (App.needsReview) fixed.push(`<button type="button" data-fx="review" aria-pressed="${App.needsReview()}">Needs review</button>`);
-    if (App.offlineOnly && window.StelloOffline) fixed.push(`<button type="button" data-fx="offline" aria-pressed="${App.offlineOnly()}">Available offline</button>`);
+    if (App.offlineOnly && window.SenapsoOffline) fixed.push(`<button type="button" data-fx="offline" aria-pressed="${App.offlineOnly()}">Available offline</button>`);
     if (fixed.length && !q) h += `<div class="sg">${fixed.join('')}</div>`;
     // each group is a button; it opens its tags beside it. A search opens the groups it matches.
     for (const [cat, name] of CATS) {
@@ -1544,7 +1544,7 @@
       App.closeTool();
     });
     addEventListener('resize', placeSugg);
-    document.addEventListener('stello:news', () => { if (sugg.classList.contains('open')) renderSugg(); });
+    document.addEventListener('senapso:news', () => { if (sugg.classList.contains('open')) renderSugg(); });
   }
 
   // ---------- life cycle ----------
@@ -1588,7 +1588,7 @@
   }
   // ---------- Detail view: its pictures ----------
   // The thumbnails live in the Details panel (its first section, app.js); a tap there
-  // shows that picture here (window.StelloCalendar.showPicture).
+  // shows that picture here (window.SenapsoCalendar.showPicture).
   function pictures(it) {
     const imgs = (it.images || []).filter(x => x && x.path);
     return imgs.length ? imgs : it.image_path ? [{ path: it.image_path, is_primary: true, width: it.image_width, height: it.image_height }] : [];
@@ -1608,15 +1608,15 @@
   }
 
   // ---------- Constellation ----------
-  // The calendar's own stage shows a canvas: the same frame, pill, Stello card and
+  // The calendar's own stage shows a canvas: the same frame, pill, Senapso card and
   // edge dot. Switching views moves each save from its calendar spot to its canvas
   // spot. Canvases are stored by canvas.js (projects/*.canvas in the folder + local copies) in
   // its units (cards 274 wide); here they are scaled to the calendar's (200).
-  const store = () => window.StelloCanvas && window.StelloCanvas.store;
+  const store = () => window.SenapsoCanvas && window.SenapsoCanvas.store;
   const K = () => COL / ((store() && store().W) || 274);
   function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   const hdrBox = () => { const b = Lcal || L; return { x: -b.HW / 2 - 40, y: -b.HH / 2 - 40, w: b.HW + 80, h: b.HH + 80 }; };
-  // Loose: on a stretched spiral around Stello, newest closest, uneven gaps so it doesn't read as a grid (prototype).
+  // Loose: on a stretched spiral around Senapso, newest closest, uneven gaps so it doesn't read as a grid (prototype).
   function loosePlace(list, avoid, seed, r0 = 140) {
     const rand = rng(seed), placed = avoid.slice(), out = new Map();
     const asp = Math.max(.6, Math.min(1.6, VW / Math.max(1, VH - botGap())));
@@ -1642,7 +1642,7 @@
     const S = store(); if (!S) return freshCon();
     const cs = S.cards(); if (!cs.length) return { id: S.id(), name: S.name(), pos: new Map(), groups: [], edited: true, off: { x: 0, y: 0 } };
     const k = K(), pos = new Map(cs.map(c => [c.slug, [c.x * k, c.y * k]]));
-    // Saved canvases keep their own layout; when it covers the centre, it shows below Stello.
+    // Saved canvases keep their own layout; when it covers the centre, it shows below Senapso.
     const hb = hdrBox(); let x0 = Infinity, x1 = -Infinity, y0 = Infinity, covered = false;
     pos.forEach(([x, y], slug) => { const it = App.item(slug), h = it ? hOf(it) : COL; x0 = Math.min(x0, x); x1 = Math.max(x1, x + COL); y0 = Math.min(y0, y); if (x < hb.x + hb.w && x + COL > hb.x && y < hb.y + hb.h && y + h > hb.y) covered = true; });
     const off = covered ? { x: Math.round(-(x0 + x1) / 2), y: Math.round(hb.y + hb.h + 80 - y0) } : { x: 0, y: 0 };
@@ -1670,7 +1670,7 @@
     cards.forEach(c => { minX = Math.min(minX, c.x); maxX = Math.max(maxX, c.x + c.w); minY = Math.min(minY, c.y); maxY = Math.max(maxY, c.y + c.h); });
     const hdr = world.querySelector('.tg-hdr');
     hdr.style.cssText = `left:${-HW / 2}px;top:${-HH / 2}px;width:${HW}px;height:${HH}px`;
-    return { HW, HH, stello: true, cards, groups: [], hash: spatial(cards), bySlug: new Map(cards.map((c, i) => [c.it.slug, i])),
+    return { HW, HH, senapso: true, cards, groups: [], hash: spatial(cards), bySlug: new Map(cards.map((c, i) => [c.it.slug, i])),
       bounds: { minX: minX - 1200, maxX: maxX + 1200, minY: minY - 1200, maxY: maxY + 1200 }, members: { minX, maxX, minY, maxY }, count: base.count, con: true };
   }
   function fitCon(instant, ms = 700) {
@@ -1987,7 +1987,7 @@
       fitCon(false, 600); shown = ''; scheduleLabel(); return;
     }
     if (!S) return;
-    if (a === 'del') { if (!confirm(`Delete the view “${CON.name}”? Its saves stay in Stello.`)) return; conSig = ''; await S.remove_(); SHOW = 'all'; localStorage.setItem(SHOW_KEY, 'all'); setArrange('time'); }
+    if (a === 'del') { if (!confirm(`Delete the view “${CON.name}”? Its saves stay in Senapso.`)) return; conSig = ''; await S.remove_(); SHOW = 'all'; localStorage.setItem(SHOW_KEY, 'all'); setArrange('time'); }
   }
 
   function setActive(on) {
@@ -2017,7 +2017,7 @@
       updateMatch();
       if (VIEW === 'con') fitCon(true);
       else if (VIEW === 'kind') fitKind(true);
-      else if (L.stello && SHOW === 'all') fillStello(true); else { cam.s = minS(); apply(); }
+      else if (L.senapso && SHOW === 'all') fillSenapso(true); else { cam.s = minS(); apply(); }
       const restored = App.openSlug && App.openSlug();
       if (!openFromURL(true) && restored) { const i = L.bySlug.get(restored); if (i != null) fillItem(i, true); }
       addEventListener('popstate', () => { if (active) openFromURL(false); });
@@ -2030,10 +2030,10 @@
   function wantActive() { return true; }
   const wantView = () => html.classList.contains('view-con') ? 'con' : 'cal';
   function init() {
-    App = window.StelloApp; if (!App) return;
+    App = window.SenapsoApp; if (!App) return;
     setActive(wantActive());
     new MutationObserver(() => { setActive(wantActive()); if (active && YEAR != null) { const w = wantView(); if (w === 'con' && VIEW !== 'con') setView('con'); else if (w !== 'con' && VIEW === 'con') setView(ARR === 'kind' ? 'kind' : 'cal'); } }).observe(html, { attributes: true, attributeFilter: ['class'] });
-    document.addEventListener('stello:canvas', () => {
+    document.addEventListener('senapso:canvas', () => {
       if (!active || (drag && drag.card)) return;
       if (VIEW === 'con') { reloadCon(); return; }
       if (SHOW === 'all') return;
@@ -2041,25 +2041,25 @@
       // The view's saves arrived (or changed): open on a year that holds them.
       if (SHOWSET && SHOWSET.size !== before) { pickYear(); clearCards(); layout(); renderGroups(); apply(); shown = ''; scheduleLabel(); }
     });
-    document.addEventListener('stello:canvas-focus', e => { const slug = e.detail && e.detail.slug; if (!slug) return; const go = () => { const i = L.bySlug.get(slug); if (i != null) { const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); } }; if (VIEW !== 'con') { html.classList.add('view-con'); setTimeout(go, 760); } else go(); });
-    document.addEventListener('stello:results', () => { clearTimeout(relayT); relayT = setTimeout(() => relayout(true), 120); });
-    document.addEventListener('stello:themechange', () => { if (active && painting) render(); });
-    document.addEventListener('stello:selection', () => { if (active) paintSelected(); });
-    document.addEventListener('stello:loaded', () => { if (active && L) drawOverlay(); });
+    document.addEventListener('senapso:canvas-focus', e => { const slug = e.detail && e.detail.slug; if (!slug) return; const go = () => { const i = L.bySlug.get(slug); if (i != null) { const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); } }; if (VIEW !== 'con') { html.classList.add('view-con'); setTimeout(go, 760); } else go(); });
+    document.addEventListener('senapso:results', () => { clearTimeout(relayT); relayT = setTimeout(() => relayout(true), 120); });
+    document.addEventListener('senapso:themechange', () => { if (active && painting) render(); });
+    document.addEventListener('senapso:selection', () => { if (active) paintSelected(); });
+    document.addEventListener('senapso:loaded', () => { if (active && L) drawOverlay(); });
     let rz;
     const onResize = () => { clearTimeout(rz); rz = setTimeout(() => { if (!active) return; const z = zoomed; measure(); placeFrame(); if (z && z.i >= 0) { refit(); syncActs(); return; } clearCards(); layout(); renderGroups(); if (z) refit(); else { clampCam(); apply(); } }, 120); };
     addEventListener('resize', onResize);
     const pc = document.getElementById('panels-container');
     if (pc && window.ResizeObserver) new ResizeObserver(onResize).observe(pc);
-    setInterval(() => {   // taglines in the Stello card, one every 4 s
+    setInterval(() => {   // taglines in the Senapso card, one every 4 s
       if (!active) return;
       const otg = ov.querySelector('.tg-otg'); if (otg.style.display === 'none') return;
       const next = () => { tagI = (tagI + 1) % TAGS.length; otg.textContent = TAGS[tagI]; };
       if (RM) { next(); return; }
       otg.classList.add('out'); setTimeout(() => { next(); otg.classList.remove('out'); }, 400);
     }, 4000);
-    window.StelloCalendar = { showPicture: showPictureBySlug, shownPath: slug => { const p = zoomed && zoomed.i >= 0 && zoomed.slug === slug && shownImg.get(slug); return p ? p.path : null; }, _debug: () => ({ L, cam, rendered: rendered.size, painting }), openItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; fillItem(i); return true; }, closeItem: () => zoomOutItem(), showView: id => setShow(id), flyToItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); return true; }, active: () => active };
+    window.SenapsoCalendar = { showPicture: showPictureBySlug, shownPath: slug => { const p = zoomed && zoomed.i >= 0 && zoomed.slug === slug && shownImg.get(slug); return p ? p.path : null; }, _debug: () => ({ L, cam, rendered: rendered.size, painting }), openItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; fillItem(i); return true; }, closeItem: () => zoomOutItem(), showView: id => setShow(id), flyToItem: slug => { const i = L && L.bySlug.get(slug); if (i == null) return false; const c = L.cards[i]; unfill(); flyTo(c.x + c.w / 2, c.y + c.h / 2, outS(c), 700, () => glow(c)); return true; }, active: () => active };
   }
-  if (window.StelloApp) init();
-  else document.addEventListener('stello:ready', init, { once: true });
+  if (window.SenapsoApp) init();
+  else document.addEventListener('senapso:ready', init, { once: true });
 })();

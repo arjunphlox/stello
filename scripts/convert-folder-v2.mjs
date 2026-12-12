@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * One-time conversion of a v1 Stello folder to format v2 (src/lib/folder-v2.js).
+ * One-time conversion of a v1 Senapso folder to format v2 (src/lib/folder-v2.js).
  *
  *   node scripts/convert-folder-v2.mjs --dir "<folder>"            trial: writes to a temp folder, changes nothing
  *   node scripts/convert-folder-v2.mjs --dir "<folder>" --out <d>  trial into <d>
  *   node scripts/convert-folder-v2.mjs --dir "<folder>" --apply    convert the folder in place
  *
- * --apply moves the v1 item files and canvases into <folder>/.stello-v1/ (a backup,
+ * --apply moves the v1 item files and canvases into <folder>/.senapso-v1/ (a backup,
  * nothing is deleted), writes items/<YYYY>/<MM>/, people/, places/,
- * rewrites canvases to the new paths and sets stello.json to version 2.
+ * rewrites canvases to the new paths and sets senapso.json to version 2.
  * media/ is not touched: image paths are rewritten, the files stay where they are.
  * It refuses to run if any check fails, or if the folder is already v2.
  */
@@ -22,13 +22,13 @@ const args = parseArgs(process.argv.slice(2));
 if (!args.dir) die('Pass --dir "<folder>".');
 const DIR = resolve(String(args.dir).replace(/^~(?=$|\/)/, homedir()));
 const APPLY = !!args.apply;
-const OUT = APPLY ? DIR : resolve(String(args.out || join(tmpdir(), `stello-v2-trial-${Date.now()}`)).replace(/^~(?=$|\/)/, homedir()));
+const OUT = APPLY ? DIR : resolve(String(args.out || join(tmpdir(), `senapso-v2-trial-${Date.now()}`)).replace(/^~(?=$|\/)/, homedir()));
 const t0 = Date.now();
 
 main().catch((e) => die(e && e.stack || String(e)));
 
 async function main() {
-  const infoPath = join(DIR, 'stello.json');
+  const infoPath = join(DIR, 'senapso.json');
   const info = existsSync(infoPath) ? JSON.parse(await readFile(infoPath, 'utf8')) : {};
   if (Number(info.version) >= FORMAT_VERSION_2) die(`${DIR} is already format v${info.version}.`);
 
@@ -60,29 +60,29 @@ async function main() {
 
   if (APPLY) {
     // 1. Back up v1 item files and canvases (move, so nothing is stored twice in the live tree).
-    const backup = join(DIR, '.stello-v1');
+    const backup = join(DIR, '.senapso-v1');
     for (const { path } of files) await move(join(DIR, path), join(backup, path));
     for (const n of canvases) await move(join(DIR, 'projects', n), join(backup, 'projects', n));
-    if (existsSync(infoPath)) await move(infoPath, join(backup, 'stello.json'));
+    if (existsSync(infoPath)) await move(infoPath, join(backup, 'senapso.json'));
   }
 
   // 2. Write v2 files.
   const all = [...out.items, ...out.people, ...out.places];
   for (const e of all) await put(join(OUT, e.path), e.text);
-  const src = APPLY ? join(DIR, '.stello-v1', 'projects') : join(DIR, 'projects');
+  const src = APPLY ? join(DIR, '.senapso-v1', 'projects') : join(DIR, 'projects');
   for (const n of canvases) {
     const canvas = JSON.parse(await readFile(join(src, n), 'utf8'));
     await put(join(OUT, 'projects', n), JSON.stringify(remapCanvas(canvas, out.moves), null, 2) + '\n');
   }
   const next = {
     ...info,
-    format: info.format || 'stello-folder',
+    format: info.format || 'senapso-folder',
     version: FORMAT_VERSION_2,
     converted_from_v1_at: new Date().toISOString(),
     layout: LAYOUT_V2,
     counts: { items: out.items.length, people: out.people.length, places: out.places.length, canvases: canvases.length },
   };
-  await put(join(OUT, 'stello.json'), JSON.stringify(next, null, 2) + '\n');
+  await put(join(OUT, 'senapso.json'), JSON.stringify(next, null, 2) + '\n');
   await put(join(OUT, 'conversion-report.json'), JSON.stringify({ ...out.report, missing_media: missingMedia, moves: out.moves }, null, 2) + '\n');
 
   // 3. Read back what was written.

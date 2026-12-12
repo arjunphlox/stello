@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Writes test/fixtures/folder-read.json (inputs + the JS reader's output) and the Swift copy
- * apple/Stello/StelloTests/FolderReadFixtures.swift, so the web reader (src/lib/folder-read.js)
+ * apple/Senapso/SenapsoTests/FolderReadFixtures.swift, so the web reader (src/lib/folder-read.js)
  * and the Mac one (Store/FolderReader.swift) are checked against the same expected results.
  * Run after changing either reader:
  *   node scripts/make-folder-read-fixtures.mjs
@@ -36,7 +36,7 @@ const line = (text, key, value) => text.replace(new RegExp(`^${key}: .*$`, 'm'),
 
 const edits = [];
 const addEdit = (name, text, it = item) => edits.push({ name, item: it, path, entities, text, expect: fileEdits(it, text, { path, entities }) });
-addEdit('the file Stello wrote: nothing changed', file);
+addEdit('the file Senapso wrote: nothing changed', file);
 addEdit('title changed', line(file, 'title', 'Kometa: future fonts'));
 addEdit('summary removed', line(file, 'summary'));
 addEdit('marked for review, kind changed', line(line(file, 'kind', 'website'), 'status', 'active').replace(/^tags:/m, 'review: true\ntags:'));
@@ -50,7 +50,7 @@ addEdit('renamed only (same text): nothing', file);
 
 const fresh = [];
 const addFresh = (name, text, p, modified) => fresh.push({ name, text, path: p, entities, modified, expect: itemFromFile(text, p, { entities, modified }) });
-addFresh('a Stello file Stello did not have', file, 'items/2026/11/kometa-fonts.md', 1795867200000);
+addFresh('a Senapso file Senapso did not have', file, 'items/2026/11/kometa-fonts.md', 1795867200000);
 addFresh('a hand-written file with only an id and a title', '---\nid: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"\ntitle: "Typed by hand"\n---\nSome words.\n', 'Notes/Typed by hand.md', 1795867200000);
 addFresh('a people file is not an item', '---\nid: "person-kometa"\nname: "Kometa"\nkind: "foundry"\n---\n', 'people/kometa.md', 1795867200000);
 
@@ -64,5 +64,5 @@ ${json}
 """#
 }
 `;
-writeFileSync(new URL('../apple/Stello/StelloTests/FolderReadFixtures.swift', import.meta.url), swift);
+writeFileSync(new URL('../apple/Senapso/SenapsoTests/FolderReadFixtures.swift', import.meta.url), swift);
 console.log(`${edits.length} edit cases, ${fresh.length} new-item cases`);

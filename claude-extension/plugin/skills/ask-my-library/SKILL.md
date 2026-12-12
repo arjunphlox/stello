@@ -1,6 +1,6 @@
 ---
 name: ask-my-library
-description: Answer a question from the person's own Stello saves. Use when they ask what they saved, liked or collected about a topic, or ask Claude to find something in Stello.
+description: Answer a question from the person's own Senapso saves. Use when they ask what they saved, liked or collected about a topic, or ask Claude to find something in Senapso.
 ---
 
 1. Call `search_library` with the topic's key words. Try one or two other wordings or a `tag` if the first search finds little.

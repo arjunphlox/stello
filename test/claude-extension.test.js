@@ -1,4 +1,4 @@
-// Stello for Claude (claude-extension/): the read-only tools against a small library folder
+// Senapso for Claude (claude-extension/): the read-only tools against a small library folder
 // written with the same code the apps write with (folder-write.js, folder-canvas.js).
 const test = require('node:test');
 const assert = require('node:assert');
@@ -37,7 +37,7 @@ const ITEMS = [
 async function makeLibrary() {
   const W = await import('../src/lib/folder-write.js');
   const C = await import('../src/lib/folder-canvas.js');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stello-lib-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'senapso-lib-'));
   const write = (rel, text) => {
     fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
     fs.writeFileSync(path.join(dir, rel), text);
@@ -62,7 +62,7 @@ async function makeLibrary() {
       notes: [{ id: 'n1', kind: 'question', text: 'Which reads faster?' }],
     },
   }, (s) => pathOf[s] || null));
-  write('notes/plain.md', 'Just my own note, not a Stello file.');
+  write('notes/plain.md', 'Just my own note, not a Senapso file.');
   write('media/ignored/x.md', '---\nid: "44444444-4444-4444-8444-444444444444"\n---\n');
   return dir;
 }
@@ -164,7 +164,7 @@ test('get_picture sends the cover as an image', async () => {
 test('a missing folder gives a plain message', async () => {
   const { openLibrary } = await import('../claude-extension/server/library.js');
   const T = await import('../claude-extension/server/tools.js');
-  const out = await T.callTool(openLibrary('/nowhere/Stello Library'), 'search_library', {});
+  const out = await T.callTool(openLibrary('/nowhere/Senapso Library'), 'search_library', {});
   assert.ok(out.isError);
-  assert.match(out.content[0].text, /Can't open the Stello Library folder/);
+  assert.match(out.content[0].text, /Can't open the Senapso Library folder/);
 });

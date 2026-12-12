@@ -1,4 +1,4 @@
-// Port of StelloTests/ToolKindTests.swift (display-only kind-line and SwiftData item tests
+// Port of SenapsoTests/ToolKindTests.swift (display-only kind-line and SwiftData item tests
 // stay with the Apple app).
 import { test } from 'node:test';
 import { eq, classify } from './readers-helpers.js';

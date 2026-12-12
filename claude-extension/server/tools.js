@@ -1,7 +1,7 @@
 /**
- * The Stello extension's tools (read only, Dec 11 2026).
+ * The Senapso extension's tools (read only, Dec 11 2026).
  *
- * Same tool names as the old Stello MCP server on the Worker (retired Dec 11 2026), now
+ * Same tool names as the old Senapso MCP server on the Worker (retired Dec 11 2026), now
  * reading the library folder: search_library, get_item, related_items, list_canvases,
  * get_canvas, plus library_stats (counts over time, for insights) and get_picture.
  * Writing tools (new canvas, add, link, note) come in the next step.
@@ -24,8 +24,8 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: fa
 export const TOOLS = [
   {
     name: 'search_library',
-    title: 'Search my Stello library',
-    description: 'Search the saves in the Stello Library by words, kind, tag, colour or date. Every word must match the title, site, author, place, tags, summary or note text. Returns short items, newest-matching first by score.',
+    title: 'Search my Senapso library',
+    description: 'Search the saves in the Senapso Library by words, kind, tag, colour or date. Every word must match the title, site, author, place, tags, summary or note text. Returns short items, newest-matching first by score.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -38,7 +38,7 @@ export const TOOLS = [
         limit: { type: 'integer', minimum: 1, maximum: 100, default: 25 },
       },
     },
-    annotations: { title: 'Search my Stello library', ...readOnly },
+    annotations: { title: 'Search my Senapso library', ...readOnly },
   },
   {
     name: 'get_item',
@@ -57,7 +57,7 @@ export const TOOLS = [
   {
     name: 'related_items',
     title: 'Related saves',
-    description: 'Saves related to one save, with the reasons Stello links them (same colour, style, idea, place, kind or source). Rules only, the same as the hover lines on Stello\'s canvas.',
+    description: 'Saves related to one save, with the reasons Senapso links them (same colour, style, idea, place, kind or source). Rules only, the same as the hover lines on Senapso\'s canvas.',
     inputSchema: {
       type: 'object',
       properties: { slug: { type: 'string' }, limit: { type: 'integer', minimum: 1, maximum: 50, default: 12 } },

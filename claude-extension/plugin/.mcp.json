@@ -1,9 +1,9 @@
 {
   "mcpServers": {
-    "stello-library": {
+    "senapso-library": {
       "command": "node",
       "args": ["${CLAUDE_PLUGIN_ROOT}/server/index.js"],
-      "env": { "STELLO_MCP_MAIN": "1" }
+      "env": { "SENAPSO_MCP_MAIN": "1" }
     }
   }
 }

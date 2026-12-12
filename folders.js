@@ -1,7 +1,7 @@
 /**
- * Stello — folder sources on the web (folder engine plan, section 4b).
+ * Senapso — folder sources on the web (folder engine plan, section 4b).
  *
- * The person adds one or more Stello folders; each is indexed (item id → file
+ * The person adds one or more Senapso folders; each is indexed (item id → file
  * path) so the Settings panel can list the folders and every item's panel can
  * show which folder holds it. The web shows nothing from Cloudflare (Dec 3 2026):
  * every item is read from its file (`parsed`, kept on this browser so a launch reads
@@ -11,18 +11,18 @@
  *   - A new save or an edit writes the item's v2 file (src/lib/folder-write.js,
  *     served as /lib/folder-write.js). An item already in a folder is written to
  *     its main copy (the oldest-added folder holding it). Opening an item never writes.
- *   - A file changed outside Stello since Stello last wrote it is merged, never
+ *   - A file changed outside Senapso since Senapso last wrote it is merged, never
  *     overwritten: tags and links combine, the newer value wins, both notes kept.
  *     Copies of one item in two folders merge the same way into the main copy.
  *   - Delete moves every copy to its own folder's .trash/<day>/; day folders older
  *     than 30 days are cleared on the next read.
- *   - The first time writes are possible on this browser, Stello only records what
+ *   - The first time writes are possible on this browser, Senapso only records what
  *     each item looks like (a baseline), so turning writes on never rewrites the folder.
- *   - Part 3: per folder, asked on Add, Stello also reads the person's own Markdown, text,
+ *   - Part 3: per folder, asked on Add, Senapso also reads the person's own Markdown, text,
  *     CSV, bookmark and link files (src/lib/folder-ingest.js). Each new link becomes a plain
  *     link item, the same id on every device, saved as a Markdown file in that folder. A
  *     link already saved isn't added twice. The source files stay in the folder but don't
- *     show in Stello, and are never written, moved or trashed (`copiesOf` leaves them out).
+ *     show in Senapso, and are never written, moved or trashed (`copiesOf` leaves them out).
  *
  * Folders open through File System Access, so this works in Chrome, Edge and
  * Arc on a computer. Google Drive and Dropbox come in phase 3. Folder handles
@@ -34,7 +34,7 @@
  * pick, Nov 28 2026). Removing a folder only forgets it here: the folder and
  * its files are never touched.
  *
- * Browser: `window.StelloFolders`. Node (tests): `require('./folders')` for
+ * Browser: `window.SenapsoFolders`. Node (tests): `require('./folders')` for
  * the pure helpers.
  */
 (function (root) {
@@ -42,7 +42,7 @@
 
   // ---------------------------------------------------------- pure helpers
 
-  /** Item id from the start of a Stello .md file, or null. Header lines are `key: <json>`. */
+  /** Item id from the start of a Senapso .md file, or null. Header lines are `key: <json>`. */
   function headerId(text) {
     const src = String(text || '');
     if (!/^---\r?\n/.test(src)) return null;
@@ -118,7 +118,7 @@
     return ordered.find((f) => f.takesSaves) || ordered[0] || null;
   }
 
-  /** Folders Stello walks for items; media/ and projects/ hold no items, dot-folders are private. */
+  /** Folders Senapso walks for items; media/ and projects/ hold no items, dot-folders are private. */
   function skipDir(name) {
     return !name || name.startsWith('.') || name === 'media' || name === 'projects' || name === 'node_modules';
   }
@@ -126,8 +126,8 @@
   /**
    * Item id → folders that hold it, in the order the folders were added.
    * `folders` = [{ id, name, addedAt }], `indexes` = { folderId: { files: { path: { id } }, found? } }.
-   * A Stello file is a copy ({ folderId, name, path }); a file of the person's own that
-   * lists the item's link is marked `found: true` (Stello never writes or moves those).
+   * A Senapso file is a copy ({ folderId, name, path }); a file of the person's own that
+   * lists the item's link is marked `found: true` (Senapso never writes or moves those).
    */
   function buildLookup(folders, indexes) {
     const byItem = new Map();
@@ -173,8 +173,8 @@
 
   // ---------------------------------------------------------- IndexedDB
 
-  const DB_NAME = 'stello-folders';
-  // v2 (part 2): `written` = per item what Stello last wrote ({ id, fp, folderId, path, mtime, size }),
+  const DB_NAME = 'senapso-folders';
+  // v2 (part 2): `written` = per item what Senapso last wrote ({ id, fp, folderId, path, mtime, size }),
   // `meta` = small flags ({ id: 'baseline', at }).
   // v3 (Dec 3 2026, nothing from Cloudflare): `parsed` = each item file read into an item
   // ({ id: 'folderId|path', folderId, path, mtime, size, row }), so a reload reads only changed files.
@@ -212,17 +212,17 @@
 
   // ---------------------------------------------------------- state
 
-  // Safari has no folder picker: the Stello Safari extension opens the folders added in the
-  // Stello app instead (folder-bridge.js), and they read and write the same way.
+  // Safari has no folder picker: the Senapso Safari extension opens the folders added in the
+  // Senapso app instead (folder-bridge.js), and they read and write the same way.
   const picker = typeof window.showDirectoryPicker === 'function';
-  const findBridge = () => (window.StelloFolderBridge && window.StelloFolderBridge.present ? window.StelloFolderBridge : null);
+  const findBridge = () => (window.SenapsoFolderBridge && window.SenapsoFolderBridge.present ? window.SenapsoFolderBridge : null);
   let bridge = picker ? null : findBridge();
   let fromApp = !!bridge;
   let supported = picker || fromApp;
   /** Safari: waits up to `ms` for the extension to mark the page (it can come late on iPhone/iPad). */
   async function detect(ms) {
-    if (supported || !window.StelloFolderBridge) return supported;
-    if (await window.StelloFolderBridge.wait(ms)) { bridge = findBridge(); fromApp = !!bridge; supported = fromApp; }
+    if (supported || !window.SenapsoFolderBridge) return supported;
+    if (await window.SenapsoFolderBridge.wait(ms)) { bridge = findBridge(); fromApp = !!bridge; supported = fromApp; }
     return supported;
   }
   let appProblem = null;
@@ -231,7 +231,7 @@
   let lookup = new Map();
   let ready = null;
   const scanning = new Set();
-  // While a folder is being read: paths Stello wrote (entry) or moved away (null) meanwhile.
+  // While a folder is being read: paths Senapso wrote (entry) or moved away (null) meanwhile.
   const duringScan = new Map();
 
   // Items read from their files (the web shows nothing from Cloudflare, Arjun Dec 3 2026).
@@ -243,8 +243,8 @@
   let brokenSig = '';
   function emit() {
     lookup = buildLookup(folders, indexes);
-    // The one rule (folder-show.js): an item shows when a readable Stello file for it is in
-    // an added folder; a Stello file that can't be read shows as a plain card.
+    // The one rule (folder-show.js): an item shows when a readable Senapso file for it is in
+    // an added folder; a Senapso file that can't be read shows as a plain card.
     const next = new Set();
     if (S) for (const it of S.shown(folders, indexes).items) next.add(it.id);
     else for (const [id, locs] of lookup) if (isLibraryId(id) && locs.some((l) => !l.found)) next.add(String(id).toLowerCase());
@@ -252,7 +252,7 @@
     if (next.size !== held.size || [...next].some((id) => !held.has(id)) || bsig !== brokenSig) heldVersion++;
     held = next;
     brokenSig = bsig;
-    document.dispatchEvent(new CustomEvent('stello:folderschange'));
+    document.dispatchEvent(new CustomEvent('senapso:folderschange'));
   }
 
   function load() {
@@ -281,7 +281,7 @@
           for (const r of all || []) if (!parsed.has(r.id)) parsed.set(r.id, r);
           buildMedia();
           itemsVersion++;
-          document.dispatchEvent(new CustomEvent('stello:folderschange'));
+          document.dispatchEvent(new CustomEvent('senapso:folderschange'));
         })).catch((e) => console.warn('[folders] could not read the saved items', e));
         // Re-read folders already allowed (Chrome keeps the grant for installed apps and "Allow on every visit").
         for (const folder of folders) if (folder.status === 'granted') scan(folder.id);
@@ -309,7 +309,7 @@
   }
 
   /**
-   * Safari: the folders are the ones added in the Stello app on this device, in the app's
+   * Safari: the folders are the ones added in the Senapso app on this device, in the app's
    * order (the first takes new saves). One the app no longer has is forgotten here.
    */
   async function appFolders(stored) {
@@ -333,7 +333,7 @@
     return out;
   }
 
-  // Read and write: Stello writes saves, edits and .trash moves (part 2). A folder
+  // Read and write: Senapso writes saves, edits and .trash moves (part 2). A folder
   // allowed read-only in part 1 asks once more.
   async function permission(folder, ask) {
     if (!folder.handle || !folder.handle.queryPermission) return 'missing';
@@ -346,7 +346,7 @@
   function saveFolder(folder) {
     const { status, error, ...rest } = folder;
     // An extension folder's handle is made fresh on each load (it can't be stored).
-    if (rest.handle && rest.handle.stelloExtension) delete rest.handle;
+    if (rest.handle && rest.handle.senapsoExtension) delete rest.handle;
     return put('folders', rest);
   }
 
@@ -396,13 +396,13 @@
   }
 
   let writer = null;
-  /** The shared writer (src/lib/folder-write.js), loaded the first time Stello writes. */
+  /** The shared writer (src/lib/folder-write.js), loaded the first time Senapso writes. */
   function lib() {
     if (!writer) writer = import(new URL('lib/folder-write.js', document.baseURI).href);
     return writer;
   }
   let reader = null;
-  /** The shared reader of Stello files changed outside Stello (src/lib/folder-read.js). */
+  /** The shared reader of Senapso files changed outside Senapso (src/lib/folder-read.js). */
   function readLib() {
     if (!reader) reader = import(new URL('lib/folder-read.js', document.baseURI).href);
     return reader;
@@ -435,15 +435,15 @@
     emit();
     const firstRead = !indexes[folderId];
     const prev = (indexes[folderId] && indexes[folderId].files) || {};
-    // Stello files that changed since the last read: read in full once the library is in
-    // memory (readFiles), for edits made outside Stello and items Stello doesn't have yet.
+    // Senapso files that changed since the last read: read in full once the library is in
+    // memory (readFiles), for edits made outside Senapso and items Senapso doesn't have yet.
     // On a folder's first read only new items are taken, never edits.
     const unread = { ...((indexes[folderId] && indexes[folderId].unread) || {}) };
     const prevFound = (indexes[folderId] && indexes[folderId].found) || {};
     const prevBroken = (indexes[folderId] && indexes[folderId].broken) || {};
     const ingest = !!folder.ingest;
     const files = {};
-    // Stello files that can't be read: they show as plain cards (the one rule, folder-show.js).
+    // Senapso files that can't be read: they show as plain cards (the one rule, folder-show.js).
     const broken = {};
     let R = null;
     try { R = await showLib(); } catch (e) { console.warn('[folders] could not load the show rule', e); }
@@ -472,7 +472,7 @@
           if (!/\.md$/i.test(path)) { maybeFound(path, file); return; }
           const old = prev[path];
           const isEntity = /^(people|places)\//.test(path);
-          // A written note Stello made into an item: still read for the links it lists.
+          // A written note Senapso made into an item: still read for the links it lists.
           const self = ingest && prevFound[path] && prevFound[path].self;
           if (old && old.mtime === file.lastModified && old.size === file.size && !(isEntity && !old.ent)) {
             files[path] = old;
@@ -500,12 +500,12 @@
         } catch (e) {
           // Safari: a file iCloud hasn't brought to this device yet keeps its last known
           // entry (the extension asked iCloud for it), as in the Apple apps.
-          if (e && e.stelloNotDownloaded && prev[path]) { files[path] = prev[path]; return; }
+          if (e && e.senapsoNotDownloaded && prev[path]) { files[path] = prev[path]; return; }
           // One it has never read shows as "Not downloaded yet" and is read again on the
           // next pass (it has no size or time here, so it isn't kept as is).
-          if (e && e.stelloNotDownloaded) waitingOnICloud++;
-          // A Stello file that can't be opened still shows, as a plain card.
-          const kind = R && R.fileKind(path, null, e && e.stelloNotDownloaded ? 'not-downloaded' : undefined);
+          if (e && e.senapsoNotDownloaded) waitingOnICloud++;
+          // A Senapso file that can't be opened still shows, as a plain card.
+          const kind = R && R.fileKind(path, null, e && e.senapsoNotDownloaded ? 'not-downloaded' : undefined);
           if (kind && kind.broken) broken[path] = { reason: kind.broken, modified: 0 };
         }
       }));
@@ -523,7 +523,7 @@
     try {
       await walk(folder.handle, '');
       await flush();
-      // Writes and .trash moves Stello made while the read ran win over what it saw.
+      // Writes and .trash moves Senapso made while the read ran win over what it saw.
       for (const [path, entry] of duringScan.get(folderId) || []) {
         if (entry) files[path] = entry; else delete files[path];
         delete broken[path];
@@ -587,7 +587,7 @@
     await allParsed;   // every item read before, so only changed files are read again
     let changed = 0;
     // For the app (it still sends these on to Cloudflare's copy, which takes web edits until
-    // the copies retire): edits made to a file outside Stello, and items new to Stello.
+    // the copies retire): edits made to a file outside Senapso, and items new to Senapso.
     const edits = [];
     const fresh = [];
     try {
@@ -602,7 +602,7 @@
         const rec = parsed.get(key);
         if (!rec || rec.v !== PARSE_V || rec.mtime !== e.mtime || rec.size !== e.size) todo.push({ key, path, id: String(e.id).toLowerCase() });
       }
-      const show = () => { buildMedia(); itemsVersion++; document.dispatchEvent(new CustomEvent('stello:folderschange')); };
+      const show = () => { buildMedia(); itemsVersion++; document.dispatchEvent(new CustomEvent('senapso:folderschange')); };
       // Safari folders (the extension) read more files per round.
       const step = folder.handle.batchSize || 48;
       // A folder read for the first time on this browser is not news: everything in it would be.
@@ -677,9 +677,9 @@
   // ---------------------------------------------------------- new in the folders
 
   // What arrived in the folders, or was changed there by another app, agent or device,
-  // as this browser found it: id → [found at (ms), 'new' | 'changed']. A file Stello wrote
-  // here, or one whose only change is what Stello keeps up itself (colours, dates), is not news.
-  const NEWS_KEY = 'stello.news';
+  // as this browser found it: id → [found at (ms), 'new' | 'changed']. A file Senapso wrote
+  // here, or one whose only change is what Senapso keeps up itself (colours, dates), is not news.
+  const NEWS_KEY = 'senapso.news';
   const NEWS_CAP = 400;
   function readNews() { try { return JSON.parse(localStorage.getItem(NEWS_KEY)) || {}; } catch { return {}; } }
   function noteNews(list) {
@@ -687,7 +687,7 @@
     for (const [id, how] of list) all[id] = [now, all[id] && all[id][1] === 'new' ? 'new' : how];
     const keep = Object.entries(all).sort((a, b) => b[1][0] - a[1][0]).slice(0, NEWS_CAP);
     try { localStorage.setItem(NEWS_KEY, JSON.stringify(Object.fromEntries(keep))); } catch { /* full: skip */ }
-    document.dispatchEvent(new CustomEvent('stello:news'));
+    document.dispatchEvent(new CustomEvent('senapso:news'));
   }
   /** News found after `since` (ms): [{ id, at, how }], newest first. */
   function news(since = 0) {
@@ -784,7 +784,7 @@
   /**
    * A PDF or video item's own file, for the detail view to page through or play: a File,
    * or null when no added folder holds it (moved away, or no access yet). Looked for in the
-   * folders holding the item's Stello file, oldest-added first.
+   * folders holding the item's Senapso file, oldest-added first.
    */
   async function itemFile(item) {
     const rel = fileOf(item);
@@ -804,7 +804,7 @@
     for (const [k, v] of picUrls) if (!v) picUrls.delete(k);
   }
 
-  // Stello's own writes: read the written files back in a moment (many writes, one read).
+  // Senapso's own writes: read the written files back in a moment (many writes, one read).
   const parseSoon = new Map();
   function queueParse(folderId) {
     clearTimeout(parseSoon.get(folderId));
@@ -836,9 +836,9 @@
   const readAgain = new Set();
 
   /**
-   * Reads the Stello files that changed in a folder since it was last read. A file edited
-   * outside Stello updates its item (only the fields the file changed); a file whose item
-   * Stello doesn't have yet adds it. A file Stello wrote itself changes nothing. Only an
+   * Reads the Senapso files that changed in a folder since it was last read. A file edited
+   * outside Senapso updates its item (only the fields the file changed); a file whose item
+   * Senapso doesn't have yet adds it. A file Senapso wrote itself changes nothing. Only an
    * item's main copy is read: a copy in a later folder merges into it first (mergeCopies).
    */
   async function readFiles(folderId) {
@@ -878,7 +878,7 @@
         }
         delete ix.unread[path];
       }
-      // The app updates its copy and sends the changes on; then Stello records what each
+      // The app updates its copy and sends the changes on; then Senapso records what each
       // file holds, so these items aren't written back to the folder.
       const record = async (list, items) => {
         for (const x of list) {
@@ -957,7 +957,7 @@
           }
           if (!id) {
             id = await I.fileItemId(path);
-            // One whose item was deleted in Stello stays deleted.
+            // One whose item was deleted in Senapso stays deleted.
             const deleted = rec.file && !ids.has(rec.file);
             if (!deleted && !ids.has(id) && !fresh.has(id)) fresh.set(id, I.fileItem(path, { id, modified: rec.mtime, now }));
             if (deleted) id = rec.file;
@@ -984,7 +984,7 @@
           let id = byKey.get(l.key);
           if (!id) {
             id = await I.linkItemId(l.key);
-            // A link this file listed before whose item was deleted in Stello stays deleted.
+            // A link this file listed before whose item was deleted in Senapso stays deleted.
             if (!ids.has(id) && !before.has(l.key) && !fresh.has(id)) fresh.set(id, I.linkChange(l, { id, now }));
           }
           out.push({ key: l.key, id });
@@ -1010,7 +1010,7 @@
         for (const [path, rec] of undo) ix.found[path] = rec;
         throw e;
       }
-      // Written notes get Stello's details at their top, before the grid shows them.
+      // Written notes get Senapso's details at their top, before the grid shows them.
       for (const { path, note, read } of notes) {
         const item = rows.find((x) => x.id === note.id) || host.items().find((x) => x && x.id === note.id);
         if (!item) continue;
@@ -1033,7 +1033,7 @@
   }
 
   /**
-   * Adds Stello's details at the top of a written note, keeping its text and its own
+   * Adds Senapso's details at the top of a written note, keeping its text and its own
    * details. Skipped when the file changed since it was read (the next read tries again).
    */
   async function writeNote(folder, path, note, read, item) {
@@ -1095,7 +1095,7 @@
   function noteIndexed(folderId, path, id, stat) {
     const ix = indexes[folderId] || (indexes[folderId] = { id: folderId, files: {} });
     ix.files[path] = { ...(ix.files[path] || {}), id, mtime: stat.mtime, size: stat.size };
-    if (ix.broken) delete ix.broken[path];   // Stello just wrote a readable file there
+    if (ix.broken) delete ix.broken[path];   // Senapso just wrote a readable file there
     if (duringScan.has(folderId)) duringScan.get(folderId).set(path, ix.files[path]);
     if (isLibraryId(id)) queueParse(folderId);
   }
@@ -1139,10 +1139,10 @@
     }
     const out = W.itemFile(item, { ...ctx, existing });
     let text = out.text;
-    // Notes a merge brought in from outside Stello (D1 doesn't hold them), kept on later writes.
+    // Notes a merge brought in from outside Senapso (D1 doesn't hold them), kept on later writes.
     let extra = null;
     if (existing) {
-      // Overwrite only a file Stello wrote last; anything else changed outside Stello is merged.
+      // Overwrite only a file Senapso wrote last; anything else changed outside Senapso is merged.
       const last = await get('written', item.id);
       const ours = last && last.path === where.path && last.folderId === target.id && last.mtime === current.mtime && last.size === current.size;
       if (!ours) {
@@ -1179,7 +1179,7 @@
   // Items whose change isn't in a folder file yet: a write failed, or no folder could take
   // it (Chrome wants access again). The bottom bar shows a "not saved" pill while any are
   // owed; they're written as soon as a folder can take them. Kept across reloads.
-  const UNSAVED_KEY = 'stello.folders.unsaved';
+  const UNSAVED_KEY = 'senapso.folders.unsaved';
   const unsaved = new Set((() => { try { return JSON.parse(localStorage.getItem(UNSAVED_KEY)) || []; } catch { return []; } })());
   let lastWriteError = null;   // the last write error's name, e.g. NotAllowedError
   function noteUnsaved(id, ok, err) {
@@ -1189,7 +1189,7 @@
     if (!unsaved.size) lastWriteError = null;
     if (had !== unsaved.has(id) || err) {
       try { localStorage.setItem(UNSAVED_KEY, JSON.stringify([...unsaved])); } catch { /* storage full: kept in memory */ }
-      document.dispatchEvent(new CustomEvent('stello:folderschange'));
+      document.dispatchEvent(new CustomEvent('senapso:folderschange'));
     }
   }
 
@@ -1234,7 +1234,7 @@
     return { count: unsaved.size, reason, folderId: folder.id, folderName: folders.length > 1 && !blocked ? null : folder.name };
   }
 
-  /** An item was saved or edited in Stello. Writes it when what a file holds changed. */
+  /** An item was saved or edited in Senapso. Writes it when what a file holds changed. */
   function itemChanged(item) {
     if (!item || !item.id) return Promise.resolve(null);
     // A folder is added but none can take writes right now: owe the change.
@@ -1262,7 +1262,7 @@
   /**
    * The whole library is in memory. The first time writes are possible on this browser this
    * only records each item's fingerprint (nothing is written). After that it writes items
-   * whose fingerprint changed since Stello last saw them (edits made on another device).
+   * whose fingerprint changed since Senapso last saw them (edits made on another device).
    */
   function syncLibrary(items) {
     if (!folders.some(writable)) return Promise.resolve(0);
@@ -1298,7 +1298,7 @@
   /**
    * Copies of one item in two folders: a copy that changed in `changedFolderId` is merged
    * into the main copy (oldest-added folder). A change to the main copy itself pulls
-   * nothing in, so an edit made in Stello is never undone by an older copy elsewhere.
+   * nothing in, so an edit made in Senapso is never undone by an older copy elsewhere.
    */
   function mergeCopies(ids, changedFolderId) {
     return serial(async () => {
@@ -1321,7 +1321,7 @@
         if (text === first.text) continue;
         const stat = await writeFile(main.handle, locs[0].path, text);
         noteIndexed(main.id, locs[0].path, id, stat);
-        // The main copy now holds the other copy's edits: Stello takes them in too.
+        // The main copy now holds the other copy's edits: Senapso takes them in too.
         (indexes[main.id].unread || (indexes[main.id].unread = {}))[locs[0].path] = 1;
         merged++;
       }
@@ -1334,7 +1334,7 @@
     });
   }
 
-  /** Deleted in Stello: every copy goes to its own folder's .trash/<day>/, with its images. */
+  /** Deleted in Senapso: every copy goes to its own folder's .trash/<day>/, with its images. */
   function itemDeleted(itemId) {
     const locs = copiesOf(itemId);
     if (!locs.length) return Promise.resolve(0);
@@ -1355,7 +1355,7 @@
             for (const seg of String(img.file).split('/')) { if (seg === '..') parts.pop(); else if (seg && seg !== '.') parts.push(seg); }
             if (parts[0] === 'media') media.add(parts.join('/'));
           }
-          // A PDF or video item: deleting it in Stello deletes its file too (to .trash, like its pictures).
+          // A PDF or video item: deleting it in Senapso deletes its file too (to .trash, like its pictures).
           const own = copy && copy.header.meta && copy.header.meta.file;
           if (typeof own === 'string' && ownFile(own)) media.add(own);
           await moveFile(folder.handle, l.path, W.trashPath(l.path));
@@ -1379,7 +1379,7 @@
 
   async function pick() {
     try {
-      return await window.showDirectoryPicker({ id: 'stello-folder', mode: 'readwrite' });
+      return await window.showDirectoryPicker({ id: 'senapso-folder', mode: 'readwrite' });
     } catch (e) {
       if (e && e.name === 'AbortError') return null;
       throw e;
@@ -1399,11 +1399,11 @@
 
   /**
    * Add a folder: pick, then `choose(name)` asks what to read from it (resolves true for
-   * "also its other files", false for Stello items only, null to cancel), remember, read.
+   * "also its other files", false for Senapso items only, null to cancel), remember, read.
    * Returns the folder, a clash, or null when cancelled.
    */
   async function add(choose) {
-    if (fromApp) return null;   // Safari: folders are added in the Stello app
+    if (fromApp) return null;   // Safari: folders are added in the Senapso app
     await load();
     const handle = await pick();
     if (!handle) return null;
@@ -1441,7 +1441,7 @@
     return folder;
   }
 
-  /** Remove: Stello forgets the folder and hides its items' folder rows. The folder and files stay as they are. */
+  /** Remove: Senapso forgets the folder and hides its items' folder rows. The folder and files stay as they are. */
   async function remove(folderId) {
     if (fromApp) return;
     await load();
@@ -1490,7 +1490,7 @@
     return (itemId && lookup.get(itemId)) || [];
   }
 
-  /** True when an added folder holds a Stello file for the item: only those show (grid part 1). */
+  /** True when an added folder holds a Senapso file for the item: only those show (grid part 1). */
   function holds(itemId) {
     return !!itemId && held.has(String(itemId).toLowerCase());
   }
@@ -1506,7 +1506,7 @@
   }
 
   /**
-   * Plain cards (the one rule, folder-show.js): Stello files that can't be read, and, when
+   * Plain cards (the one rule, folder-show.js): Senapso files that can't be read, and, when
    * `have` (the ids this browser's library holds) is given, item files whose item it doesn't
    * hold yet. [{ folderId, folderName, path, title, reason, note, modified, id? }]
    */
@@ -1526,7 +1526,7 @@
     return list;
   }
 
-  /** Writes items Stello's copy holds but no folder has into the new-saves folder. */
+  /** Writes items Senapso's copy holds but no folder has into the new-saves folder. */
   function putBack(items) {
     return serial(async () => {
       const W = await lib();
@@ -1540,7 +1540,7 @@
     });
   }
 
-  // Coming back to Stello re-reads the folders, so edits made meanwhile show up.
+  // Coming back to Senapso re-reads the folders, so edits made meanwhile show up.
   let lastFocusRead = 0;
   function readOnReturn() {
     if (document.visibilityState !== 'visible' || Date.now() - lastFocusRead < 20000) return;
@@ -1550,7 +1550,7 @@
   document.addEventListener('visibilitychange', readOnReturn);
   window.addEventListener('focus', readOnReturn);
 
-  /** Only the item's Stello files: the person's own files are never written or moved. */
+  /** Only the item's Senapso files: the person's own files are never written or moved. */
   function copiesOf(itemId) {
     return foldersFor(itemId).filter((l) => !l.found);
   }
@@ -1625,9 +1625,9 @@
   // ---------------------------------------------------------- profile (folder web app, step 3)
 
   // The person's name, designation and photo live in the library folder, shared with the
-  // Apple apps: stello.json `profile: { name, designation, photo }`, photo = a folder-root
-  // path (profile.<ext>). Other keys in stello.json are kept as they are.
-  const INFO = 'stello.json';
+  // Apple apps: senapso.json `profile: { name, designation, photo }`, photo = a folder-root
+  // path (profile.<ext>). Other keys in senapso.json are kept as they are.
+  const INFO = 'senapso.json';
   /** The folder that holds the profile: the new-saves folder, else the first one added. */
   function profileFolder() {
     const f = savesFolder(folders.filter((x) => x.handle));
@@ -1669,13 +1669,13 @@
     return readProfile();
   }
 
-  /** Folder-root path of an item's main Stello file, or null (for JSON Canvas file nodes). */
+  /** Folder-root path of an item's main Senapso file, or null (for JSON Canvas file nodes). */
   function itemPath(itemId) {
     const l = copiesOf(itemId)[0];
     return l ? l.path : null;
   }
 
-  root.StelloFolders = {
+  root.SenapsoFolders = {
     readCanvasFiles, readCanvasFile, writeCanvasFile, trashCanvasFile, canWriteCanvases, itemPath, news,
     get supported() { return supported; }, get fromApp() { return fromApp; }, detect, appProblem: () => appProblem, load, list, add, replace, remove, reconnect, rescan: scan, foldersFor, agoLabel,
     setSavesFolder, itemChanged, itemDeleted, syncLibrary, setLibrary, setIngest,

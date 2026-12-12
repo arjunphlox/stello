@@ -2,7 +2,7 @@
  * Collections are retired (Arjun, Nov 27 2026): kind and tags already organise the
  * library, so each old collection folds into a kind, a place or a tag, or is dropped
  * where an existing kind or tag already says the same thing. The list Arjun approved is
- * /mnt/project-files/stello/collections-mapping.md; this is the same list as data.
+ * /mnt/project-files/senapso/collections-mapping.md; this is the same list as data.
  *
  * Used by the one-time D1 fold (scripts/fold-collections.mjs), the Cosmos import and the
  * folder converter, so a collection label always lands in the same place.

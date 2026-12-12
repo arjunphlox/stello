@@ -1,8 +1,8 @@
 /**
- * The Stello Library folder as the Claude extension sees it (Dec 11 2026).
+ * The Senapso Library folder as the Claude extension sees it (Dec 11 2026).
  *
  * Reads the folder with the same pure code the web app uses (src/lib/folder-read.js,
- * library.js, folder-canvas.js), so Claude sees exactly the items and canvases Stello
+ * library.js, folder-canvas.js), so Claude sees exactly the items and canvases Senapso
  * shows. Files are read once and kept; each call looks at file dates only and reads
  * again just the files that changed, so a 7,888-item library costs one full read.
  *
@@ -15,7 +15,7 @@ import { itemFromFile } from '../../src/lib/folder-read.js';
 import { slimItem, words } from '../../src/lib/library.js';
 import { fromFileText, DIR as CANVAS_DIR, EXT as CANVAS_EXT, LIBRARY_ID } from '../../src/lib/folder-canvas.js';
 
-/** Folders Stello never keeps items in: pictures, the 30-day trash, hidden folders. */
+/** Folders Senapso never keeps items in: pictures, the 30-day trash, hidden folders. */
 const SKIP_DIRS = new Set(['media', '.trash', 'node_modules']);
 /** How many files are read at once. */
 const BATCH = 64;
@@ -95,7 +95,7 @@ function recordOf(change, header, f, root) {
   };
   const slim = slimItem(row);
   delete slim.figma_image;
-  delete slim.stello_url;
+  delete slim.senapso_url;
   delete slim.image;
   const tags = Array.isArray(x.tags) ? x.tags : [];
   return {
@@ -117,7 +117,7 @@ function recordOf(change, header, f, root) {
 
 /**
  * A library folder, read lazily and kept fresh.
- *   const lib = openLibrary('/Users/me/Library/Mobile Documents/com~apple~CloudDocs/Stello Library');
+ *   const lib = openLibrary('/Users/me/Library/Mobile Documents/com~apple~CloudDocs/Senapso Library');
  *   const { items, canvases, entities } = await lib.load();
  */
 export function openLibrary(root) {
@@ -140,7 +140,7 @@ export function openLibrary(root) {
       const st = await fs.stat(root);
       if (!st.isDirectory()) throw new Error('not a folder');
     } catch {
-      throw new Error(`Can't open the Stello Library folder at ${root}. Check the folder in the extension's settings.`);
+      throw new Error(`Can't open the Senapso Library folder at ${root}. Check the folder in the extension's settings.`);
     }
     const { md, canvases } = await walk(root);
     const live = new Set(md.map((f) => f.rel));
@@ -169,7 +169,7 @@ export function openLibrary(root) {
       entitiesKey = key;
     }
 
-    // 2. Items: any .md file whose header id is a Stello item id (people files included).
+    // 2. Items: any .md file whose header id is a Senapso item id (people files included).
     await inBatches(md.filter((f) => !fresh(f) || cache.get(f.rel).item === undefined), async (f) => {
       const had = cache.get(f.rel);
       let text = had && had.mtime === f.mtime && had.size === f.size ? had.text : null;

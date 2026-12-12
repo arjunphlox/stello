@@ -1,4 +1,4 @@
-/* === Stello — App Logic === */
+/* === Senapso — App Logic === */
 
 (function () {
   'use strict';
@@ -91,7 +91,7 @@
   }
   // seenAt: when "New · N" was tapped. Taking the filter off marks everything up to then seen.
   function setNewsFilter(ids, seenAt) {
-    if (!ids && newsFilter && newsFilter.seenAt) localStorage.setItem('stello.news.seen', String(newsFilter.seenAt));
+    if (!ids && newsFilter && newsFilter.seenAt) localStorage.setItem('senapso.news.seen', String(newsFilter.seenAt));
     newsFilter = ids ? { ids: new Set([...ids].map(id => String(id).toLowerCase())), seenAt } : null;
     renderActiveFilters();
     renderGrid();
@@ -178,7 +178,7 @@
   // ones in light. One accent is stored; when it isn't in the current mode's
   // set, that mode's default shows (amber in dark, iris in light).
   const ThemeManager = {
-    STORAGE_KEY: 'stello.theme',
+    STORAGE_KEY: 'senapso.theme',
     defaults: { mode: 'dark', accent: 'amber' },
     ACCENTS: {
       dark: ['amber', 'lime', 'yellow', 'grass', 'cyan', 'orange'],
@@ -241,7 +241,7 @@
           const prefs = this.load();
           if (prefs.mode !== 'system') return;
           this.apply(prefs);
-          document.dispatchEvent(new CustomEvent('stello:themechange'));
+          document.dispatchEvent(new CustomEvent('senapso:themechange'));
         };
         if (this._mql.addEventListener) this._mql.addEventListener('change', onChange);
         else if (this._mql.addListener) this._mql.addListener(onChange);
@@ -328,15 +328,15 @@
     } catch (e) { /* ignore — animation is nice-to-have */ }
 
     // No sign-in (folder web app, step 2, Dec 3 2026): the page opens straight to the folders
-    // this browser has added. There is no Stello account and no server holding items.
+    // this browser has added. There is no Senapso account and no server holding items.
 
     // Items come only from the folders' files (Arjun, Dec 3 2026): nothing is loaded from
     // Cloudflare. Browsers that can't read a folder (Safari, phones, Firefox) show no items
-    // until Safari reads the folder through the Stello Safari extension.
-    const Offline = window.StelloOffline || null;
+    // until Safari reads the folder through the Senapso Safari extension.
+    const Offline = window.SenapsoOffline || null;
     // Safari on iPhone/iPad can add the extension's page script late: give it a moment.
-    if (window.StelloFolders && window.StelloFolders.detect) await window.StelloFolders.detect(2000);
-    const F0 = window.StelloFolders && window.StelloFolders.supported ? window.StelloFolders : null;
+    if (window.SenapsoFolders && window.SenapsoFolders.detect) await window.SenapsoFolders.detect(2000);
+    const F0 = window.SenapsoFolders && window.SenapsoFolders.supported ? window.SenapsoFolders : null;
     if (F0) {
       try { await F0.load(); } catch (err) { console.warn('[folders] load failed', err); }
       slugById = loadSlugs();
@@ -353,16 +353,16 @@
     renderGrid();
     PanelManager.init();
     // Folder sources: load the saved list + index, then keep the open panel's Folder rows current.
-    if (window.StelloFolders && window.StelloFolders.supported) {
-      let shownVersion = window.StelloFolders.heldVersion();
-      let shownState = window.StelloFolders.state();
-      let itemsShown = window.StelloFolders.itemsVersion();
-      document.addEventListener('stello:folderschange', () => {
+    if (window.SenapsoFolders && window.SenapsoFolders.supported) {
+      let shownVersion = window.SenapsoFolders.heldVersion();
+      let shownState = window.SenapsoFolders.state();
+      let itemsShown = window.SenapsoFolders.itemsVersion();
+      document.addEventListener('senapso:folderschange', () => {
         const slug = PanelManager.getOpenSlug();
         if (slug) PanelManager.refreshItem(slug);
         // A file added, changed, moved away or renamed in a folder: the grid follows.
-        const v = window.StelloFolders.heldVersion(), st = window.StelloFolders.state();
-        const iv = window.StelloFolders.itemsVersion();
+        const v = window.SenapsoFolders.heldVersion(), st = window.SenapsoFolders.state();
+        const iv = window.SenapsoFolders.itemsVersion();
         if (v === shownVersion && st === shownState && iv === itemsShown) return;
         shownVersion = v; shownState = st; itemsShown = iv;
         allItems = folderItems();
@@ -381,7 +381,7 @@
     OfflineUI.init();
 
     // The canvas view (canvas.js) reads the library through this small hook.
-    window.StelloApp = {
+    window.SenapsoApp = {
       items: shownItems,
       loading: () => false,
       filtered: () => filteredCache,
@@ -419,21 +419,21 @@
       thumbHTML: canvasThumbHTML,
       pic,
       // A picture's bytes for drawing or export: the folder's file (null when it has none).
-      picFile: (path) => (window.StelloFolders && window.StelloFolders.supported ? window.StelloFolders.picFile(path) : Promise.resolve(null)),
+      picFile: (path) => (window.SenapsoFolders && window.SenapsoFolders.supported ? window.SenapsoFolders.picFile(path) : Promise.resolve(null)),
       glyphSVG: (item) => {
         const g = glyphTileFor(item);
         const isNote = (!item.kind || item.kind === 'link') && !item.source_url;
         const name = g ? g.icon : (isNote ? 'file-text' : (KIND_GLYPH[item.kind] || 'link'));
         return GLYPH_SVG[name] || GLYPH_SVG.link;
       },
-      displayLink: (item) => (item.plain ? '' : window.StelloPanel.displayLink(item)),
+      displayLink: (item) => (item.plain ? '' : window.SenapsoPanel.displayLink(item)),
       visibleTags: (item) => (item.tags || []).filter(t => t.category !== 'color' && t.category !== 'intent' && t.weight >= 0.5),
       toast: (msg, action) => showToast(msg, action),
-      kindLine: (item) => window.StelloPanel.kindLineFor(item),
+      kindLine: (item) => window.SenapsoPanel.kindLineFor(item),
       dominantColor,
       // The grid card's pill, review badge and post badges, for the calendar's screen layer.
       // The full view's thumbnail strip (timegrid.js): set the cover, add a picture.
-      setCover: async (slug, path) => { const u = await postItemUpdate(slug, { primary_image_path: path }); if (u) { PanelManager.refreshItem(slug); document.dispatchEvent(new CustomEvent('stello:results')); } return u; },
+      setCover: async (slug, path) => { const u = await postItemUpdate(slug, { primary_image_path: path }); if (u) { PanelManager.refreshItem(slug); document.dispatchEvent(new CustomEvent('senapso:results')); } return u; },
       addImage: async (slug, file) => {
         const u = await postItemUpdate(slug, { manual_image: file });
         if (u) PanelManager.refreshItem(slug);
@@ -450,9 +450,9 @@
       icon,
       esc: escHtml,
     };
-    document.dispatchEvent(new CustomEvent('stello:ready'));
+    document.dispatchEvent(new CustomEvent('senapso:ready'));
 
-    // The library is what the folders hold. Folder files Stello's index changed since it last
+    // The library is what the folders hold. Folder files Senapso's index changed since it last
     // read them are passed on (an edit made in a text editor shows up here), and folders that
     // turn their other files into items read them now. Nothing is written to the folders on
     // load: the old library-to-folder pass compared Cloudflare's copy with the files.
@@ -464,18 +464,18 @@
         known: (id) => slugById.has(id),   // items this browser has shown before
       });
     }
-    document.dispatchEvent(new CustomEvent('stello:loaded'));
+    document.dispatchEvent(new CustomEvent('senapso:loaded'));
     // No offline picture copies: they came from Cloudflare, and the folder is on this computer.
   }
 
   // --- Items read from folder files (folders.js) ---
   /** Where a picture shows from: the folder's own media file (folders.js `pic`), never Cloudflare. */
-  const pic = (path) => (window.StelloFolders && window.StelloFolders.supported ? window.StelloFolders.pic(path) : path);
+  const pic = (path) => (window.SenapsoFolders && window.SenapsoFolders.supported ? window.SenapsoFolders.pic(path) : path);
   // An item's link name (slug): the file's own `slug` when it has one, else the one this
   // browser has always shown for the id, else the file's name. Links, canvases and saved
   // views use it, so the ids and slugs seen are kept on this browser (nothing from a server).
   let slugById = new Map();
-  const SLUGS_KEY = 'stello.slugs';
+  const SLUGS_KEY = 'senapso.slugs';
   function loadSlugs() {
     try { return new Map(JSON.parse(localStorage.getItem(SLUGS_KEY)) || []); } catch { return new Map(); }
   }
@@ -493,7 +493,7 @@
   const normalizedRows = new WeakMap();
   /** The library: every item the folders hold, from its file. */
   function folderItems() {
-    const F = window.StelloFolders;
+    const F = window.SenapsoFolders;
     if (!F || !F.supported) return [];
     const prev = new Map(allItems.map(i => [String(i.id).toLowerCase(), i]));
     const out = [];
@@ -501,7 +501,7 @@
     for (const { row, fresh } of F.items()) {
       const had = prev.get(row.id);
       seen.add(row.id);
-      // A file Stello just wrote: keep the app's copy until the file is read again.
+      // A file Senapso just wrote: keep the app's copy until the file is read again.
       if (had && !fresh) { out.push(had); continue; }
       const slug = slugFor(row.id, row);
       keepSlug(row.id, slug);
@@ -608,12 +608,12 @@
   }
 
   /**
-   * Stello shows only what's in the added folders (grid part 1, Nov 28 2026): an item shows
-   * when a folder holds its file. Stello's own copy (D1) stays as a safety net for now;
+   * Senapso shows only what's in the added folders (grid part 1, Nov 28 2026): an item shows
+   * when a folder holds its file. Senapso's own copy (D1) stays as a safety net for now;
    * The Folders popover lists anything in it that no folder holds.
    */
   function inFolders(item) {
-    const F = window.StelloFolders;
+    const F = window.SenapsoFolders;
     // Safari and phones can't open folders yet: they show nothing (Arjun, Dec 3 2026),
     // not the Cloudflare copy, until the Safari route lands.
     if (!F || !F.supported) return false;
@@ -621,7 +621,7 @@
   }
 
   /**
-   * Plain cards (folder-only plan step 1, the one rule in src/lib/folder-show.js): a Stello
+   * Plain cards (folder-only plan step 1, the one rule in src/lib/folder-show.js): a Senapso
    * file in a folder that can't be read, or whose item this browser hasn't read yet, still
    * shows, with its file name and a short note, so the count is always the cards shown.
    * They aren't library items: no details panel, no menu, no edits.
@@ -629,7 +629,7 @@
   let plainCache = { key: '', list: [], bySlug: new Map() };
   const fileSlug = (s) => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return 'file-' + (h >>> 0).toString(36); };
   function plainCards() {
-    const F = window.StelloFolders;
+    const F = window.SenapsoFolders;
     if (!F || !F.supported || !F.plainFiles) return [];
     const key = `${F.heldVersion()}:${allItems.length}:${libraryComplete}`;
     if (plainCache.key === key) return plainCache.list;
@@ -662,7 +662,7 @@
     return true;
   }
 
-  /** Files edited outside Stello: their items take the changed fields. Returns id → item. */
+  /** Files edited outside Senapso: their items take the changed fields. Returns id → item. */
   async function applyFolderEdits(changes) {
     const out = new Map();
     const byId = new Map(allItems.map(i => [String(i.id).toLowerCase(), i]));
@@ -685,11 +685,11 @@
     return out;
   }
 
-  /** Stello files in a folder whose items Stello didn't have: into the grid at their dates. */
+  /** Senapso files in a folder whose items Senapso didn't have: into the grid at their dates. */
   async function addItemsFromFiles(changes) {
     const out = new Map();
     for (const c of changes) {
-      // An item Stello has had before keeps its slug (links and canvases use it).
+      // An item Senapso has had before keeps its slug (links and canvases use it).
       let slug = slugFor(c.id, c.fields);
       const taken = itemsBySlug[slug];
       if (taken && String(taken.id).toLowerCase() !== c.id) slug = `${slug}-${c.id.slice(0, 6)}`;
@@ -712,8 +712,8 @@
 
   /** A save or edit: write the item's file in its folder (folders.js decides if anything changed). */
   function folderWrite(item) {
-    if (!item || !window.StelloFolders || !window.StelloFolders.supported) return;
-    window.StelloFolders.itemChanged(item).catch(err => console.warn('[folders] write failed', err));
+    if (!item || !window.SenapsoFolders || !window.SenapsoFolders.supported) return;
+    window.SenapsoFolders.itemChanged(item).catch(err => console.warn('[folders] write failed', err));
   }
 
   function parseJsonField(v, fallback) {
@@ -872,7 +872,7 @@
     for (const t of item.tags || []) parts.push(t.tag);
     for (const sn of item.snippets || []) parts.push(sn && sn.text);
     collectStrings(item.enrichment_candidates && item.enrichment_candidates.reasons, parts);
-    collectStrings(window.StelloPanel.metaOf(item), parts);
+    collectStrings(window.SenapsoPanel.metaOf(item), parts);
     b = parts.filter(Boolean).join(' ').toLowerCase();
     _searchBlobs.set(item, b);
     return b;
@@ -897,7 +897,7 @@
       if (lab && !holdsColour(item, lab)) return false;
       if (newsFilter && !newsFilter.ids.has(String(item.id).toLowerCase())) return false;
       if (needsReviewOnly && !isAwaitingReview(item)) return false;
-      if (offlineOnly && !(window.StelloOffline && StelloOffline.isOffline(item.slug))) return false;
+      if (offlineOnly && !(window.SenapsoOffline && SenapsoOffline.isOffline(item.slug))) return false;
       if (selectedWeek && getWeekKey(item.added_at) !== selectedWeek) return false;
       if (LookAlike.slugs && !LookAlike.slugs.has(item.slug)) return false;
       if (activeTags.length > 0) {
@@ -964,7 +964,7 @@
 
   // ---- Results ----
   // The calendar (timegrid.js) draws the saves; this keeps the filtered list
-  // (`StelloApp.filtered()`) and tells it when the list changes. The old
+  // (`SenapsoApp.filtered()`) and tells it when the list changes. The old
   // masonry grid, its week timeline and pinch zoom were removed once the
   // calendar replaced them (2026-11-30).
   let selectedWeek = null;        // 'YYYY-Wnn' week filter, or null (its pill can still clear it)
@@ -988,7 +988,7 @@
     const openSlug = PanelManager.getOpenSlug();
     syncHighlightsToOpenPanels(openSlug ? [openSlug] : []);
     updateFilterButtonState();
-    document.dispatchEvent(new CustomEvent('stello:results'));
+    document.dispatchEvent(new CustomEvent('senapso:results'));
   }
   /** When the folders hold no items (or none are added), a note over the calendar says why. */
   function showFolderEmptyNote() {
@@ -1006,28 +1006,28 @@
   }
 
   /**
-   * A browser that can't open folders. Safari reads them through the Stello extension (it
-   * comes with the Stello app); Firefox, and Chrome or Edge on iPhone and iPad, can't at all.
+   * A browser that can't open folders. Safari reads them through the Senapso extension (it
+   * comes with the Senapso app); Firefox, and Chrome or Edge on iPhone and iPad, can't at all.
    */
   function unsupportedText() {
     const ua = navigator.userAgent;
     const apple = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
     const safari = /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|FxiOS|EdgiOS|Edg\//.test(ua);
-    if (safari) return 'No items show here because Safari can’t read your Stello folder by itself. Install the Stello app, then turn on the Stello extension (Safari Settings, Extensions) and allow it on this site.';
-    if (apple) return 'This browser can’t open your Stello folder on iPhone or iPad. Open this page in Safari with the Stello app installed, or use the Stello app.';
-    return 'This browser can’t open your Stello folder. Open this page in Chrome or Edge on a computer, or use the Stello app.';
+    if (safari) return 'No items show here because Safari can’t read your Senapso folder by itself. Install the Senapso app, then turn on the Senapso extension (Safari Settings, Extensions) and allow it on this site.';
+    if (apple) return 'This browser can’t open your Senapso folder on iPhone or iPad. Open this page in Safari with the Senapso app installed, or use the Senapso app.';
+    return 'This browser can’t open your Senapso folder. Open this page in Chrome or Edge on a computer, or use the Senapso app.';
   }
 
   /** Why the grid is empty: no folder yet, a browser that can't open folders, or filters. */
   function emptyGridText() {
-    const F = window.StelloFolders;
+    const F = window.SenapsoFolders;
     const st = F ? F.state() : 'unsupported';
     if (st === 'unsupported') return unsupportedText();
-    if (st === 'none' && F.fromApp) return `Safari shows the folders added in the Stello app on this device. Open the app, add your folder there, then come back.${F.appProblem() ? ` (${F.appProblem()})` : ''}`;
-    if (st === 'none') return 'Stello shows the items in your Stello folder. Open it with Add folder, top left. On Windows, iCloud for Windows puts it in iCloud Drive.';
+    if (st === 'none' && F.fromApp) return `Safari shows the folders added in the Senapso app on this device. Open the app, add your folder there, then come back.${F.appProblem() ? ` (${F.appProblem()})` : ''}`;
+    if (st === 'none') return 'Senapso shows the items in your Senapso folder. Open it with Add folder, top left. On Windows, iCloud for Windows puts it in iCloud Drive.';
     if (st === 'reading') return 'Reading your folders…';
     if (isSearchActive() || needsReviewOnly || offlineOnly) return 'No items match your filters.';
-    return 'Your folders hold no Stello items yet.';
+    return 'Your folders hold no Senapso items yet.';
   }
 
   // Older pages streamed in after first paint.
@@ -1092,7 +1092,7 @@
   // video, "GIF", a count for a carousel, "AI" for AI art.
   function postBadgesHTML(item) {
     if (item.kind !== 'post') return '';
-    const m = window.StelloPanel.metaOf(item);
+    const m = window.SenapsoPanel.metaOf(item);
     if (!m) return '';
     const count = m.mediaCount || 0;
     const b = [];
@@ -1154,7 +1154,7 @@
   // Tool / Resource with metadata → its subtype glyph; null for other kinds.
   function glyphTileFor(item) {
     if (item.kind !== 'tool' && item.kind !== 'resource') return null;
-    const m = window.StelloPanel.metaOf(item);
+    const m = window.SenapsoPanel.metaOf(item);
     if (!m) return null;
     const icon = item.kind === 'tool'
       ? (TOOL_GLYPH[m.subtype] || 'globe')
@@ -1186,11 +1186,11 @@
     }
     return solid > 0 && clear / (S * S) >= 0.1 && light / solid >= 0.8;
   }
-  window.stelloCoverLoaded = function (img) { if (needsBackdrop(img)) img.classList.add('see-through'); };
+  window.senapsoCoverLoaded = function (img) { if (needsBackdrop(img)) img.classList.add('see-through'); };
 
   // A cover that fails to load (missing in storage) shows the neutral icon tile, as an
   // imageless card does, never an empty or tinted box.
-  window.stelloCoverFailed = function (img) {
+  window.senapsoCoverFailed = function (img) {
     const area = img.parentElement;
     const card = img.closest('.card');
     if (!area || !card) return;
@@ -1209,11 +1209,11 @@
     const glyphName = glyph ? glyph.icon : (isNote ? 'file-text' : (KIND_GLYPH[item.kind] || 'link'));
     if (item.has_image && item.image_path) {
       const dims = (item.image_width && item.image_height) ? ` width="${item.image_width}" height="${item.image_height}"` : '';
-      return `<img class="card-thumb" src="${escHtml(pic(item.image_path))}" alt=""${dims} loading="lazy" draggable="false" onload="window.stelloCoverLoaded(this)" onerror="this.outerHTML=window.stelloGlyphHTML('${glyphName}')">`;
+      return `<img class="card-thumb" src="${escHtml(pic(item.image_path))}" alt=""${dims} loading="lazy" draggable="false" onload="window.senapsoCoverLoaded(this)" onerror="this.outerHTML=window.senapsoGlyphHTML('${glyphName}')">`;
     }
     return glyphTileHTML(glyphName, 'none');
   }
-  window.stelloGlyphHTML = (name) => glyphTileHTML(name, 'none');
+  window.senapsoGlyphHTML = (name) => glyphTileHTML(name, 'none');
 
   function renderCard(item, idx) {
     let thumbHtml;
@@ -1233,7 +1233,7 @@
       // capture.
       const dims = (item.image_width && item.image_height)
         ? ` width="${item.image_width}" height="${item.image_height}"` : '';
-      thumbHtml = `<img class="card-thumb" src="${escHtml(pic(item.image_path))}" alt=""${dims} loading="lazy" style="view-transition-name:${vtName}" data-glyph="${glyphName}" onload="window.stelloCoverLoaded(this)" onerror="window.stelloCoverFailed && window.stelloCoverFailed(this)">`;
+      thumbHtml = `<img class="card-thumb" src="${escHtml(pic(item.image_path))}" alt=""${dims} loading="lazy" style="view-transition-name:${vtName}" data-glyph="${glyphName}" onload="window.senapsoCoverLoaded(this)" onerror="window.senapsoCoverFailed && window.senapsoCoverFailed(this)">`;
     } else {
       // Every imageless card, text-only ones included (Arjun, 11 Nov 2026): one neutral
       // tile with its dominant category glyph. Link-less notes get a note glyph.
@@ -1241,7 +1241,7 @@
     }
 
     const { urlPill, reviewBadge } = cardChrome(item);
-    const kindLine = window.StelloPanel.kindLineFor(item);
+    const kindLine = window.SenapsoPanel.kindLineFor(item);
 
     const cardClass = (hasImage ? ' card-visual' : ' card-glyph-card') + (GridSelect.has(item.slug) ? ' is-selected' : '');
 
@@ -1269,7 +1269,7 @@
     const pillBg = hasColorTag ? hexToRgba(pillColor, 0.2) : 'rgba(255, 255, 255, 0.2)';
     const pillBgHover = '#ffffff';
     const pillColorHover = hasColorTag ? pillColor : '#1a1a17';
-    const linkLabel = window.StelloPanel.displayLink(item);
+    const linkLabel = window.SenapsoPanel.displayLink(item);
     const urlPill = linkLabel
       ? `<a class="card-url-pill"${item.source_url ? ` href="${escHtml(item.source_url).replace(/"/g, '&quot;')}" target="_blank" rel="noopener"` : ''} style="--pill-bg:${pillBg};--pill-bg-hover:${pillBgHover};--pill-color-hover:${pillColorHover}" onclick="event.stopPropagation()">${escHtml(linkLabel)}</a>`
       : '';
@@ -1300,7 +1300,7 @@
   // Card for card, the same as apple/…/Views/CardSubcards.swift (Arjun's
   // call, 2026-11-07: "exact Mac copy", no web-only extras). The layout and
   // the "every value shows once" rules live in panel-layout.js
-  // (window.StelloPanel); this file only turns its cards into HTML and wires
+  // (window.SenapsoPanel); this file only turns its cards into HTML and wires
   // the few edits the Mac panel allows: set cover, add image, accept /
   // dismiss a why-save suggestion, remove an AI tag, remove a snippet, Enrich.
 
@@ -1308,8 +1308,8 @@
   const panelPreview = { slug: null, path: null };
 
   function panelLayoutFor(item) {
-    const folders = window.StelloFolders ? window.StelloFolders.foldersFor(item.id) : [];
-    return window.StelloPanel.layout(item, { resolveSlug: (s) => !!itemsBySlug[s], folders });
+    const folders = window.SenapsoFolders ? window.SenapsoFolders.foldersFor(item.id) : [];
+    return window.SenapsoPanel.layout(item, { resolveSlug: (s) => !!itemsBySlug[s], folders });
   }
 
   function subCardHTML(title, inner, extraClass) {
@@ -1392,7 +1392,7 @@
   // strip under the picture): thumbnails with a cover dot, Add, and Set as cover when
   // the detail view shows another one. A tap shows that picture in the detail view.
   function shownPicturePath(item) {
-    const cal = window.StelloCalendar && window.StelloCalendar.shownPath && window.StelloCalendar.shownPath(item.slug);
+    const cal = window.SenapsoCalendar && window.SenapsoCalendar.shownPath && window.SenapsoCalendar.shownPath(item.slug);
     return cal || (panelPreview.slug === item.slug ? panelPreview.path : null);
   }
   function picturesCardHTML(item) {
@@ -1497,7 +1497,7 @@
   }
 
   function enrichmentCardsHTML(item, panel) {
-    const S = window.StelloPanel;
+    const S = window.SenapsoPanel;
     const tags = S.visibleTags(item.tags, panel);
     const snippets = S.visibleSnippets(item.snippets, panel);
     const suggestions = whySavedSuggestions(item);
@@ -1557,7 +1557,7 @@
   let viewsListed = false;
   function usedIn(item) {
     const out = [];
-    const S = window.StelloCanvas && window.StelloCanvas.store;
+    const S = window.SenapsoCanvas && window.SenapsoCanvas.store;
     if (S) {
       if (!viewsListed && S.list) {   // each view's saves, read from the folder once per visit
         viewsListed = true;
@@ -1642,7 +1642,7 @@
       const preview = t.closest('.js-preview');
       if (preview) {
         panelPreview.slug = slug; panelPreview.path = preview.dataset.path;
-        if (window.StelloCalendar && window.StelloCalendar.showPicture) window.StelloCalendar.showPicture(slug, preview.dataset.path);
+        if (window.SenapsoCalendar && window.SenapsoCalendar.showPicture) window.SenapsoCalendar.showPicture(slug, preview.dataset.path);
         rerenderPanelBody(bodyEl, item);
         return;
       }
@@ -1660,17 +1660,17 @@
         return;
       }
       const ref = t.closest('.js-open-ref');
-      if (ref) { if (!(window.StelloCalendar && window.StelloCalendar.openItem(ref.dataset.slug))) PanelManager.open(ref.dataset.slug); return; }
+      if (ref) { if (!(window.SenapsoCalendar && window.SenapsoCalendar.openItem(ref.dataset.slug))) PanelManager.open(ref.dataset.slug); return; }
       // Colours: back to the saves, showing those that hold the colour.
       const sw = t.closest('.js-colour');
       if (sw) {
-        if (window.StelloCalendar && window.StelloCalendar.closeItem) window.StelloCalendar.closeItem(); else PanelManager.close();
+        if (window.SenapsoCalendar && window.SenapsoCalendar.closeItem) window.SenapsoCalendar.closeItem(); else PanelManager.close();
         setColourFilter(sw.dataset.hex);
         return;
       }
       const usedView = t.closest('.js-used-view');
       if (usedView) {
-        if (window.StelloCalendar && window.StelloCalendar.showView) window.StelloCalendar.showView(usedView.dataset.view);
+        if (window.SenapsoCalendar && window.SenapsoCalendar.showView) window.SenapsoCalendar.showView(usedView.dataset.view);
         return;
       }
 
@@ -1708,7 +1708,7 @@
         const newest = [...updated.images].reverse().find(i => i.source === 'manual');
         if (newest) {
           panelPreview.slug = slug; panelPreview.path = newest.path;
-          if (window.StelloCalendar && window.StelloCalendar.showPicture) window.StelloCalendar.showPicture(slug, newest.path);
+          if (window.SenapsoCalendar && window.SenapsoCalendar.showPicture) window.SenapsoCalendar.showPicture(slug, newest.path);
         }
         rerenderPanelBody(bodyEl, updated);
       }
@@ -1721,11 +1721,11 @@
   let itemEditLib = null;
   const itemEdit = () => (itemEditLib || (itemEditLib = import(new URL('lib/item-edit.js', document.baseURI).href)));
 
-  /** Stello can save only into a folder this browser can write to. */
+  /** Senapso can save only into a folder this browser can write to. */
   function canSave(quiet) {
-    const F = window.StelloFolders;
+    const F = window.SenapsoFolders;
     const ok = !!(F && F.supported && F.list().length);
-    if (!ok && !quiet) showToast('Add your Stello folder in Settings to save');
+    if (!ok && !quiet) showToast('Add your Senapso folder in Settings to save');
     return ok;
   }
 
@@ -1739,7 +1739,7 @@
     const where = path || localPicturePath(blob);
     let width = null, height = null;
     try { const bmp = await createImageBitmap(blob); width = bmp.width; height = bmp.height; bmp.close(); } catch { /* size unknown */ }
-    window.StelloFolders.putPicture(where, blob);
+    window.SenapsoFolders.putPicture(where, blob);
     return { path: where, width, height };
   }
 
@@ -1777,21 +1777,21 @@
   }
 
   /**
-   * Reads a link with the Save to Stello Chrome extension (web pages can't read other sites
+   * Reads a link with the Save to Senapso Chrome extension (web pages can't read other sites
    * themselves). Returns { read, picture } or null when the extension isn't here or fails.
    */
   function extensionRead(url, timeout = 30000) {
-    if (!document.documentElement.dataset.stelloChrome) return Promise.resolve(null);
+    if (!document.documentElement.dataset.senapsoChrome) return Promise.resolve(null);
     return new Promise((resolve) => {
       const id = 'r' + Math.random().toString(36).slice(2);
       const done = (v) => { clearTimeout(timer); window.removeEventListener('message', on); resolve(v); };
       const timer = setTimeout(() => done(null), timeout);
       function on(e) {
-        if (e.source !== window || !e.data || e.data.stelloReadReply !== id) return;
+        if (e.source !== window || !e.data || e.data.senapsoReadReply !== id) return;
         done(e.data.result || null);
       }
       window.addEventListener('message', on);
-      window.postMessage({ stelloRead: id, url }, location.origin);
+      window.postMessage({ senapsoRead: id, url }, location.origin);
     });
   }
   /** A link read (extension) → { read, picture } with the picture's bytes held; never throws. */
@@ -1822,7 +1822,7 @@
     const item = itemsBySlug[slug];
     if (!item || !canSave()) return;
     if (!item.source_url) { showToast('Only saved links can be enriched'); return; }
-    if (!document.documentElement.dataset.stelloChrome) { showToast('Enrich needs the Save to Stello extension for Chrome'); return; }
+    if (!document.documentElement.dataset.senapsoChrome) { showToast('Enrich needs the Save to Senapso extension for Chrome'); return; }
     showToast('Enriching…');
     const { read, picture } = await readLink(item.source_url);
     if (!read) { showToast('Couldn’t read that page'); return; }
@@ -1851,7 +1851,7 @@
       const gone = idx >= 0 ? allItems[idx] : itemsBySlug[slug];
       if (idx >= 0) allItems.splice(idx, 1);
       delete itemsBySlug[slug];
-      if (gone && window.StelloFolders && window.StelloFolders.supported) window.StelloFolders.itemDeleted(gone.id);
+      if (gone && window.SenapsoFolders && window.SenapsoFolders.supported) window.SenapsoFolders.itemDeleted(gone.id);
       renderStats();
       GridSelect.forget(slug);
       if (!quiet) showToast('Deleted');
@@ -1897,7 +1897,7 @@
 
   // A picture's bytes come from the folder's own file, never from Cloudflare.
   async function fetchBlob(path) {
-    const f = window.StelloFolders && window.StelloFolders.supported ? await window.StelloFolders.picFile(path) : null;
+    const f = window.SenapsoFolders && window.SenapsoFolders.supported ? await window.SenapsoFolders.picFile(path) : null;
     if (!f) throw new Error('No picture in the folder');
     return f;
   }
@@ -2028,14 +2028,14 @@
         $pill.innerHTML = `<span class="offline-dot" aria-hidden="true"></span>Offline · ${escHtml(what)}`;
       } else {
         // Opened from the device copy but the browser says it's online
-        // (network back, or a connection that can't reach Stello): offer the live library.
+        // (network back, or a connection that can't reach Senapso): offer the live library.
         $pill.innerHTML = `<span class="offline-dot is-online" aria-hidden="true"></span>Your saved copy${escHtml(when)} <button type="button" class="offline-refresh">Refresh</button>`;
         $pill.querySelector('.offline-refresh').addEventListener('click', () => location.reload());
       }
     }
 
     async function togglePin(item) {
-      const O = window.StelloOffline;
+      const O = window.SenapsoOffline;
       if (!O) return;
       const on = !O.isPinned(item.slug);
       await O.setPinned(item.slug, on);
@@ -2059,26 +2059,26 @@
     }
 
     function saveSoon() {
-      const O = window.StelloOffline;
+      const O = window.SenapsoOffline;
       if (!O || !libraryComplete || Date.now() - lastSave < SAVE_EVERY_MS) return;
       lastSave = Date.now();
       O.saveLibrary('folder', allItems).catch(() => {});
     }
 
     function init() {
-      const O = window.StelloOffline;
+      const O = window.SenapsoOffline;
       if (!O) return;
       O.loadPins();
       O.registerServiceWorker();
       renderPill();
       window.addEventListener('online', renderPill);
       window.addEventListener('offline', renderPill);
-      window.addEventListener('stello:offline-blocked', () => {
+      window.addEventListener('senapso:offline-blocked', () => {
         if (Date.now() - lastBlockedToast < 4000) return;
         lastBlockedToast = Date.now();
         showToast('You’re offline. Changes need a connection');
       });
-      window.addEventListener('stello:offline-set', () => { if (offlineOnly) renderGrid(); });
+      window.addEventListener('senapso:offline-set', () => { if (offlineOnly) renderGrid(); });
       // Keep the device copy close to what's on screen (edits, new saves).
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveSoon(); });
     }
@@ -2209,7 +2209,7 @@
       const list = [
         { id: 'open', label: 'Open' },
         ...(extra ? [] : [{ id: 'select', label: 'Select' }]),
-        ...(extra ? extra.top || [] : window.StelloCanvas ? [{ id: 'canvas', label: window.StelloCanvas.has(item.slug) ? 'Show on Canvas' : 'Add to Canvas' }] : []),
+        ...(extra ? extra.top || [] : window.SenapsoCanvas ? [{ id: 'canvas', label: window.SenapsoCanvas.has(item.slug) ? 'Show on Canvas' : 'Add to Canvas' }] : []),
         ...(item.look ? [{ id: 'more-like', label: 'More like this' }] : []),
         { id: 'enrich', label: 'Enrich' },
       ];
@@ -2220,8 +2220,8 @@
         { id: 'copy-md', label: 'Copy Details (Markdown)' },
         ...(hasImage ? [{ id: 'copy-image', label: 'Copy Image' }] : []),
       ] });
-      if (window.StelloOffline) {
-        list.push({ id: 'offline', label: StelloOffline.isPinned(item.slug) ? 'Remove Offline Copy' : 'Save Offline' });
+      if (window.SenapsoOffline) {
+        list.push({ id: 'offline', label: SenapsoOffline.isPinned(item.slug) ? 'Remove Offline Copy' : 'Save Offline' });
       }
       list.push({ id: 'download', label: 'Download', sub: [
         { id: 'dl-md', label: 'Download Markdown' },
@@ -2303,7 +2303,7 @@
       switch (action) {
         case 'open': PanelManager.open(item.slug); break;
         case 'select': GridSelect.toggle(item.slug); break;
-        case 'canvas': window.StelloCanvas && window.StelloCanvas.addAuto(item.slug); break;
+        case 'canvas': window.SenapsoCanvas && window.SenapsoCanvas.addAuto(item.slug); break;
         case 'more-like': LookAlike.show(item.slug); break;
         case 'enrich': enrichItem(item.slug); break;
         case 'share': navigator.share({ title: item.title || '', url: item.source_url }).catch(() => {}); break;
@@ -2389,7 +2389,7 @@
     function changed() {
       const on = isOn();
       html.classList.toggle('is-selecting', on);
-      document.dispatchEvent(new CustomEvent('stello:selection'));
+      document.dispatchEvent(new CustomEvent('senapso:selection'));
       if (!$bar) return;
       $bar.parentElement.classList.toggle('is-selecting', on);
       $bar.querySelector('.select-count').textContent = on ? `${selected.size} selected` : '';
@@ -2428,7 +2428,7 @@
       $grid.querySelectorAll('.card.is-selected').forEach(el => el.classList.remove('is-selected'));
       anchor = null;
       changed();
-      document.dispatchEvent(new CustomEvent('stello:selection-cleared'));
+      document.dispatchEvent(new CustomEvent('senapso:selection-cleared'));
     }
     function selectAll() { set(filteredCache.map(i => i.slug)); }
     // Shift-click: everything between the last clicked card and this one, in grid order.
@@ -2570,10 +2570,10 @@
         if (!start || e.pointerId !== start.id) { start = null; return; }
         const s = start; start = null;
         // A hold that didn't travel. Where the canvas owns the hold (phone grid,
-        // split view) it opens the menu itself, through StelloApp.openCardMenu.
+        // split view) it opens the menu itself, through SenapsoApp.openCardMenu.
         if (!held || e.type === 'pointercancel' || !gridVisible()) return;
         held = false;
-        if (window.StelloCanvas && window.StelloCanvas.ownsTouchHold && window.StelloCanvas.ownsTouchHold()) return;
+        if (window.SenapsoCanvas && window.SenapsoCanvas.ownsTouchHold && window.SenapsoCanvas.ownsTouchHold()) return;
         eatNextClick();
         if (navigator.vibrate) navigator.vibrate(8);
         if (isOn()) holdAt(s.slug, e.clientX, e.clientY);
@@ -2645,7 +2645,7 @@
       bindTouchHold();
       bindClicks();
       bindKeys();
-      document.addEventListener('stello:results', prune);
+      document.addEventListener('senapso:results', prune);
       changed();
     }
 
@@ -2672,7 +2672,7 @@
       if (links.length) out.push({ id: 'open-links', label: links.length === 1 ? 'Open Link' : `Open ${links.length} Links` });
       // Side by side: 2 to 4 saves at the same height (Compare in BulkActions).
       if (n >= 2 && n <= Compare.MAX) out.push({ id: 'compare', label: 'Compare Side by Side' });
-      if (window.StelloCanvas) out.push({ id: 'canvas', label: 'Add to Canvas' });
+      if (window.SenapsoCanvas) out.push({ id: 'canvas', label: 'Add to Canvas' });
       out.push({ id: 'tags', label: 'Edit Tags…' });
       if (list.some(isAwaitingReview)) out.push({ id: 'reviewed', label: 'Mark Reviewed' });
       out.push({ divider: true });
@@ -2706,7 +2706,7 @@
         case 'open-links': return openLinks(list.filter(i => i.source_url));
         case 'compare': GridSelect.clear(); return Compare.open(list);
         case 'canvas':
-          if (window.StelloCanvas && window.StelloCanvas.addMany) window.StelloCanvas.addMany(list.map(i => i.slug));
+          if (window.SenapsoCanvas && window.SenapsoCanvas.addMany) window.SenapsoCanvas.addMany(list.map(i => i.slug));
           return;
         case 'tags': return TagEditor.open(() => list.map(i => itemsBySlug[i.slug]).filter(Boolean));
         case 'reviewed': {
@@ -2725,10 +2725,10 @@
           return;
         }
         case 'delete': {
-          const folders = window.StelloFolders && window.StelloFolders.supported && window.StelloFolders.list().length > 0;
+          const folders = window.SenapsoFolders && window.SenapsoFolders.supported && window.SenapsoFolders.list().length > 0;
           const yes = await confirmDialog({
             title: n === 1 ? 'Delete 1 item?' : `Delete ${n} items?`,
-            body: folders ? 'Their files move to the .trash folder inside your Stello folder.' : 'You can’t undo this.',
+            body: folders ? 'Their files move to the .trash folder inside your Senapso folder.' : 'You can’t undo this.',
             ok: 'Delete', danger: true,
           });
           if (!yes) return;
@@ -2748,7 +2748,7 @@
           const w = window.open(i.source_url, '_blank');
           if (w) { try { w.opener = null; } catch (_) {} } else blocked++;
         });
-        if (blocked) showToast(`Your browser stopped ${plural(blocked, 'tab')}. Allow pop-ups for Stello, then try again.`);
+        if (blocked) showToast(`Your browser stopped ${plural(blocked, 'tab')}. Allow pop-ups for Senapso, then try again.`);
       };
       if (list.length <= 12) return go();
       confirmDialog({ title: `Open ${list.length} links?`, body: 'Each one opens in a new tab.', ok: 'Open' }).then(yes => { if (yes) go(); });
@@ -2844,7 +2844,7 @@
     function sizeText(w, h) { return w && h ? `${w} × ${h} px` : ''; }
     function colHTML(item) {
       const pal = paletteOf(item);
-      const src = item.domain || (item.source_url ? window.StelloPanel.displayLink(item) : '');
+      const src = item.domain || (item.source_url ? window.SenapsoPanel.displayLink(item) : '');
       const w = item.image_width, h = item.image_height;
       const picHTML = item.has_image && item.image_path
         ? `<img src="${escAttr(pic(item.image_path))}" alt="" decoding="async" draggable="false"${w && h ? ` width="${w}" height="${h}"` : ''}>`
@@ -2910,7 +2910,7 @@
         if (o) {
           const slug = o.closest('.cmp-col').dataset.slug;
           close();
-          if (!(window.StelloCalendar && window.StelloCalendar.openItem(slug))) PanelManager.open(slug);
+          if (!(window.SenapsoCalendar && window.SenapsoCalendar.openItem(slug))) PanelManager.open(slug);
         }
       });
       document.addEventListener('keydown', onKey, true);
@@ -3027,7 +3027,7 @@
       input.focus();
     }
     document.addEventListener('pointerdown', (e) => { if ($el && !$el.contains(e.target) && !e.target.closest('.select-bar, .card-menu')) close(); });
-    document.addEventListener('stello:selection-cleared', close);
+    document.addEventListener('senapso:selection-cleared', close);
     return { open, close };
   })();
 
@@ -3068,7 +3068,7 @@
   function enqueueForCuration(slug) {
     if (!slug) return;
     // The calendar: a new save lands at the top of today; a toast offers to show it (no panel, no fly)
-    const cal = window.StelloCalendar;
+    const cal = window.SenapsoCalendar;
     if (cal && cal.active && cal.active()) {
       showToast('Saved', { label: 'Show', run: () => { if (!cal.openItem(slug)) PanelManager.open(slug); } });
       return;
@@ -3295,7 +3295,7 @@
         offlineOnly = false;
         LookAlike.clear(false);
         colourFilter = null;
-        if (newsFilter && newsFilter.seenAt) localStorage.setItem('stello.news.seen', String(newsFilter.seenAt));
+        if (newsFilter && newsFilter.seenAt) localStorage.setItem('senapso.news.seen', String(newsFilter.seenAt));
         newsFilter = null;
         syncReviewToggle();
         renderTagDrawer();
@@ -3421,7 +3421,7 @@
   }
 
   // Returns the saved item (or the one you already had), or null. `quiet`: no toast.
-  // The page is read through the Save to Stello Chrome extension when it's installed;
+  // The page is read through the Save to Senapso Chrome extension when it's installed;
   // without it the link is saved with its address, and an Apple app or the extension
   // can fill in the rest later (Enrich).
   async function captureURL(urlStr, quiet) {
@@ -3650,7 +3650,7 @@
   }
 
   // --- Profile (the Mac's UserProfileStore: name, designation, photo) ---
-  // Lives in the library folder's stello.json, shared with the Apple apps.
+  // Lives in the library folder's senapso.json, shared with the Apple apps.
   // The photo replaces the bottom bar's person icon, as on the Mac.
   const ProfileManager = (() => {
     let profile = { name: '', designation: '', avatar_path: null };
@@ -3682,9 +3682,9 @@
       if ($des && document.activeElement !== $des) $des.value = profile.designation || '';
     }
 
-    // The profile lives in the library folder's stello.json (folder web app, step 3), shared
+    // The profile lives in the library folder's senapso.json (folder web app, step 3), shared
     // with the Apple apps; nothing is sent to a server.
-    const F = () => (window.StelloFolders && window.StelloFolders.supported && window.StelloFolders.readProfile ? window.StelloFolders : null);
+    const F = () => (window.SenapsoFolders && window.SenapsoFolders.supported && window.SenapsoFolders.readProfile ? window.SenapsoFolders : null);
     function take(p) {
       if (!p) return false;
       profile = { name: p.name || '', designation: p.designation || '', avatar_path: p.photo || null };
@@ -3698,7 +3698,7 @@
         loaded = read();
         // The folder may open after the page: read the profile once it can be read.
         let had = false;
-        document.addEventListener('stello:folderschange', () => {
+        document.addEventListener('senapso:folderschange', () => {
           const ready = !!(F() && F().list().some(f => f.status === 'granted'));
           if (ready && !had) { had = true; read(); }
         });
@@ -3755,7 +3755,7 @@
   // folder needs attention (no access, can't be read).
   const FolderButton = {
     init() {
-      const $b = document.getElementById('folders-btn'), F = window.StelloFolders;
+      const $b = document.getElementById('folders-btn'), F = window.SenapsoFolders;
       if (!$b) return;
       const paint = () => {
         const rows = F && F.supported ? F.list() : [];
@@ -3765,7 +3765,7 @@
         $b.setAttribute('aria-label', `Folders: ${name}${warn ? ', one needs attention' : ''}`);
         $b.title = rows.map(f => f.name).join(', ') || 'Folders';
       };
-      document.addEventListener('stello:folderschange', paint);
+      document.addEventListener('senapso:folderschange', paint);
       if (F && F.supported) F.load().then(paint); else paint();
     },
   };
@@ -3775,7 +3775,7 @@
   // reason and one fix. Apple twin: UnsavedPill in FolderButton.swift.
   const UnsavedPill = {
     init() {
-      const $w = document.getElementById('unsaved'), F = window.StelloFolders;
+      const $w = document.getElementById('unsaved'), F = window.SenapsoFolders;
       if (!$w || !F || !F.supported || !F.unsaved) return;
       const $b = $w.querySelector('#unsaved-btn'), $pop = $w.querySelector('#unsaved-pop');
       const $title = $pop.querySelector('.unsaved-title'), $why = $pop.querySelector('.unsaved-why'), $fix = $pop.querySelector('.unsaved-fix');
@@ -3792,11 +3792,11 @@
         $b.setAttribute('aria-label', $b.title);
         $title.textContent = `${changes} not saved to ${place}`;
         const name = st.folderName || 'The folder';
-        $why.textContent = st.reason === 'needs-access' ? `This browser needs your OK again to save to ${name}. Stello saves them once you allow it.`
-          : st.reason === 'refused' ? `${name} doesn't let Stello write to it right now. Pick the folder again to give Stello access, and Stello saves them.`
-          : st.reason === 'unreachable' ? `Stello can't reach ${name}. It may have moved. Pick the folder again and Stello saves them.`
-          : st.reason === 'waiting' ? 'Stello saves them as soon as your library has loaded.'
-          : 'Saving to the folder failed. Stello tries again when you come back to it.';
+        $why.textContent = st.reason === 'needs-access' ? `This browser needs your OK again to save to ${name}. Senapso saves them once you allow it.`
+          : st.reason === 'refused' ? `${name} doesn't let Senapso write to it right now. Pick the folder again to give Senapso access, and Senapso saves them.`
+          : st.reason === 'unreachable' ? `Senapso can't reach ${name}. It may have moved. Pick the folder again and Senapso saves them.`
+          : st.reason === 'waiting' ? 'Senapso saves them as soon as your library has loaded.'
+          : 'Saving to the folder failed. Senapso tries again when you come back to it.';
         $fix.textContent = st.reason === 'needs-access' ? 'Allow access' : st.reason === 'error' || st.reason === 'waiting' ? 'Try again' : 'Pick the folder again';
       };
       $b.addEventListener('click', (e) => {
@@ -3814,35 +3814,35 @@
       });
       document.addEventListener('click', (e) => { if (!$w.contains(e.target)) close(); });
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); });
-      document.addEventListener('stello:folderschange', paint);
+      document.addEventListener('senapso:folderschange', paint);
       F.load().then(paint);
     },
   };
 
   // The bottom bar's folder button (one Canvas, Dec 2026) opens this popover: the
-  // folders Stello reads, add / replace / remove. It was a section of Settings.
+  // folders Senapso reads, add / replace / remove. It was a section of Settings.
   function bindFoldersPanel() {
-    // Folders (folder engine plan 4b): the folders Stello reads and writes, with add /
+    // Folders (folder engine plan 4b): the folders Senapso reads and writes, with add /
     // replace / remove and the one that takes new saves. The grid still comes from D1.
     const $panel = document.querySelector('.panel-tool[data-tool="folders"]');
     if (!$panel) return;
     const $folders = $panel.querySelector('.settings-folders');
     if ($folders) {
-      const F = window.StelloFolders;
+      const F = window.SenapsoFolders;
       const $list = $folders.querySelector('.settings-folders-list');
       const $add = $folders.querySelector('.settings-folder-add');
       const $hint = $folders.querySelector('.settings-folders-hint');
-      const TIDY = 'Stello may tidy this folder and add Markdown files and folders to it. Nothing already in it is lost or removed.';
+      const TIDY = 'Senapso may tidy this folder and add Markdown files and folders to it. Nothing already in it is lost or removed.';
       const paint = () => {
-        if (!$folders.isConnected) { document.removeEventListener('stello:folderschange', paint); return; }
+        if (!$folders.isConnected) { document.removeEventListener('senapso:folderschange', paint); return; }
         if (!F || !F.supported) {
           $list.innerHTML = '';
           $add.hidden = true;
-          $hint.textContent = 'Folders open in Chrome, Edge or Arc on a computer, or in Safari with the Stello extension turned on.';
+          $hint.textContent = 'Folders open in Chrome, Edge or Arc on a computer, or in Safari with the Senapso extension turned on.';
           return;
         }
         const rows = F.list();
-        // Safari: the folders come from the Stello app on this device and are changed there.
+        // Safari: the folders come from the Senapso app on this device and are changed there.
         const app = !!F.fromApp;
         $add.hidden = app;
         $list.innerHTML = rows.map(f => {
@@ -3852,9 +3852,9 @@
             : `${(f.count || 0).toLocaleString()} item${f.count === 1 ? '' : 's'} · read ${F.agoLabel(f.scannedAt)}`;
           const saves = f.takesSaves ? '<span class="settings-folder-saves">New saves go here</span>'
             : rows.length > 1 && !app ? '<button type="button" class="settings-folder-action settings-folder-saves-btn" data-act="saves">Use for new saves</button>' : '';
-          // Part 3: per folder, Stello items only or also the person's own files.
-          const reads = app ? '' : `<span class="settings-folder-meta">${f.ingest ? 'Stello items and other files' : 'Stello items only'}</span>
-              <button type="button" class="settings-folder-action settings-folder-saves-btn" data-act="ingest">${f.ingest ? 'Only read Stello items' : 'Also read other files'}</button>`;
+          // Part 3: per folder, Senapso items only or also the person's own files.
+          const reads = app ? '' : `<span class="settings-folder-meta">${f.ingest ? 'Senapso items and other files' : 'Senapso items only'}</span>
+              <button type="button" class="settings-folder-action settings-folder-saves-btn" data-act="ingest">${f.ingest ? 'Only read Senapso items' : 'Also read other files'}</button>`;
           return `<div class="settings-theme-row settings-folder" data-folder="${escAttr(f.id)}">
             <div class="settings-folder-text">
               <span class="settings-folder-name">${escHtml(f.name)}</span>
@@ -3870,14 +3870,14 @@
           </div>`;
         }).join('');
         $hint.textContent = app
-          ? (rows.length ? 'These are the folders added in the Stello app on this device. Add or remove folders there.'
-            : `No folders came from the Stello app on this device. Open the app, add your folder there, then come back.${F.appProblem() ? ` (${F.appProblem()})` : ''}`)
+          ? (rows.length ? 'These are the folders added in the Senapso app on this device. Add or remove folders there.'
+            : `No folders came from the Senapso app on this device. Open the app, add your folder there, then come back.${F.appProblem() ? ` (${F.appProblem()})` : ''}`)
           : rows.length
           ? `${TIDY} Removing a folder only hides it here; its files stay as they are.`
-          : 'Stello shows only the items in the folders you add here, such as iCloud Drive/Stello.';
+          : 'Senapso shows only the items in the folders you add here, such as iCloud Drive/Senapso.';
         paintMissing(rows);
       };
-      // The check (grid part 1): items saved in Stello that none of the folders holds.
+      // The check (grid part 1): items saved in Senapso that none of the folders holds.
       // They don't show in the grid; they can be written back into the new-saves folder.
       const $missing = $folders.querySelector('.settings-folders-missing');
       let missingOpen = false;
@@ -3890,7 +3890,7 @@
         $missing.hidden = !list.length;
         if (!list.length) { $missing.innerHTML = ''; return; }
         const n = list.length.toLocaleString();
-        $missing.innerHTML = `<p class="settings-folders-missing-text">${n} item${list.length === 1 ? ' is' : 's are'} saved in Stello but not in any of these folders, so ${list.length === 1 ? 'it doesn’t' : 'they don’t'} show.</p>
+        $missing.innerHTML = `<p class="settings-folders-missing-text">${n} item${list.length === 1 ? ' is' : 's are'} saved in Senapso but not in any of these folders, so ${list.length === 1 ? 'it doesn’t' : 'they don’t'} show.</p>
           <div class="settings-folders-missing-buttons">
             <button type="button" class="settings-folder-action" data-missing="show">${missingOpen ? 'Hide the list' : 'Show them'}</button>
             ${saves ? `<button type="button" class="settings-folder-action" data-missing="put">Add them to ${escHtml(saves.name)}</button>` : ''}
@@ -3910,16 +3910,16 @@
         else if (r.covered) showToast(`Already covered by ${r.covered.name}`);
         else if (r.covers) showToast(`That folder holds ${r.covers.name}, which is already added`);
       };
-      document.addEventListener('stello:folderschange', paint);
+      document.addEventListener('senapso:folderschange', paint);
       if (F && F.supported) F.load().then(paint); else paint();
-      // Asked once per folder, right after picking it: Stello items only, or also its other files.
+      // Asked once per folder, right after picking it: Senapso items only, or also its other files.
       const OTHER_FILES = 'Markdown, text, CSV, bookmark and link files';
       const chooseReads = (name) => new Promise((resolve) => {
         const $ask = document.createElement('div');
         $ask.className = 'settings-folder-ask';
-        $ask.innerHTML = `<span class="settings-folder-name">What should Stello read from ${escHtml(name)}?</span>
+        $ask.innerHTML = `<span class="settings-folder-name">What should Senapso read from ${escHtml(name)}?</span>
           <div class="settings-actions">
-            <button type="button" class="settings-save" data-reads="items">Stello items only</button>
+            <button type="button" class="settings-save" data-reads="items">Senapso items only</button>
             <button type="button" class="settings-save" data-reads="all">Also its other files</button>
             <button type="button" class="settings-folder-action" data-reads="cancel">Cancel</button>
           </div>
@@ -3951,7 +3951,7 @@
           if (b.dataset.act === 'ingest') {
             const on = !F.list().find(f => f.id === id)?.ingest;
             await F.setIngest(id, on);
-            showToast(on ? 'Reading its other files: their links become items' : 'Stello items only. Items already made stay.');
+            showToast(on ? 'Reading its other files: their links become items' : 'Senapso items only. Items already made stay.');
           }
           if (b.dataset.act === 'replace') {
             const r = await F.replace(id);
@@ -4006,10 +4006,10 @@
       });
     }
     const onThemeChange = () => {
-      if (!$panel.isConnected) { document.removeEventListener('stello:themechange', onThemeChange); return; }
+      if (!$panel.isConnected) { document.removeEventListener('senapso:themechange', onThemeChange); return; }
       renderThemeControls();
     };
-    document.addEventListener('stello:themechange', onThemeChange);
+    document.addEventListener('senapso:themechange', onThemeChange);
 
   }
 
@@ -4023,7 +4023,7 @@
   const PanelManager = (function () {
     const MIN_WIDTH = 360;
     const MAX_WIDTH = 480;
-    const STORAGE_KEY = 'stello.panels';
+    const STORAGE_KEY = 'senapso.panels';
 
     const state = {
       slug: null,         // open item slug, or null
@@ -4285,7 +4285,7 @@
       recordOpen(slug);
     }
 
-    // Revisit tracking, once per item per page load (Apple: StelloStore.recordOpen).
+    // Revisit tracking, once per item per page load (Apple: SenapsoStore.recordOpen).
     const openedThisSession = new Set();
     function recordOpen(slug) {
       if (openedThisSession.has(slug)) return;
@@ -4453,7 +4453,7 @@
       if (el.closest('.import-drop-zone')) return null; // its own handler
       // Links and pictures from Safari or another app land on the canvas where dropped.
       const stage = el.closest('.lc-stage');
-      if (stage && window.StelloCanvas && window.StelloCanvas.addAt) return { kind: 'canvas', el: stage };
+      if (stage && window.SenapsoCanvas && window.SenapsoCanvas.addAt) return { kind: 'canvas', el: stage };
       const strip = el.closest('.panel-item .sub-strip');
       if (strip) return { kind: 'item', slug: PanelManager.getOpenSlug(), el: strip };
       const card = el.closest('.card[data-slug]');
@@ -4514,7 +4514,7 @@
       }));
       const slugs = [...new Set(out.filter(Boolean).map(i => i.slug))].filter(s => itemsBySlug[s]);
       if (!slugs.length) { showToast('Couldn’t save that'); return; }
-      window.StelloCanvas.addAt(slugs, x, y);
+      window.SenapsoCanvas.addAt(slugs, x, y);
     }
 
     // Attach to an existing item (card or panel strip).

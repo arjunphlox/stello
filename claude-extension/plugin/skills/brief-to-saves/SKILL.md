@@ -1,6 +1,6 @@
 ---
 name: brief-to-saves
-description: Pull the person's own Stello saves that fit a project brief and say why each fits. Use when they paste a brief, describe a project, or ask for references or a moodboard from their saves.
+description: Pull the person's own Senapso saves that fit a project brief and say why each fits. Use when they paste a brief, describe a project, or ask for references or a moodboard from their saves.
 ---
 
 1. Read the brief and list its 4 to 8 key ideas: subjects, styles, moods, colours, formats.

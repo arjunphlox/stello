@@ -1,0 +1,231 @@
+import SwiftUI
+import SwiftData
+import Security
+
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+@main
+struct SenapsoApp: App {
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor(SenapsoAppDelegate.self) private var appDelegate
+    #else
+    @UIApplicationDelegateAdaptor(SenapsoAppDelegate.self) private var appDelegate
+    #endif
+
+    let container: ModelContainer
+
+    init() {
+        _ = LaunchClock.start
+        SenapsoFont.registerBundledKarstFonts()
+        Self.applyScreenshotLaunchFixtures()
+
+        // Screenshot runs use a clean in-memory store so CloudKit-synced legacy records
+        // (stale titles / duplicates) don't pollute the captured grid.
+        // Unit tests are hosted by the app: never let a test run open the real iCloud library.
+        #if DEBUG
+        // The 10k scale check needs a store that keeps image bytes on disk like the real
+        // library; an in-memory store holds every cover in RAM and swamps the budget.
+        if ScaleCheck.isEnabled {
+            container = try! SenapsoStore.makeScaleCheckContainer()
+            SenapsoStore.live = container
+            return
+        }
+        #endif
+        if ProcessInfo.processInfo.arguments.contains("-screenshotCleanStore")
+            || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            container = try! SenapsoStore.makeInMemoryContainer()
+            SenapsoStore.live = container
+            return
+        }
+        do {
+            container = try SenapsoStore.makeContainer()
+        } catch {
+            // App Group container unavailable (e.g. entitlement not yet provisioned);
+            // fall back to local store so the app still launches.
+            print("⚠️ App Group container failed (\(error)); falling back to local store")
+            container = try! SenapsoStore.makeLocalContainer()
+        }
+        SenapsoStore.live = container
+        Self.clearOldServerState()
+        LaunchClock.mark("store")
+        if SeedData.oneTimeLaunchWorkDone {
+            SeedData.checkDuplicateSlugsInBackground(container)
+        } else {
+            SeedData.prepareSyncedStore(in: container.mainContext)
+        }
+        LaunchClock.mark("dedupe")
+        _ = SyncChildTracking.install
+        _ = CoverImageCache.watchMemoryPressure
+    }
+
+    /// Once, on the first launch of a build without server code: drop what the old web
+    /// sync, web inbox and one-time move-in left behind (settings and the saved sign-in
+    /// token). Nothing in the library or the folders is touched.
+    private static func clearOldServerState() {
+        let d = UserDefaults.standard
+        let doneKey = "senapso.oldServerCleared.v1"
+        guard !d.bool(forKey: doneKey) else { return }
+        for key in [
+            "webSync.cursor", "webSync.historyToken", "webSync.linked", "webSync.linkedAt",
+            "webInbox.subscribed.v1", "senapso.moveIn.canvases.v2", "senapso.moveIn.items.v1",
+        ] { d.removeObject(forKey: key) }
+        let token: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "com.arjunphlox.Senapso.webSync",
+            kSecUseDataProtectionKeychain as String: true,
+        ]
+        let status = SecItemDelete(token as CFDictionary)
+        // Keep trying on later launches if the keychain is locked (before first unlock).
+        guard status == errSecSuccess || status == errSecItemNotFound else { return }
+        d.set(true, forKey: doneKey)
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            RootView(container: container)
+                // Links and files go to the window that's open (Dec 6 2026: on the Mac a widget
+                // link opened a second window behind, and the one on screen did nothing).
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+        }
+        .handlesExternalEvents(matching: ["*"])
+        #if os(macOS)
+        .defaultSize(width: 1200, height: 800)
+        #endif
+    }
+
+    private static func applyScreenshotLaunchFixtures() {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-screenshotAccentsDark") {
+            UserDefaults.standard.set(ColorMode.dark.rawValue, forKey: ThemeAppearancePreference.storageKey)
+        } else if args.contains("-screenshotAccentsLight") {
+            UserDefaults.standard.set(ColorMode.light.rawValue, forKey: ThemeAppearancePreference.storageKey)
+        }
+        if args.contains("-screenshotUserPrefs") {
+            UserDefaults.standard.set("Arjun", forKey: "profile.name")
+            UserDefaults.standard.set("Designer", forKey: "profile.designation")
+        }
+        if args.contains("-screenshotPanelHalf") {
+            UserDefaults.standard.set(0.5, forKey: "panel.widthFraction")
+        }
+    }
+}
+
+/// Resolves stored appearance preference (`system` / `light` / `dark`) against the device scheme.
+private struct RootView: View {
+    @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.modelContext) private var context
+    @AppStorage(ThemeAppearancePreference.storageKey) private var rawMode: String = ThemeAppearancePreference.defaultMode
+    @AppStorage("theme.accent") private var rawAccent: String = AccentColor.amber.rawValue
+
+    let container: ModelContainer
+    private let enrichmentCoordinator = EnrichmentCoordinator()
+    @State private var libraryWindow: LibraryWindow
+
+    init(container: ModelContainer) {
+        self.container = container
+        _libraryWindow = State(initialValue: LibraryWindow.atLaunch(in: container.mainContext))
+    }
+
+    private var theme: AppTheme {
+        let mode = ThemeAppearancePreference.resolvedColorMode(rawMode: rawMode, systemScheme: systemScheme)
+        let accent = AccentColor.resolved(storedRawValue: rawAccent, for: mode)
+        return AppTheme(mode: mode, accent: accent)
+    }
+
+    var body: some View {
+        ContentView(libraryLimit: libraryWindow.limit)
+            .environment(libraryWindow)
+            .modelContainer(container)
+            .environment(\.appTheme, theme)
+            .environment(\.enrichmentCoordinator, enrichmentCoordinator)
+            .environment(UserProfileStore.shared)
+            .preferredColorScheme(ThemeAppearancePreference.preferredColorScheme(rawMode: rawMode, theme: theme))
+            .onAppear { LaunchClock.mark("first_view") }
+            .onOpenURL { url in
+                // senapso:// links come from the widgets; anything else is a file to import.
+                if WidgetLinks.shared.handle(url) { return }
+                DropImportService.importFileURL(url, context: context, coordinator: enrichmentCoordinator)
+            }
+            // Keep the Home Screen / desktop widgets' cache in step with the library.
+            .task { WidgetCacheWriter.shared.start(container: container) }
+            // Write saves, edits and deletes to the folders in Settings › Folders.
+            .task { FolderWriteObserver.shared.start(container: container) }
+            // Safari extension test: let Senapso in Safari read the folders through this app.
+            .task { SafariBridge.start() }
+            // Saves from Safari (menu, drop shelf, popup) and the share sheet's canvas row.
+            .task { SafariInbox.shared.start(context: container.mainContext, coordinator: enrichmentCoordinator) }
+            // Re-read the folders in Settings › Folders (changed files only).
+            .task { FolderSources.shared.refreshAll() }
+            // Canvases and saved views are files in the folder: read them again.
+            .task { await CanvasStore.shared.syncWithFolder() }
+            #if os(macOS)
+            // On the Mac, switching back from Finder or an editor doesn't change scenePhase:
+            // read the folders again when Senapso comes to the front, and every minute while
+            // it's in front, so edits made in the files show up.
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                FolderSources.shared.refreshAll()
+                Task { await CanvasStore.shared.syncWithFolder() }
+            }
+            .task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(60))
+                    if NSApp.isActive { FolderSources.shared.refreshAll() }
+                }
+            }
+            #endif
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    FolderSources.shared.refreshAll()
+                    Task { await CanvasStore.shared.syncWithFolder() }
+                    SafariBridge.publishBookmarks()
+                    FolderWriteObserver.shared.poke()
+                    SafariInbox.shared.processSoon()
+                }
+                if phase == .background { WidgetCacheWriter.shared.flush() }
+            }
+    }
+}
+
+// MARK: - App delegate
+
+/// Registers for CloudKit silent pushes, so the library's iCloud copy stays current.
+#if os(macOS)
+final class SenapsoAppDelegate: NSObject, NSApplicationDelegate {
+    /// Read before launch finishes, while the launch event is still the current one.
+    private var openedAtLogin = false
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        openedAtLogin = LoginLaunch.launchedAtLogin
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Senapso Dev has no iCloud, so no CloudKit pushes to ask for.
+        if !AppIdentity.isDev { NSApplication.shared.registerForRemoteNotifications() }
+        // The menu bar drop icon. Opened at login, Senapso stays hidden behind it.
+        MenuBarDropZone.shared.install()
+        if openedAtLogin { NSApp.hide(nil) }
+    }
+
+    /// Continuity Camera ("Import from iPhone" in the menu bar icon's menu) asks the app,
+    /// through its delegate, who takes the picture.
+    @objc func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?,
+                              returnType: NSPasteboard.PasteboardType?) -> Any? {
+        MenuBarDropZone.shared.requestor(sendType: sendType, returnType: returnType)
+    }
+}
+#else
+final class SenapsoAppDelegate: NSObject, UIApplicationDelegate {
+    func application(
+        _ application: UIApplication,
+        didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
+    ) -> Bool {
+        if !AppIdentity.isDev { application.registerForRemoteNotifications() }
+        return true
+    }
+}
+#endif

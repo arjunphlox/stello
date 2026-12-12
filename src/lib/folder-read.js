@@ -1,20 +1,20 @@
 /**
- * Reading Stello items back from the files in a folder (grid part 1, Nov 28 2026).
+ * Reading Senapso items back from the files in a folder (grid part 1, Nov 28 2026).
  *
- * Stello shows only what's in the added folders, and an edit made to a file outside
- * Stello (in a text editor, by a script or an agent) shows up in Stello. Pure functions
+ * Senapso shows only what's in the added folders, and an edit made to a file outside
+ * Senapso (in a text editor, by a script or an agent) shows up in Senapso. Pure functions
  * only (no I/O), shared by the web (`folders.js` loads this as /lib/folder-read.js) and
  * the tests. The Mac twin is `Store/FolderReader.swift`; both are checked against the
  * same fixtures (test/fixtures/folder-read.json, `node scripts/make-folder-read-fixtures.mjs`).
  *
- *   fileEdits(item, text, ctx)   an item Stello has + its file → the fields the file changed
+ *   fileEdits(item, text, ctx)   an item Senapso has + its file → the fields the file changed
  *                                (sync API names), or null when the file says the same thing
- *   itemFromFile(text, path, ctx) a file whose item Stello doesn't have yet → that item
+ *   itemFromFile(text, path, ctx) a file whose item Senapso doesn't have yet → that item
  *
- * How an edit is found: Stello works out the file it would write for the item it has
+ * How an edit is found: Senapso works out the file it would write for the item it has
  * (folder-write.js `itemFile`, keeping the file's own path and extras) and compares it,
  * field by field, with the file. Only fields that differ are taken from the file, so a
- * file Stello wrote itself never changes anything.
+ * file Senapso wrote itself never changes anything.
  */
 import { itemFile, readCopy, isLibraryId } from './folder-write.js';
 import { safeName } from './folder-format.js';
@@ -26,7 +26,7 @@ const MAP = [
   ['summary', 'summary'], ['status', 'status'], ['added', 'added_at'], ['review', 'needs_review'],
   ['cover_aspect', 'cover_aspect'], ['meta', 'metadata'], ['snippets', 'snippets'], ['images', 'images'],
 ];
-/** Details Stello keeps up itself; a file is read for them only when the item is new. */
+/** Details Senapso keeps up itself; a file is read for them only when the item is new. */
 const MACHINE = [['analyzed', 'analyzed_at'], ['opened', 'last_opened_at'], ['open_count', 'open_count'], ['enrichment', 'enrichment_status']];
 
 const empty = (v) => v === null || v === undefined || v === '' || v === false ||
@@ -104,8 +104,8 @@ function authorFrom(header, entities) {
 }
 
 /**
- * What a file changed about an item Stello already has.
- *   item  the item (sync API shape) as Stello holds it
+ * What a file changed about an item Senapso already has.
+ *   item  the item (sync API shape) as Senapso holds it
  *   text  the file's text
  *   ctx   { path, entities, paths }  (entities as in folder-write.js itemFile)
  * Returns { fields } with only the changed fields (sync API names), or null.
@@ -143,7 +143,7 @@ export function fileEdits(item, text, ctx = {}) {
 }
 
 /**
- * A file whose item Stello doesn't have yet → that item as a /api/sync/push change
+ * A file whose item Senapso doesn't have yet → that item as a /api/sync/push change
  * ({ id, full: true, fields }), or null when the file isn't a library item.
  * `modified` (ms) stands in for dates the file doesn't give.
  */
