@@ -499,8 +499,7 @@ nonisolated enum FolderIngest {
 
     /// Link key → UUID (SHA-256, version 8), so every device makes the same id for one link.
     static func linkItemID(_ key: String) -> UUID {
-        // Id seed keeps the old name on purpose: every existing item id is made from it.
-        var b = Array(SHA256.hash(data: Data("stello-link\n\(key)".utf8)).prefix(16))
+        var b = Array(SHA256.hash(data: Data("senapso-link\n\(key)".utf8)).prefix(16))
         b[6] = (b[6] & 0x0f) | 0x80
         b[8] = (b[8] & 0x3f) | 0x80
         return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
@@ -594,7 +593,7 @@ extension FolderIngest {
     }
 
     static func noteItemID(_ path: String) -> UUID {
-        var b = Array(SHA256.hash(data: Data("stello-note\n\(path)".utf8)).prefix(16))
+        var b = Array(SHA256.hash(data: Data("senapso-note\n\(path)".utf8)).prefix(16))
         b[6] = (b[6] & 0x0f) | 0x80
         b[8] = (b[8] & 0x3f) | 0x80
         return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))
@@ -762,7 +761,7 @@ extension FolderIngest {
     /// A PDF or video's item id, from its place in the folder when first found (the same on
     /// every device). A renamed or moved file keeps its item: only `meta.file` changes.
     static func fileItemID(_ path: String) -> UUID {
-        var b = Array(SHA256.hash(data: Data("stello-file\n\(path)".utf8)).prefix(16))
+        var b = Array(SHA256.hash(data: Data("senapso-file\n\(path)".utf8)).prefix(16))
         b[6] = (b[6] & 0x0f) | 0x80
         b[8] = (b[8] & 0x3f) | 0x80
         return UUID(uuid: (b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]))

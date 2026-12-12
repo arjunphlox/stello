@@ -411,13 +411,12 @@ async function digestId(text) {
 }
 
 export function linkItemId(key) {
-  // Id seeds keep the old name on purpose: every existing item id is made from them.
-  return digestId(`stello-link\n${key}`);
+  return digestId(`senapso-link\n${key}`);
 }
 
 /** A written note's item id, from its place in the folder (the same on every device). */
 export function noteItemId(path) {
-  return digestId(`stello-note\n${path}`);
+  return digestId(`senapso-note\n${path}`);
 }
 
 /**
@@ -426,7 +425,7 @@ export function noteItemId(path) {
  * size and date and change `meta.file`, never the id.
  */
 export function fileItemId(path) {
-  return digestId(`stello-file\n${path}`);
+  return digestId(`senapso-file\n${path}`);
 }
 
 /** "Future-facing fonts" → "future-facing-fonts-4c9f18". */
