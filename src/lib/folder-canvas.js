@@ -1,5 +1,5 @@
 /**
- * Canvases and saved views as files in the Stello folder (folder-only plan, step 6).
+ * Canvases and saved views as files in the Senapso folder (folder-only plan, step 6).
  *
  * Every canvas (the library canvas and each saved view) is one JSON Canvas file:
  *
@@ -7,14 +7,14 @@
  *
  * JSON Canvas (jsoncanvas.org) is the open format Obsidian and other tools read:
  * cards are `file` nodes pointing at the item files, notes are `text` nodes, groups
- * are `group` nodes, links are edges. The full Stello doc (src/lib/projects.js shape)
- * rides along under `stello`, with the canvas id and a save counter (`rev`):
+ * are `group` nodes, links are edges. The full Senapso doc (src/lib/projects.js shape)
+ * rides along under `senapso`, with the canvas id and a save counter (`rev`):
  *
- *   { nodes, edges, stello: { id, name, rev, updated_at, doc } }
+ *   { nodes, edges, senapso: { id, name, rev, updated_at, doc } }
  *
  * The id, not the file name, says which canvas a file is, so renaming the file in
  * Finder keeps it the same canvas. A card moved in another tool (its node's x/y)
- * wins over the position in `stello.doc`. A plain JSON Canvas with no `stello` block
+ * wins over the position in `senapso.doc`. A plain JSON Canvas with no `senapso` block
  * still opens: its file nodes that point at item files become the cards.
  *
  * Shared with the Apple apps (Canvas/CanvasFile.swift); same cases in
@@ -65,7 +65,7 @@ export function idFromFileName(file) {
 }
 
 /**
- * Stello canvas → file text. `project` = { id, name, rev, updated_at, doc };
+ * Senapso canvas → file text. `project` = { id, name, rev, updated_at, doc };
  * `pathFor(slug)` → the item's file path from the folder root, or null.
  */
 export function toFileText(project, pathFor = () => null) {
@@ -73,7 +73,7 @@ export function toFileText(project, pathFor = () => null) {
   const name = String(project.name || doc.name || (project.id === LIBRARY_ID ? LIBRARY_NAME : '')).slice(0, 200);
   doc.name = name;
   const canvas = canvasToJsonCanvas({ id: project.id, name, rev: project.rev, doc }, pathFor);
-  canvas.stello = {
+  canvas.senapso = {
     id: project.id,
     name,
     rev: Number.isInteger(project.rev) && project.rev > 0 ? project.rev : 1,
@@ -85,7 +85,7 @@ export function toFileText(project, pathFor = () => null) {
 
 /**
  * File text → { id, name, rev, updated_at, doc }, or null when it isn't a JSON Canvas.
- * `file` = its path (for the id and name when the file has no `stello` block);
+ * `file` = its path (for the id and name when the file has no `senapso` block);
  * `slugForPath(path)` → the item slug a file node points at, or null.
  */
 export function fromFileText(text, file, slugForPath = () => null) {
@@ -93,7 +93,7 @@ export function fromFileText(text, file, slugForPath = () => null) {
   try { json = JSON.parse(String(text || '')); } catch { return null; }
   if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
   const nodes = Array.isArray(json.nodes) ? json.nodes.filter((n) => n && typeof n === 'object') : [];
-  const st = json.stello && typeof json.stello === 'object' ? json.stello : null;
+  const st = json.senapso && typeof json.senapso === 'object' ? json.senapso : null;
   const stem = String(file || '').split('/').pop().replace(/\.canvas$/i, '');
   if (!st && !Array.isArray(json.nodes)) return null;
 

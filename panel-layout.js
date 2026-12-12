@@ -1,13 +1,13 @@
 /**
- * Stello — item detail panel layout (web port of the Mac app's panel).
+ * Senapso — item detail panel layout (web port of the Mac app's panel).
  *
- * Mirrors apple/Stello/Stello/Views/CardSubcards.swift (`panelLayout()` +
+ * Mirrors apple/Senapso/Senapso/Views/CardSubcards.swift (`panelLayout()` +
  * `kindPanelInput()`) and PanelDedupe.swift: the same cards, in the same
  * order, with the same labels and the same "every value shows once" rules.
  * Pure data in, card descriptors out — app.js turns them into HTML. Keep the
  * two in step: when the Mac panel gains a row, add it here too.
  *
- * Browser: `window.StelloPanel`. Node (tests): `require('./panel-layout')`.
+ * Browser: `window.SenapsoPanel`. Node (tests): `require('./panel-layout')`.
  */
 (function (root) {
   'use strict';
@@ -1044,5 +1044,5 @@
     formattedPrice, compactCount, weekLabel, toDate, cardKindLine,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
-  else root.StelloPanel = api;
+  else root.SenapsoPanel = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -1,8 +1,8 @@
 /**
  * The engine as one file that runs anywhere: the Apple apps (JavaScriptCore, on the
  * Mac, iPad and iPhone and in the share and Safari extensions), the Chrome extension
- * and any browser. Built into `apple/Stello/Stello/Capture/stello-engine.js` by
- * `npm run build:engine`; it sets `globalThis.StelloEngine`.
+ * and any browser. Built into `apple/Senapso/Senapso/Capture/senapso-engine.js` by
+ * `npm run build:engine`; it sets `globalThis.SenapsoEngine`.
  *
  *   readPage(input)  kind + typed metadata, the same answer /api/classify gives
  *   read(input)      engine read(): a folder-v2 item header (web saves)
@@ -11,7 +11,7 @@
  * Same source and same rules as the Worker, so a link sorts the same everywhere. Rules
  * only, no AI. Network extras (GitHub, Shopify .json, X syndication, Open Library,
  * music lookups) go through `fetch` in a browser, or through the app's own
- * `__stelloNativeGet(url, timeoutMs, headersJSON, callback(status, text, finalURL))`
+ * `__senapsoNativeGet(url, timeoutMs, headersJSON, callback(status, text, finalURL))`
  * when the host provides it (JavaScriptCore has no fetch).
  */
 import './polyfills.js';
@@ -28,7 +28,7 @@ export function nativeNet({ budget = 40 } = {}) {
     const all = { 'User-Agent': BROWSER_UA, ...headers };
     return new Promise((resolve) => {
       try {
-        globalThis.__stelloNativeGet(String(url), timeout, JSON.stringify(all), (status, text, finalURL) => {
+        globalThis.__senapsoNativeGet(String(url), timeout, JSON.stringify(all), (status, text, finalURL) => {
           resolve(status == null ? null : { status, text: text ?? '', finalURL: finalURL || String(url) });
         });
       } catch {
@@ -49,7 +49,7 @@ export function nativeNet({ budget = 40 } = {}) {
 }
 
 function defaultNet() {
-  return typeof globalThis.__stelloNativeGet === 'function' ? nativeNet() : makeNet();
+  return typeof globalThis.__senapsoNativeGet === 'function' ? nativeNet() : makeNet();
 }
 
 const withNow = (input) => (input && typeof input.now === 'string' ? { ...input, now: new Date(input.now) } : input);

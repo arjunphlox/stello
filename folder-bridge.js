@@ -1,9 +1,9 @@
 /**
- * Stello — folders in Safari, through the Stello Safari extension (folder plan step 5, Dec 3 2026).
+ * Senapso — folders in Safari, through the Senapso Safari extension (folder plan step 5, Dec 3 2026).
  *
- * Safari can't open a folder itself (WebKit opposes the folder-picking API), so the Stello
+ * Safari can't open a folder itself (WebKit opposes the folder-picking API), so the Senapso
  * Safari extension does it: its page script (content.js) passes requests to the extension,
- * which reads and writes the folders added in the Stello app on this Mac, iPad or iPhone.
+ * which reads and writes the folders added in the Senapso app on this Mac, iPad or iPhone.
  *
  * This file makes each of those folders look like a browser folder handle (File System
  * Access), so folders.js reads and writes them exactly as it does in Chrome:
@@ -14,9 +14,9 @@
  *   - Text files are read only when asked, many per request (or just their start).
  *   - Pictures and other files come whole, as a real File.
  *   - A file iCloud hasn't downloaded to this device is never waited on: reading it fails
- *     with `stelloNotDownloaded`, and the extension asks iCloud for it meanwhile.
+ *     with `senapsoNotDownloaded`, and the extension asks iCloud for it meanwhile.
  *
- * Browser only: `window.StelloFolderBridge` = { present, wait(ms), folders(), handle(id, name) }.
+ * Browser only: `window.SenapsoFolderBridge` = { present, wait(ms), folders(), handle(id, name) }.
  * `present` is false when the extension isn't installed or isn't allowed on this site (yet).
  */
 (function () {
@@ -27,7 +27,7 @@
   // and writes). On iPhone and iPad, Safari can add the script after this file has run (seen
   // on a reload, Dec 3 2026), so the mark is read each time and `wait` gives it a moment.
   const isPresent = () => {
-    const tag = document.documentElement.dataset.stelloExtension;
+    const tag = document.documentElement.dataset.senapsoExtension;
     return !!tag && parseFloat(tag) >= 0.2;
   };
   function wait(ms) {
@@ -36,7 +36,7 @@
       const obs = new MutationObserver(() => { if (isPresent()) done(true); });
       const timer = setTimeout(() => done(isPresent()), ms);
       function done(v) { obs.disconnect(); clearTimeout(timer); resolve(v); }
-      obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-stello-extension'] });
+      obs.observe(document.documentElement, { attributes: true, attributeFilter: ['data-senapso-extension'] });
     });
   }
 
@@ -46,11 +46,11 @@
   let seq = 0;
   const waiting = new Map();
   window.addEventListener('message', (e) => {
-    if (e.source !== window || !e.data || e.data.stelloFolderReply == null) return;
-    const done = waiting.get(e.data.stelloFolderReply);
+    if (e.source !== window || !e.data || e.data.senapsoFolderReply == null) return;
+    const done = waiting.get(e.data.senapsoFolderReply);
     if (!done) return;
-    waiting.delete(e.data.stelloFolderReply);
-    const { stelloFolderReply, ...reply } = e.data;
+    waiting.delete(e.data.senapsoFolderReply);
+    const { senapsoFolderReply, ...reply } = e.data;
     done(reply);
   });
 
@@ -59,10 +59,10 @@
     return new Promise((resolve) => {
       const id = prefix + ++seq;
       const timer = setTimeout(() => {
-        if (waiting.delete(id)) resolve({ error: 'The Stello Safari extension didn’t answer' });
+        if (waiting.delete(id)) resolve({ error: 'The Senapso Safari extension didn’t answer' });
       }, ms);
       waiting.set(id, (reply) => { clearTimeout(timer); resolve(reply || {}); });
-      window.postMessage({ stelloFolderRequest: id, route: 'auto', ...request }, location.origin);
+      window.postMessage({ senapsoFolderRequest: id, route: 'auto', ...request }, location.origin);
     });
   }
 
@@ -204,7 +204,7 @@
             const f = r.files && r.files[path];
             let err = null;
             if (!f) err = fail('NotReadableError', r.error || 'No answer for this file');
-            else if (f.notDownloaded) err = fail('NotReadableError', 'Not downloaded to this device yet', { stelloNotDownloaded: true });
+            else if (f.notDownloaded) err = fail('NotReadableError', 'Not downloaded to this device yet', { senapsoNotDownloaded: true });
             else if (f.missing) err = fail('NotFoundError', 'File not found');
             else if (f.error) err = fail('NotReadableError', f.error);
             for (const w of waiters) err ? w.reject(err) : w.resolve(f.text);
@@ -256,7 +256,7 @@
       this.name = name;
       this._folder = folder;
       this._dir = dir;
-      this.stelloExtension = true;
+      this.senapsoExtension = true;
     }
     get _path() { return pathIn(this._dir, this.name); }
     _entry() {
@@ -322,7 +322,7 @@
       this._folder = folder;
       this._node = node;
       this.name = node ? node.name : folder.name;
-      this.stelloExtension = true;
+      this.senapsoExtension = true;
       // folders.js reads more files per round in an extension folder.
       this.batchSize = 200;
     }
@@ -387,7 +387,7 @@
 
   const open = new Map();
 
-  /** The folders added in the Stello app: [{ id, name }] in the app's order, or { error }. */
+  /** The folders added in the Senapso app: [{ id, name }] in the app's order, or { error }. */
   async function folders() {
     // The extension's background part may still be starting (iPhone, iPad): ask up to 3 times.
     let r = {};
@@ -407,5 +407,5 @@
     return open.get(key);
   }
 
-  window.StelloFolderBridge = { get present() { return isPresent(); }, wait, folders, handle, ask };
+  window.SenapsoFolderBridge = { get present() { return isPresent(); }, wait, folders, handle, ask };
 })();

@@ -1,4 +1,4 @@
-// Port of StelloTests/BookKindTests.swift (kind-line, panel-line, SwiftData item, refresh
+// Port of SenapsoTests/BookKindTests.swift (kind-line, panel-line, SwiftData item, refresh
 // and enricher-job tests stay with the Apple app).
 import { test } from 'node:test';
 import { eq, classify } from './readers-helpers.js';

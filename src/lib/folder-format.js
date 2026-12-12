@@ -1,11 +1,11 @@
 /**
- * The Stello folder format, version 1: one Markdown file per item.
+ * The Senapso folder format, version 1: one Markdown file per item.
  * Plan: docs/plans/folder-engine.md.
  *
  *   items/<YYYY>/<slug>.md      header (one field per line) + the item's Markdown body
  *   media/<slug>/<n>.<ext>      the item's images, as stored
- *   projects/<id>.canvas        canvas docs as JSON Canvas (+ the full Stello doc under "stello")
- *   stello.json                 format version, counts, export info
+ *   projects/<id>.canvas        canvas docs as JSON Canvas (+ the full Senapso doc under "senapso")
+ *   senapso.json                 format version, counts, export info
  *
  * Header values are written as JSON (valid YAML flow values), so Obsidian and
  * any YAML reader can open them, and parsing back is exact. Tags are grouped
@@ -14,7 +14,7 @@
  * Pure functions only (no I/O), so the web, the export script and tests share them.
  */
 
-export const FORMAT = 'stello-folder';
+export const FORMAT = 'senapso-folder';
 export const FORMAT_VERSION = 1;
 
 /** Header field order. Fields with no value are left out of the file. */
@@ -246,10 +246,10 @@ export function diffItem(original, roundTripped) {
 }
 
 /**
- * Stello canvas doc → JSON Canvas (jsoncanvas.org, the format Obsidian reads).
+ * Senapso canvas doc → JSON Canvas (jsoncanvas.org, the format Obsidian reads).
  * Cards become file nodes pointing at the item files; notes become text nodes;
  * Layer 2 links become labelled edges; groups become group nodes around their
- * cards. The full Stello doc rides along under "stello" so nothing is lost.
+ * cards. The full Senapso doc rides along under "senapso" so nothing is lost.
  * `pathFor(slug)` → the item's file path in the folder, or null.
  */
 export function canvasToJsonCanvas(project, pathFor) {
@@ -283,5 +283,5 @@ export function canvasToJsonCanvas(project, pathFor) {
     if (!pos[l.a] || !pos[l.b]) continue;
     edges.push({ id: `link-${l.id}`, fromNode: pos[l.a].id, toNode: pos[l.b].id, label: l.label || l.kind || '' });
   }
-  return { nodes, edges, stello: { id: project.id, name: project.name || doc.name || '', rev: project.rev, doc } };
+  return { nodes, edges, senapso: { id: project.id, name: project.name || doc.name || '', rev: project.rev, doc } };
 }

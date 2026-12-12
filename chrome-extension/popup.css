@@ -1,4 +1,4 @@
-/* Save to Stello: Stello's colours (theme.css) and typeface (Karst). One pill size, 20 px margins. */
+/* Save to Senapso: Senapso's colours (theme.css) and typeface (Karst). One pill size, 20 px margins. */
 @font-face { font-family: 'Karst'; font-weight: 400; src: url('fonts/karst-regular.woff2') format('woff2'); }
 @font-face { font-family: 'Karst'; font-weight: 500; src: url('fonts/karst-medium.woff2') format('woff2'); }
 * { box-sizing: border-box; }

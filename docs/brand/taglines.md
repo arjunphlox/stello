@@ -1,4 +1,4 @@
-# Stello taglines
+# Senapso taglines
 
 Working list of tagline ideas, saved Nov 28 2026 to refine, combine or shortlist later.
 
@@ -6,7 +6,7 @@ Working list of tagline ideas, saved Nov 28 2026 to refine, combine or shortlist
 
 - The "Storage vs thinking" and "Short and punchy" lines sound good.
 - Avoid generic, cliché star/constellation talk about items.
-- "Think in constellations" is great because it talks about what Stello enables, not about the items.
+- "Think in constellations" is great because it talks about what Senapso enables, not about the items.
 
 ## Status
 
@@ -28,7 +28,7 @@ Working list of tagline ideas, saved Nov 28 2026 to refine, combine or shortlist
 - Not storage. A space for stellar thoughts.
 - Not an archive. A place to think.
 - Less keeping, more connecting.
-- Bookmarks go to sleep. Stello wakes them up.
+- Bookmarks go to sleep. Senapso wakes them up.
 - Don't just keep it. Make something of it.
 
 ### Short and punchy
@@ -47,14 +47,14 @@ Set aside by Arjun as clichéd, except "Think in constellations".
 - Where saved things become constellations.
 - Collect stars. Find constellations.
 - Your saves, connected like stars.
-- Every save is a star. Stello draws the lines.
+- Every save is a star. Senapso draws the lines.
 
 ### Storage vs thinking
 
 - Not storage. A space for stellar thoughts.
 - Less archive, more orbit.
 - Don't just keep it. Make something of it.
-- Bookmarks go to sleep. Stello wakes them up.
+- Bookmarks go to sleep. Senapso wakes them up.
 - The opposite of a junk drawer.
 
 ### Calm and personal

@@ -1,4 +1,4 @@
-// Shared helpers for the page-reader tests (ported from the Mac app's StelloTests).
+// Shared helpers for the page-reader tests (ported from the Mac app's SenapsoTests).
 import assert from 'node:assert/strict';
 import { classify as classifyPage } from '../src/lib/readers/classifier.js';
 
@@ -7,7 +7,7 @@ export function eq(actual, expected, msg) {
   assert.deepEqual(actual ?? null, expected ?? null, msg);
 }
 
-/** The StelloTests `classify(_:html:ogType:labels:)` helper. */
+/** The SenapsoTests `classify(_:html:ogType:labels:)` helper. */
 export function classify(url, { html = '<html><head></head><body></body></html>', ogType = null, labels = [], title = 'Some page' } = {}) {
   return classifyPage({ html, baseURL: url, domain: new URL(url).hostname, title, ogDescription: null, ogType, collectionLabels: labels });
 }

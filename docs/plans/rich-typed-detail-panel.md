@@ -5,7 +5,7 @@ Source of truth: Optacos Framer project `YB5gCIPhUzluc6sy8HIM` (read live via `@
 
 ## 1. Card types (derived from Optacos CMS collections)
 
-| Stello `kind` | Optacos collection | Count | Notes |
+| Senapso `kind` | Optacos collection | Count | Notes |
 |---|---|---|---|
 | `typeface` | Typefaces | 36 | richest; the model case |
 | `website` | Websites | 38 | |
@@ -13,11 +13,11 @@ Source of truth: Optacos Framer project `YB5gCIPhUzluc6sy8HIM` (read live via `@
 | `studio` | Agency/ Studio | 4 | agencies/studios |
 | `foundry` | Type Foundries | 19 | |
 | `place` | Geographies | 18 | city + country (mostly a facet of others) |
-| `link` (default) | — | — | fallback for everything else already in Stello |
+| `link` (default) | — | — | fallback for everything else already in Senapso |
 
-Tag collections (Website Tags 40, Typeface Tags 137, Creative Tags 11, Type Foundry Tags 9) → fold into Stello's existing weighted `Tag` system with a `facet`/`tagFilter` (e.g. "Family Name", "Website Category", "Focus Area", "Distribution Platform", "Profession").
+Tag collections (Website Tags 40, Typeface Tags 137, Creative Tags 11, Type Foundry Tags 9) → fold into Senapso's existing weighted `Tag` system with a `facet`/`tagFilter` (e.g. "Family Name", "Website Category", "Focus Area", "Distribution Platform", "Profession").
 
-## 2. Stello data-model approach (recommended)
+## 2. Senapso data-model approach (recommended)
 
 Keep the existing `Item` as the base (title, sourceURL/domain, summary, images, tags, snippets, dates). Add:
 
@@ -79,17 +79,17 @@ City, Country · derived: foundries/creatives based here.
 - Pull each Optacos collection via `@framer/agent exec` (already validated) → map fields per §4 into `Item(kind:…, metadataJSON:…)` + `ItemImage`(role) + `Tag`(facet).
 - Download `framerusercontent.com` image/SVG URLs → store as `ItemImage` bytes (specimen SVGs render crisp; keep as data).
 - Resolve references by slug across collections (Type Foundry, Type Designer, Typography, etc.).
-- Seed as real Stello items so the rich panel is testable end-to-end (36 typefaces first, then websites/creatives/foundries).
+- Seed as real Senapso items so the rich panel is testable end-to-end (36 typefaces first, then websites/creatives/foundries).
 - AFM local model fills gaps (Overview/Highlights/Use Case/Description) where Optacos left them blank.
 
-## 6. Additional sub-card suggestions (for Stello's existing generic/link cards)
+## 6. Additional sub-card suggestions (for Senapso's existing generic/link cards)
 
-Beyond the Optacos types, these sub-cards suit generic saved links/articles/tools already in Stello:
+Beyond the Optacos types, these sub-cards suit generic saved links/articles/tools already in Senapso:
 - **Key takeaways** (AFM-summarized bullets) · **TL;DR** one-liner.
 - **Quotes / highlights** (saved snippets — already modeled).
 - **Reading time / word count / published date / author / publication**.
 - **Table of contents** (headings extracted from the page).
-- **Color palette** (dominant colors extracted from the cover — Stello already has color tags).
+- **Color palette** (dominant colors extracted from the cover — Senapso already has color tags).
 - **Tech/stack chips** for tool/product links.
 - **Code snippets** (for dev/GitHub links) · **Repo stats** (stars/forks — already visible on some covers).
 - **Related items** (existing shared-tag relatedness) · **Where referenced** (backlinks).

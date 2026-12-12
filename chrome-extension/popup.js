@@ -1,4 +1,4 @@
-/* Save to Stello popup: saves the open page into the Stello folder picked in settings. */
+/* Save to Senapso popup: saves the open page into the Senapso folder picked in settings. */
 import { getFolder, access } from './folder.js';
 import { saveLink } from './save.js';
 
@@ -20,7 +20,7 @@ async function main() {
   const $status = $('status');
 
   if (!folder) {
-    $save.textContent = 'Choose your Stello folder';
+    $save.textContent = 'Choose your Senapso folder';
     $save.onclick = openSettings;
     $('folder').textContent = 'Pick it once and every save goes there.';
     return;
@@ -41,7 +41,7 @@ async function main() {
     $status.classList.remove('is-error');
     try {
       // Chrome may ask once more after a restart; the click lets it ask.
-      if ((await access(folder, true)) !== 'granted') throw new Error(`Stello needs access to ${folder.name} again. Open settings to allow it.`);
+      if ((await access(folder, true)) !== 'granted') throw new Error(`Senapso needs access to ${folder.name} again. Open settings to allow it.`);
       const out = await saveLink(folder, { url, title: tab.title }, (step) => {
         $status.textContent = step === 'reading' ? 'Reading the page…' : 'Saving…';
       });

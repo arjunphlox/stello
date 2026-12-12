@@ -1,8 +1,8 @@
 /**
- * The one rule for what Stello shows (folder-only plan step 1, Dec 2 2026).
+ * The one rule for what Senapso shows (folder-only plan step 1, Dec 2 2026).
  *
- * An item shows when a readable Stello file for it sits in one of the added folders.
- * The count is the number of cards shown, nothing else. A Stello file that can't be read
+ * An item shows when a readable Senapso file for it sits in one of the added folders.
+ * The count is the number of cards shown, nothing else. A Senapso file that can't be read
  * (broken header, not downloaded yet, can't be opened) shows as a plain card with its
  * file name and a short note, so nothing is dropped without a trace. Items a library copy
  * holds with no file don't show; the Folders check lists them.
@@ -17,17 +17,17 @@
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** Why a Stello file shows as a plain card. Apps show `NOTES[reason]` under the file name. */
+/** Why a Senapso file shows as a plain card. Apps show `NOTES[reason]` under the file name. */
 export const NOTES = {
-  'no-header': 'No Stello header at the top',
+  'no-header': 'No Senapso header at the top',
   'no-id': 'The header has no id',
   'bad-header': 'The header can’t be read',
-  'bad-id': 'The id isn’t a Stello id',
+  'bad-id': 'The id isn’t a Senapso id',
   'not-downloaded': 'Not downloaded yet',
   'unreadable': 'Can’t be opened',
 };
 
-/** Stello keeps its items in an items/ folder: a file there is Stello's, even when broken. */
+/** Senapso keeps its items in an items/ folder: a file there is Senapso's, even when broken. */
 const inItems = (path) => /(^|\/)items\//.test(String(path || ''));
 /** People and places files: details items point to. A saved studio, person or foundry
  * there keeps its item id and is still an item (folder v2 moved them out of items/). */
@@ -35,11 +35,11 @@ const isEntityPath = (path) => /^(people|places)\//.test(String(path || ''));
 
 /**
  * What one .md file is, from its path in the folder and the start of its text (the first
- * 4 KB is enough: the id is near the top of a Stello header).
+ * 4 KB is enough: the id is near the top of a Senapso header).
  *   head  the text, or null when the file couldn't be opened
  *   state 'not-downloaded' when iCloud hasn't brought the file to this device yet
  * Returns { item: id } | { entity: id } | { broken: reason } | null (a file of the
- * person's own, not a Stello file: it never shows as a card).
+ * person's own, not a Senapso file: it never shows as a card).
  */
 export function fileKind(path, head, state) {
   const name = String(path || '').split('/').pop();
@@ -73,7 +73,7 @@ export function fileKind(path, head, state) {
 }
 
 /**
- * The cards Stello shows for the added folders.
+ * The cards Senapso shows for the added folders.
  *   folders  [{ id, addedAt }]
  *   indexes  { folderId: { files: { path: { id } }, broken?: { path: { reason, modified } } } }
  *   have     the item ids (any case) a library copy on this device holds

@@ -2,7 +2,7 @@
   "source": "arjunphlox/arjun-ai-gems",
   "sha": "cb98464",
   "manifest": "harness/sync.json",
-  "repo": "arjunphlox/stello",
+  "repo": "arjunphlox/senapso",
   "paths": [
     ".claude/commands/delegate.md",
     ".claude/commands/handoff.md",

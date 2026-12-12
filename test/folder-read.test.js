@@ -20,7 +20,7 @@ test('new items read from files match the shared fixtures', async () => {
   }
 });
 
-test('a file Stello writes for any written fixture reads back as no edit', async () => {
+test('a file Senapso writes for any written fixture reads back as no edit', async () => {
   const R = await load();
   const W = await import('../src/lib/folder-write.js');
   const wf = require('./fixtures/folder-write.json');

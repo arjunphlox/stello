@@ -1,4 +1,4 @@
-# Stello — Positioning (v2, 2026-07-07)
+# Senapso — Positioning (v2, 2026-07-07)
 
 Owner-confirmed frame: **three core capabilities — Parser · Instrument · Educator — lead everything.**
 Decisions locked: built for Arjun + team first → **public v1 launch target: fall 2026** → **subscription**
@@ -8,17 +8,17 @@ Decisions locked: built for Arjun + team first → **public v1 launch target: fa
 
 ## One-liner candidates (v2, built on the three capabilities)
 
-1. **"Stello doesn't store your references. It understands them, puts them to work, and teaches you what they mean."** — the three pillars in one sentence; long but complete.
+1. **"Senapso doesn't store your references. It understands them, puts them to work, and teaches you what they mean."** — the three pillars in one sentence; long but complete.
 2. **"A reference library that thinks."** — short umbrella; each pillar becomes a sub-head.
-3. **"Save it once. Stello parses it, connects it, and brings it back when it matters."** — capability arc in user language.
-4. **"Wine has the sommelier. Film has the music supervisor. Fashion has the stylist. Design references have never had one — Stello is that."** — the trusted-selector gap, stated in one breath (see Personification section for the full reasoning).
+3. **"Save it once. Senapso parses it, connects it, and brings it back when it matters."** — capability arc in user language.
+4. **"Wine has the sommelier. Film has the music supervisor. Fashion has the stylist. Design references have never had one — Senapso is that."** — the trusted-selector gap, stated in one breath (see Personification section for the full reasoning).
 
 ## The problem
 
 Designers save relentlessly and retrieve almost never. Every existing tool optimizes the **save**
 (one click, infinite pile) and abandons everything after: the pile doesn't understand itself, can't
 be used mid-project, and teaches you nothing. The designer's real reference library stays in their
-head, decaying. Stello's bet: a reference is only valuable if the tool does work *on* it — at capture
+head, decaying. Senapso's bet: a reference is only valuable if the tool does work *on* it — at capture
 and forever after.
 
 ## The three capabilities
@@ -26,7 +26,7 @@ and forever after.
 ### 1 · PARSER — it understands what you saved
 *Not a static drop of files: every item is analyzed, structured, and connected the moment it arrives.*
 
-At capture, Stello classifies what kind of thing this is (a website, a person, a typeface, a foundry,
+At capture, Senapso classifies what kind of thing this is (a website, a person, a typeface, a foundry,
 a place), extracts its structure deterministically (socials, credits, locations — parsed, not
 hallucinated), reads it with on-device AI (weighted tags across color/style/mood/format…, quotable
 snippets, and *why you probably saved it*), and threads it into everything already in the library —
@@ -63,7 +63,7 @@ lineage; open a person and know their work, studio, where they are — connected
 Every typed item carries its own dossier — not AI summary soup but structured facts (a typeface's
 designer, foundry, release year, classification; a person's studio, socials, notable work) shown
 contextually and proactively where you're already looking. Entities link to each other inside the
-library, and outward: Stello connects what you saved with what the internet knows about it, so one
+library, and outward: Senapso connects what you saved with what the internet knows about it, so one
 saved specimen becomes a doorway into a lineage, a foundry catalog, a person's whole practice.
 
 **Shipped:** per-kind detail dossiers (typeface/website/individual/studio/foundry sub-cards) ·
@@ -78,13 +78,13 @@ user-visible fetches of public facts.* Say this explicitly in the product and th
 
 ## Personification — the trusted selector (decided 2026-07-07; reasoning preserved)
 
-We wanted a single personification for Stello's behavior. The search itself taught us the frame,
+We wanted a single personification for Senapso's behavior. The search itself taught us the frame,
 so the full reasoning is kept here.
 
 ### Why the obvious candidates fail
 Most personas nail one capability and die on the others. **Librarian/archivist**: retrieves what you
-ask for, organizes, waits — parser only; Stello's thesis is doing work you *didn't* ask for.
-**Curator**: knows why things matter but curates *for an audience*; Stello serves the maker mid-work.
+ask for, organizes, waits — parser only; Senapso's thesis is doing work you *didn't* ask for.
+**Curator**: knows why things matter but curates *for an audience*; Senapso serves the maker mid-work.
 **Mentor/teacher**: educator only, and implies knowing more than you — wrong hierarchy.
 **Docent**: contextual guide in a collection (good educator shape) but doesn't help you make anything.
 **Research assistant**: parser + educator, but generic — and "assistant" has been ground into paste
@@ -118,7 +118,7 @@ single metaphor: the repetition across industries proves the role is real and mi
 | **Art advisor** | Art | Knows the collection and the wall it's going on | Weakest — transactional vibe |
 
 ### How to use it
-- **Anchor: the sommelier.** It's the only role where taste itself is the domain (Stello's thesis),
+- **Anchor: the sommelier.** It's the only role where taste itself is the domain (Senapso's thesis),
   the daily decision is native to the job (a sommelier approaches the table; a keeper waits to be
   asked), and it passes the travel test: "it's like a sommelier for your references" survives being
   repeated by one designer to another in a single sentence.
@@ -133,11 +133,11 @@ single metaphor: the repetition across industries proves the role is real and mi
   self-explanatory. Hold it in reserve for naming.
 
 ### The humility rule (bake into all copy)
-Every role above is a *human judgment* persona; Stello's judgment is algorithmic. The copy must hold
+Every role above is a *human judgment* persona; Senapso's judgment is algorithmic. The copy must hold
 the promise at **"knows the collection, makes the pull, tells you why"** — and never drift into
 "has taste better than yours." The sommelier serves the *diner's* palate; that deference is part of
-why the metaphor works, and it's also the honest description of the product: Stello studies and
-serves the designer's taste, it doesn't overrule it. Any feature or sentence that positions Stello's
+why the metaphor works, and it's also the honest description of the product: Senapso studies and
+serves the designer's taste, it doesn't overrule it. Any feature or sentence that positions Senapso's
 judgment above the user's breaks both the metaphor and the trust story (see also: private
 intelligence pillar — judgment stays on-device *because* the taste being modeled is yours).
 
@@ -165,14 +165,14 @@ intelligence pillar — judgment stays on-device *because* the taste being model
 
 | Against | The line |
 |---|---|
-| **mymind** | mymind stores privately; Stello *parses* — it knows what a foundry is, why you saved that specimen, and what to do with it mid-project. |
-| **Are.na** | Are.na is a social practice; Stello is a working instrument. It remembers *why* — which Are.na strips even from teams. |
-| **Pinterest/Cosmos** | Their algorithm feeds you everyone's taste; Stello studies yours and puts it to work on your brief. |
-| **Raindrop/bookmarks** | Bookmarks store URLs — the least durable part. Stello keeps the reason, the artifact, the structure, and the lesson. |
-| **Eagle / DAMs** | Eagle organizes files; Stello understands references — and teaches you about them. |
-| **Screenshots folder / Notes** | The honest competitor. Capture is just as fast — but with Stello it comes back out, smarter than it went in. |
+| **mymind** | mymind stores privately; Senapso *parses* — it knows what a foundry is, why you saved that specimen, and what to do with it mid-project. |
+| **Are.na** | Are.na is a social practice; Senapso is a working instrument. It remembers *why* — which Are.na strips even from teams. |
+| **Pinterest/Cosmos** | Their algorithm feeds you everyone's taste; Senapso studies yours and puts it to work on your brief. |
+| **Raindrop/bookmarks** | Bookmarks store URLs — the least durable part. Senapso keeps the reason, the artifact, the structure, and the lesson. |
+| **Eagle / DAMs** | Eagle organizes files; Senapso understands references — and teaches you about them. |
+| **Screenshots folder / Notes** | The honest competitor. Capture is just as fast — but with Senapso it comes back out, smarter than it went in. |
 
-## What Stello is NOT
+## What Senapso is NOT
 
 - Not social — no public boards, no follower graph. Team sharing is provenance-rich collaboration, not an audience.
 - Not a read-later app; references, not articles-to-finish.

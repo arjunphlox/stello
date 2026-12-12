@@ -1,6 +1,6 @@
 /**
  * Folder ingest (folder engine plan 4b, part 3): the person's own files in a folder
- * (not Stello item files) turned into items. Pure: no file access, no network.
+ * (not Senapso item files) turned into items. Pure: no file access, no network.
  * Web: folders.js (served as /lib/folder-ingest.js). Mac twin: Store/FolderIngest.swift,
  * checked against the same expected output (test/fixtures/folder-ingest.json; regenerate
  * with `node scripts/make-folder-ingest-fixtures.mjs`).
@@ -10,7 +10,7 @@
  *   .webloc, .url          the one link; the file name as its title
  *   CSV                    the URL column, plus title, tags, notes, folder and date columns when found
  *   Bookmarks HTML         every link, with its folders as tags and the saved date
- *   PDF, video (.mp4 .mov .m4v)  the file itself is one item (Arjun, Dec 6 2026): its Stello
+ *   PDF, video (.mp4 .mov .m4v)  the file itself is one item (Arjun, Dec 6 2026): its Senapso
  *                          file goes in items/<year>/<month>/ with `meta.file` pointing at it
  *                          (folder-relative). The file is never read, moved or changed.
  *
@@ -40,7 +40,7 @@ const MAX_TAGS = 8;
 
 const TYPES = { md: 'markdown', markdown: 'markdown', txt: 'markdown', webloc: 'webloc', url: 'url', csv: 'csv', html: 'bookmarks', htm: 'bookmarks' };
 
-/** The kind of file Stello reads links from, by its name, or null. */
+/** The kind of file Senapso reads links from, by its name, or null. */
 export function ingestType(path) {
   const name = String(path || '').split('/').pop();
   if (!name || name.startsWith('.')) return null;
@@ -59,9 +59,9 @@ export function fileType(path) {
   return (m && FILE_TYPES[m[1].toLowerCase()]) || null;
 }
 
-/** Stello's own files in a folder: never read as the person's files. */
-export function isStelloPath(path) {
-  return /^(stello\.json|export-report\.json|conversion-report\.json)$/i.test(String(path || ''));
+/** Senapso's own files in a folder: never read as the person's files. */
+export function isSenapsoPath(path) {
+  return /^(senapso\.json|export-report\.json|conversion-report\.json)$/i.test(String(path || ''));
 }
 
 // ── Small helpers ───────────────────────────────────────────────────────────
@@ -411,21 +411,21 @@ async function digestId(text) {
 }
 
 export function linkItemId(key) {
-  return digestId(`stello-link\n${key}`);
+  return digestId(`senapso-link\n${key}`);
 }
 
 /** A written note's item id, from its place in the folder (the same on every device). */
 export function noteItemId(path) {
-  return digestId(`stello-note\n${path}`);
+  return digestId(`senapso-note\n${path}`);
 }
 
 /**
- * A PDF or video's item id, from its place in the folder when Stello first found it (the
+ * A PDF or video's item id, from its place in the folder when Senapso first found it (the
  * same on every device). A renamed or moved file keeps its item: the apps follow it by its
  * size and date and change `meta.file`, never the id.
  */
 export function fileItemId(path) {
-  return digestId(`stello-file\n${path}`);
+  return digestId(`senapso-file\n${path}`);
 }
 
 /** "Future-facing fonts" → "future-facing-fonts-4c9f18". */
@@ -471,7 +471,7 @@ export function linkChange(link, { id, now }) {
 
 // ── Written notes ───────────────────────────────────────────────────────────
 // A Markdown note with about 50 words or more of the person's own writing (links, headings
-// and code not counted) is an item itself (Arjun, Nov 28 2026). Stello adds its details at
+// and code not counted) is an item itself (Arjun, Nov 28 2026). Senapso adds its details at
 // the top of that same file; the text and any details already there are kept. Its links
 // still become their own items. A note that is mostly a list of links stays hidden.
 
@@ -501,7 +501,7 @@ export function ownWords(text) {
   return n;
 }
 
-/** Only Markdown notes: a .txt file can't hold Stello's details at its top. */
+/** Only Markdown notes: a .txt file can't hold Senapso's details at its top. */
 export function isWrittenNote(path, text) {
   return /\.(md|markdown)$/i.test(String(path || '')) && ownWords(text) >= NOTE_WORDS;
 }
@@ -567,8 +567,8 @@ export function readFront(lines) {
   return out;
 }
 
-// Stello's own header keys: a note already using one of them for something else is left alone.
-const STELLO_KEYS = new Set(['id', 'url', 'kind', 'site', 'summary', 'status', 'added', 'analyzed',
+// Senapso's own header keys: a note already using one of them for something else is left alone.
+const SENAPSO_KEYS = new Set(['id', 'url', 'kind', 'site', 'summary', 'status', 'added', 'analyzed',
   'opened', 'open_count', 'cover', 'cover_aspect', 'review', 'enrichment', 'people', 'places',
   'sources', 'meta', 'snippets', 'images', 'name']);
 const NOTE_TAG_KEYS = new Set(['tags', 'tag', 'keywords']);
@@ -596,7 +596,7 @@ export function noteItem(path, text, { id, modified = null, now }) {
       addTags(tags, names.map((x) => String(x == null ? '' : x).replace(/^#/, '')));
       continue;
     }
-    if (STELLO_KEYS.has(low)) return null;
+    if (SENAPSO_KEYS.has(low)) return null;
     if (NOTE_DATE_KEYS.has(low) && !added) added = toISO(v);
     extra[k] = v;
   }

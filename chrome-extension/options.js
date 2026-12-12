@@ -1,4 +1,4 @@
-/* Save to Stello settings: pick the Stello folder once. */
+/* Save to Senapso settings: pick the Senapso folder once. */
 import { getFolder, setFolder, access } from './folder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -16,7 +16,7 @@ async function paint() {
 
 $('pick').onclick = async () => {
   try {
-    const handle = await window.showDirectoryPicker({ id: 'stello-folder', mode: 'readwrite' });
+    const handle = await window.showDirectoryPicker({ id: 'senapso-folder', mode: 'readwrite' });
     await setFolder(handle);
     await paint();
   } catch (e) {

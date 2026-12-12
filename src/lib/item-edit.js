@@ -8,7 +8,7 @@
  * (R2 uploads, AI calls).
  *
  *   applyUpdate(item, body, now)   a panel or grid edit → the item's next fields
- *   linkItem(read, opts)           a link read by the Stello engine → a new item
+ *   linkItem(read, opts)           a link read by the Senapso engine → a new item
  *   noteItem(text, opts)           pasted text → a new note item
  *   pictureItem(picture, opts)     a pasted or dropped picture → a new item
  *   applyRead(item, read, now)     Enrich: a fresh engine read → the fields it fills in
@@ -212,7 +212,7 @@ function base(fields, now) {
 }
 
 /**
- * A link read by the Stello engine (`StelloEngine.read`: a folder-v2 header) → a new item,
+ * A link read by the Senapso engine (`SenapsoEngine.read`: a folder-v2 header) → a new item,
  * the same shape the Chrome extension saves. `read` may be null (the page couldn't be read):
  * the item keeps its address and the title given. `picture` = the stored path of a picture
  * whose bytes the caller has (or null: the item is saved without one).

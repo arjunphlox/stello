@@ -5,8 +5,8 @@ type: project
 ---
 
 **Architecture** (added PR #2, Apr 2026)
-- `theme.css` — all Radix Colors values (Sand neutral + Lime/Amber/Iris accents) for light & dark modes, semantic mapping to Stello tokens, tag category colors per mode.
-- `ThemeManager` in app.js — `load()`, `save()`, `apply()`, `setMode()`, `setAccent()`. Uses `stello.theme` localStorage key (`{mode, accent}`).
+- `theme.css` — all Radix Colors values (Sand neutral + Lime/Amber/Iris accents) for light & dark modes, semantic mapping to Senapso tokens, tag category colors per mode.
+- `ThemeManager` in app.js — `load()`, `save()`, `apply()`, `setMode()`, `setAccent()`. Uses `senapso.theme` localStorage key (`{mode, accent}`).
 - Flash-prevention `<script>` in `<head>` of both index.html and detail.html reads localStorage and sets `data-theme`/`data-accent` before CSS paints.
 
 **Key design decisions**
@@ -26,4 +26,4 @@ type: project
 - `syncHighlightsToOpenPanels(slugs)` is called at the end of PanelManager's `render()`.
 - Hover highlights (2s delay) fall back to panel-based highlights on mouse leave.
 
-**Future sync**: when Vercel+passkey auth lands, sync `stello.theme` JSON to/from server on login/change. Two string fields, trivially portable.
+**Future sync**: when Vercel+passkey auth lands, sync `senapso.theme` JSON to/from server on login/change. Two string fields, trivially portable.

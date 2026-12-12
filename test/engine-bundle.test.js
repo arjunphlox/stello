@@ -22,15 +22,15 @@ function bareEngine(routes, calls) {
   for (const name of ['URL', 'URLSearchParams', 'TextEncoder', 'TextDecoder', 'fetch', 'setTimeout', 'structuredClone']) {
     assert.equal(vm.runInContext(`typeof ${name}`, ctx), 'undefined', `${name} should be missing`);
   }
-  vm.runInContext(readFileSync(OUT, 'utf8'), ctx, { filename: 'stello-engine.js' });
-  ctx.__stelloNativeGet = (url, timeout, headersJSON, cb) => {
+  vm.runInContext(readFileSync(OUT, 'utf8'), ctx, { filename: 'senapso-engine.js' });
+  ctx.__senapsoNativeGet = (url, timeout, headersJSON, cb) => {
     calls.push({ url, timeout, headers: JSON.parse(headersJSON) });
     const r = routes[url];
     const body = r == null ? 'not found' : (typeof r.body === 'string' ? r.body : JSON.stringify(r.body));
     Promise.resolve().then(() => cb(r?.status ?? (r ? 200 : 404), body, url));
   };
   return (page) => new Promise((resolve) => {
-    ctx.StelloEngine.readJSON(JSON.stringify({ ...page, now: NOW }), (json, err) => resolve(json == null ? { error: err } : JSON.parse(json)));
+    ctx.SenapsoEngine.readJSON(JSON.stringify({ ...page, now: NOW }), (json, err) => resolve(json == null ? { error: err } : JSON.parse(json)));
   });
 }
 

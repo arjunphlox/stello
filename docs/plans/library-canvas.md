@@ -43,7 +43,7 @@
 - **Revisits:** glow if opened in the last 14 days, fade if not opened for 120 days or more.
 - The **Intent, time & gaps** menu toggles each part.
 
-**Data:** your canvas data is browser-local for now (`stello.canvas.v1`). That covers moved cards, marks, links, notes and dismissed suggestions. It uses the same doc shape as the server projects API being built in a separate thread: `{name, groupBy, cards, links, groups, notes, dismissed}`. Undo is ⌘Z, 50 steps deep.
+**Data:** your canvas data is browser-local for now (`senapso.canvas.v1`). That covers moved cards, marks, links, notes and dismissed suggestions. It uses the same doc shape as the server projects API being built in a separate thread: `{name, groupBy, cards, links, groups, notes, dismissed}`. Undo is ⌘Z, 50 steps deep.
 
 **Performance:**
 - The world is one layer moved with a CSS transform. Only cards in view get DOM nodes (spatial hash).

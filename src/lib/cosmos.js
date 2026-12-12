@@ -1,6 +1,6 @@
 /**
  * Reader for the Cosmos notes (exports of cosmos.so collections, kept in
- * iCloud Drive/Stello/Cosmos). Pure: text in, entries out.
+ * iCloud Drive/Senapso/Cosmos). Pure: text in, entries out.
  *
  * Three shapes appear:
  *   tables  "| Item | Source URL |", "| Item | Source |" or "| # | Title | URL |", bare or [md](links),

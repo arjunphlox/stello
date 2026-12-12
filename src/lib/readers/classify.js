@@ -3,7 +3,7 @@
  * route did, without the route (the Worker was retired Dec 2026).
  *
  * The Apple apps run the same readers on the device (engine/portable.js →
- * stello-engine.js, `PageSorter.swift`). `pageInput` is shared with that bundle, so
+ * senapso-engine.js, `PageSorter.swift`). `pageInput` is shared with that bundle, so
  * both check a page the same way, and `classifyPages` is the reference answer that
  * `test/engine-bundle.test.js` and `scripts/engine-parity.mjs` compare the bundle to.
  *

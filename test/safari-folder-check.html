@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Read-only check of the Safari route (folder plan step 5). Serve the repo root on
-     http://localhost:8787 (the Stello Safari extension runs there) and open
+     http://localhost:8787 (the Senapso Safari extension runs there) and open
      /test/safari-folder-check.html in Safari. It lists the app's folders, walks the first one
      like folders.js does, reads the start of up to 400 item files and one picture. It writes
      nothing. The result goes in the page and its title. -->
@@ -10,8 +10,8 @@
 <script>
 (async () => {
   const out = [], say = (s) => { out.push(s); document.getElementById('out').textContent = out.join('\n'); };
-  const B = window.StelloFolderBridge;
-  const ext = document.documentElement.dataset.stelloExtension || 'none';
+  const B = window.SenapsoFolderBridge;
+  const ext = document.documentElement.dataset.senapsoExtension || 'none';
   say(`extension tag: ${ext}, present: ${B.present}`);
   if (!B.present) { document.title = 'FAIL no extension ' + ext; return; }
   let t = performance.now();
@@ -34,7 +34,7 @@
   const sample = files.slice(0, 400);
   await Promise.all(sample.map(async ([p, x]) => {
     try { const f = await x.getFile(); const head = await f.slice(0, 4096).text(); ok++; if (/^id:/m.test(head)) ids++; }
-    catch (e) { if (e.stelloNotDownloaded) nd++; else bad++; }
+    catch (e) { if (e.senapsoNotDownloaded) nd++; else bad++; }
   }));
   const readMs = Math.round(performance.now() - t);
   say(`read the start of ${sample.length} files in ${readMs} ms: ${ok} read (${ids} with an id), ${nd} not downloaded yet, ${bad} failed`);

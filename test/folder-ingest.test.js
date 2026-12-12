@@ -1,5 +1,5 @@
 // Folder ingest (folder engine plan 4b, part 3): links from the person's own files.
-// The same fixture checks the Mac reader (StelloTests/FolderIngestTests.swift).
+// The same fixture checks the Mac reader (SenapsoTests/FolderIngestTests.swift).
 const test = require('node:test');
 const assert = require('node:assert');
 const fixtures = require('./fixtures/folder-ingest.json');
@@ -54,7 +54,7 @@ test('written notes: about 50 words of own writing make the note an item, detail
   const kyoto = fixtures.cases.find((c) => c.path.includes('Kyoto')).expect.note.item;
   assert.deepStrictEqual(kyoto.change.fields.tags.map((t) => t.tag), ['note', 'travel', 'japan', 'temples']);
   assert.strictEqual(kyoto.change.fields.added_at, '2024-03-02T00:00:00.000Z');
-  // Front matter Stello can't keep safely (nested details) leaves the file alone.
+  // Front matter Senapso can't keep safely (nested details) leaves the file alone.
   assert.strictEqual(fixtures.cases.find((c) => c.path === 'Ideas/nested.md').expect.note.item, null);
 });
 
@@ -86,8 +86,8 @@ test('a 7,000-row sheet reads in well under a second', async () => {
   assert.ok(Date.now() - t < 1000, `${Date.now() - t} ms`);
 });
 
-test('Stello files and others are told apart by name', async () => {
+test('Senapso files and others are told apart by name', async () => {
   const I = await lib;
   for (const p of ['notes.md', 'a/b.markdown', 'x.txt', 'y.webloc', 'z.url', 'r.csv', 'bookmarks.html', 'b.htm']) assert.ok(I.ingestType(p), p);
-  for (const p of ['photo.jpg', 'doc.pdf', '.hidden.md', 'stello.json']) assert.strictEqual(I.ingestType(p), null, p);
+  for (const p of ['photo.jpg', 'doc.pdf', '.hidden.md', 'senapso.json']) assert.strictEqual(I.ingestType(p), null, p);
 });

@@ -1,5 +1,5 @@
 /**
- * Writing Stello items into a folder (folder engine plan, section 4b; phase 2, part 2).
+ * Writing Senapso items into a folder (folder engine plan, section 4b; phase 2, part 2).
  *
  * Pure functions only (no I/O), shared by the web (`folders.js` loads this as
  * /lib/folder-write.js) and the tests. The Mac twin is `Store/FolderWriter.swift`;
@@ -96,8 +96,8 @@ export function entityIndex(entities = []) {
  * An existing file keeps its path, its `sources`, and any image already copied in.
  */
 /**
- * Header keys Stello writes itself; any other key in an item's file belongs to someone else.
- * `aliases` is Stello's only on people files (they set it themselves); a note's own is kept.
+ * Header keys Senapso writes itself; any other key in an item's file belongs to someone else.
+ * `aliases` is Senapso's only on people files (they set it themselves); a note's own is kept.
  */
 const OWN_KEYS = new Set([...ITEM_FIELDS, ...ENTITY_FIELDS, 'author', 'slug', 'body_markdown'].filter((k) => k !== 'aliases'));
 
@@ -267,7 +267,7 @@ export function mergeNotes(main, other) {
   return `${main}\n\n${other}`;
 }
 
-/** Reads a file into { header, body }, or null when it isn't a Stello file. */
+/** Reads a file into { header, body }, or null when it isn't a Senapso file. */
 export function readCopy(text) {
   try {
     const { header, body } = parseFile(text);

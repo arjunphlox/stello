@@ -1,4 +1,4 @@
-// Port of StelloTests/CourseKindTests.swift (kind-line, SwiftData item and refresh tests
+// Port of SenapsoTests/CourseKindTests.swift (kind-line, SwiftData item and refresh tests
 // stay with the Apple app).
 import { test } from 'node:test';
 import { eq, classify } from './readers-helpers.js';

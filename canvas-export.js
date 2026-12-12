@@ -1,4 +1,4 @@
-/* Stello canvas export: Figma, PDF, HTML, Claude Design, Markdown folder,
+/* Senapso canvas export: Figma, PDF, HTML, Claude Design, Markdown folder,
    JSON, Images. Everything runs in the browser from the canvas model that
    canvas.js hands over (cards with positions, group pills, links, notes), so
    nothing new is needed on the server. Zips are written uncompressed (store),
@@ -56,14 +56,14 @@
   // Pictures come from the folder's own files, never from Cloudflare.
   async function fetchBytes(path) {
     try {
-      const f = window.StelloApp && await window.StelloApp.picFile(path);
+      const f = window.SenapsoApp && await window.SenapsoApp.picFile(path);
       return f ? { bytes: new Uint8Array(await f.arrayBuffer()), type: f.type || '' } : null;
     } catch { return null; }
   }
   const extFor = (type, path) => /png/.test(type) ? 'png' : /webp/.test(type) ? 'webp' : /gif/.test(type) ? 'gif' : /jpe?g/.test(type) ? 'jpg' : ((String(path).match(/\.(png|webp|gif|jpe?g)(\?|$)/i) || [])[1] || 'jpg').toLowerCase();
   // A downscaled JPEG data URL, so an SVG or HTML file carries its own pictures.
   async function dataUrl(path, maxW) {
-    const f = path && window.StelloApp && await window.StelloApp.picFile(path).catch(() => null);
+    const f = path && window.SenapsoApp && await window.SenapsoApp.picFile(path).catch(() => null);
     if (!f) return null;
     const src = URL.createObjectURL(f);
     try { return await drawn(src, maxW); } finally { URL.revokeObjectURL(src); }
@@ -111,7 +111,7 @@
     return fm.join('\n') + body.join('\n');
   }
   function overviewMd(m) {
-    const L = [`# ${m.name}`, '', `${m.cards.length} items · exported from Stello ${new Date().toISOString().slice(0, 10)}`, '', 'In this folder: `items/` (one Markdown file per item), `images/` (covers), `canvas.json` (the canvas and item data).', ''];
+    const L = [`# ${m.name}`, '', `${m.cards.length} items · exported from Senapso ${new Date().toISOString().slice(0, 10)}`, '', 'In this folder: `items/` (one Markdown file per item), `images/` (covers), `canvas.json` (the canvas and item data).', ''];
     if (m.groups.length) {
       L.push('## Groups', '');
       m.groups.forEach(g => { L.push(`### ${g.pills.join(' · ')}`, ''); g.slugs.forEach(s => { const c = m.bySlug.get(s); if (c) L.push(`- [${c.item.title || c.item.domain || s}](items/${c.file})`); }); L.push(''); });
@@ -179,7 +179,7 @@ ${opts && opts.print ? `@page{size:${Wd > Ht ? 'landscape' : 'portrait'};margin:
     return s + '</svg>';
   }
   function designBrief(m) {
-    const L = [`# ${m.name}`, '', 'A Stello canvas: saved references arranged and grouped by hand. Use it as the reference board for a design.', ''];
+    const L = [`# ${m.name}`, '', 'A Senapso canvas: saved references arranged and grouped by hand. Use it as the reference board for a design.', ''];
     m.groups.forEach(g => {
       L.push(`## ${g.pills.join(' · ')}`, '');
       g.slugs.forEach(s => { const c = m.bySlug.get(s); if (!c) return; const it = c.item; L.push(`- ${it.title || it.domain}${urlOf(it) ? ` (${urlOf(it)})` : ''}${c.image ? `\n  image: ${abs(c.image)}` : ''}${tagsOf(it, 'style').length ? `\n  style: ${tagsOf(it, 'style').slice(0, 5).join(', ')}` : ''}${tagsOf(it, 'color').length ? `\n  colours: ${tagsOf(it, 'color').slice(0, 4).join(', ')}` : ''}${c.state ? `\n  marked: ${c.state}${c.reason ? ' (' + c.reason + ')' : ''}` : ''}`); });
@@ -202,7 +202,7 @@ ${opts && opts.print ? `@page{size:${Wd > Ht ? 'landscape' : 'portrait'};margin:
   };
   async function run(fmt, m, toast) {
     const base = slugName(m.name);
-    const json = () => JSON.stringify({ format: 'stello-canvas', version: 2, exported_at: new Date().toISOString(), canvas: m.doc, items: m.cards.map(c => ({ slug: c.slug, title: c.item.title, url: urlOf(c.item), domain: c.item.domain, kind: c.item.kind, image: c.image ? abs(c.image) : null, tags: c.item.tags, summary: c.item.summary, x: c.x, y: c.y, w: c.w, h: c.h, groups: c.groups, file: c.file ? 'items/' + c.file : null, image_file: c.imageFile ? 'images/' + c.imageFile : null })) }, null, 2);
+    const json = () => JSON.stringify({ format: 'senapso-canvas', version: 2, exported_at: new Date().toISOString(), canvas: m.doc, items: m.cards.map(c => ({ slug: c.slug, title: c.item.title, url: urlOf(c.item), domain: c.item.domain, kind: c.item.kind, image: c.image ? abs(c.image) : null, tags: c.item.tags, summary: c.item.summary, x: c.x, y: c.y, w: c.w, h: c.h, groups: c.groups, file: c.file ? 'items/' + c.file : null, image_file: c.imageFile ? 'images/' + c.imageFile : null })) }, null, 2);
     if (fmt === 'package') {
       toast(`Preparing ${m.cards.length} items…`);
       const files = [];
@@ -244,5 +244,5 @@ ${opts && opts.print ? `@page{size:${Wd > Ht ? 'landscape' : 'portrait'};margin:
     }
   }
 
-  window.StelloCanvasExport = { FORMATS, run, zip, crc32 };
+  window.SenapsoCanvasExport = { FORMATS, run, zip, crc32 };
 })();

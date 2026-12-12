@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Bring the Cosmos notes (the old cosmos/ topic notes, now iCloud Drive/Stello/Cosmos)
- * into the Stello library, with no duplicates.
+ * Bring the Cosmos notes (the old cosmos/ topic notes, now iCloud Drive/Senapso/Cosmos)
+ * into the Senapso library, with no duplicates.
  *
  *   node scripts/import-cosmos.mjs --dir "<Cosmos folder>"            plan only (default): prints counts, writes nothing
  *   node scripts/import-cosmos.mjs --dir "<Cosmos folder>" --apply    import
  *
- *   --base <url>      Worker origin (default https://stello.arjunphlox.workers.dev)
- *   --token <t>       device token (or STELLO_TOKEN); default: pair now
+ *   --base <url>      Worker origin (default https://senapso.arjunphlox.workers.dev)
+ *   --token <t>       device token (or SENAPSO_TOKEN); default: pair now
  *   --no-covers       skip fetching og:image covers for new links
  *   --concurrency <n> parallel cover fetches and uploads (default 20)
  *   --work-notes <m>  canvas (default, Arjun's pick) | tag | drop: the notes named after
@@ -30,7 +30,7 @@
  *     normal edits. Images go to /api/sync/image (content-addressed).
  *   - Before the import, every library item's collection tags fold the same way (a kind
  *     only on plain links). The items' before-state is saved to
- *     ~/Documents/Stello-backups/collections-before-<date>.json first. --no-fold skips it.
+ *     ~/Documents/Senapso-backups/collections-before-<date>.json first. --no-fold skips it.
  * Re-running is safe: items it made are found by URL or image hash and left alone.
  */
 import { readFile, readdir, writeFile, mkdir } from 'node:fs/promises';
@@ -47,7 +47,7 @@ import { foldCollections } from '../src/lib/collection-map.js';
 const args = parseArgs(process.argv.slice(2));
 if (!args.dir) die('Pass --dir "<Cosmos folder>".');
 const DIR = resolve(String(args.dir).replace(/^~(?=$|\/)/, homedir()));
-const BASE = (args.base || 'https://stello.arjunphlox.workers.dev').replace(/\/$/, '');
+const BASE = (args.base || 'https://senapso.arjunphlox.workers.dev').replace(/\/$/, '');
 const APPLY = !!args.apply;
 const WORK_NOTES = new Set(['aampe', 'huegrid', 'huegrid-gifts', 'scapia', 'sots', 'small-wins']);
 const WORK = ['tag', 'drop'].includes(args['work-notes']) ? args['work-notes'] : 'canvas';
@@ -100,7 +100,7 @@ async function main() {
   const records = [...byKey.values()];
 
   // 3. The library as it is now.
-  let token = args.token || process.env.STELLO_TOKEN || '';
+  let token = args.token || process.env.SENAPSO_TOKEN || '';
   let paired = false;
   if (!token) { token = await pair(); paired = true; }
   const api = (path, init = {}) => fetchJson(`${BASE}${path}`, { ...init, headers: { authorization: `Bearer ${token}`, ...(init.headers || {}) } });
@@ -164,7 +164,7 @@ async function main() {
     if (!APPLY) { log('Plan only. Re-run with --apply to import.'); return; }
 
     if (folds.length) {
-      const dir = join(homedir(), 'Documents', 'Stello-backups');
+      const dir = join(homedir(), 'Documents', 'Senapso-backups');
       await mkdir(dir, { recursive: true });
       const file = join(dir, `collections-before-${new Date().toISOString().slice(0, 10)}.json`);
       await writeFile(file, JSON.stringify(folds.map((f) => ({ id: f.item.id, slug: f.item.slug, kind: f.item.kind, tags: f.item.tags })), null, 1));
@@ -315,7 +315,7 @@ async function walk(dir) {
 }
 async function pair() {
   const start = await fetchJson(`${BASE}/api/pair/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ label: 'Cosmos import' }) });
-  log(`Approve this in Stello: ${start.url}  (code ${start.code})`);
+  log(`Approve this in Senapso: ${start.url}  (code ${start.code})`);
   if (process.platform === 'darwin') execFile('open', [start.url], () => {});
   const until = Date.now() + (start.expires_in || 600) * 1000;
   while (Date.now() < until) {

@@ -1,5 +1,5 @@
 /**
- * The Stello engine: everything that turns a link or a file into a well-described
+ * The Senapso engine: everything that turns a link or a file into a well-described
  * item, with no storage of its own. Plan: docs/plans/folder-engine.md (phase 1).
  *
  *   read(input)        page → item header in folder-v2 shape (kind, typed meta, rule tags,

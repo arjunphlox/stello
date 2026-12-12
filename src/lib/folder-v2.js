@@ -1,12 +1,12 @@
 /**
- * The Stello folder format, version 2. Plan: docs/plans/folder-engine.md ("Format v2").
+ * The Senapso folder format, version 2. Plan: docs/plans/folder-engine.md ("Format v2").
  *
  *   items/<YYYY>/<MM>/<name>.md     one file per saved thing (link, tool, post, typeface…)
  *   people/<name>.md                people and organisations (individual, studio, foundry, brand, maker)
  *   places/<name>.md                places (countries, cities)
- *   media/<name>/<n>.<ext>          images Stello downloaded (unchanged from v1)
+ *   media/<name>/<n>.<ext>          images Senapso downloaded (unchanged from v1)
  *   projects/<id>.canvas            canvases (JSON Canvas)
- *   stello.json                     { format, version: 2, counts, profile: { name, designation, photo } }
+ *   senapso.json                     { format, version: 2, counts, profile: { name, designation, photo } }
  *
  * Nothing is stored twice. Items point at people and places by id (`people:`,
  * `places:`); only the item records the link, and the
@@ -23,7 +23,7 @@ import { foldCollections } from './collection-map.js';
 
 export const FORMAT_VERSION_2 = 2;
 
-/** The v2 layout, as written into stello.json. */
+/** The v2 layout, as written into senapso.json. */
 export const LAYOUT_V2 = {
   items: 'items/<year>/<month>/<name>.md', people: 'people/<name>.md', places: 'places/<name>.md',
   media: 'media/<name>/', projects: 'projects/*.canvas',

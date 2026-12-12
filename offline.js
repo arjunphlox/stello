@@ -1,16 +1,16 @@
-/* === Stello — offline copy of the library (web) ===
+/* === Senapso — offline copy of the library (web) ===
  *
  * Three layers, all on this device only:
  *   1. Text of every item (IndexedDB `items`), so the grid, search and
  *      filters work with no network. ~2 KB per item, ~20 MB at 10k items.
- *   2. Images for the "offline set" (Cache Storage `stello-offline-img-v1`):
+ *   2. Images for the "offline set" (Cache Storage `senapso-offline-img-v1`):
  *      every item saved in the last 4 weeks, then items the user picked with
  *      "Save Offline", newest pick first, capped at OFFLINE_CAP items.
  *   3. The app itself, cached by sw.js.
  *
  * sw.js answers /img/* from layer 2 first, so the same <img src> works
  * online and offline. Changes made offline are not queued: writes need the
- * network (see Stello.apiFetch).
+ * network (see Senapso.apiFetch).
  */
 (function (root) {
   'use strict';
@@ -20,8 +20,8 @@
   const OPENED_DAYS = 30;
   const OFFLINE_WIDTH = 1200; // matches images.OFFLINE_WIDTH on the Worker
   // v2: offline copies are the ≤1200px versions (v1 held full-size originals).
-  const IMG_CACHE = 'stello-offline-img-v2';
-  const DB_NAME = 'stello-offline';
+  const IMG_CACHE = 'senapso-offline-img-v2';
+  const DB_NAME = 'senapso-offline';
   const DB_VERSION = 1;
   const FETCH_CONCURRENCY = 4;
 
@@ -215,7 +215,7 @@
     const pins = await loadPins();
     const set = pickOfflineSet(items, pins);
     _offlineSlugs = set.slugs;
-    root.dispatchEvent(new CustomEvent('stello:offline-set', { detail: set }));
+    root.dispatchEvent(new CustomEvent('senapso:offline-set', { detail: set }));
 
     const want = new Map(); // path → URL to download
     for (const item of items) if (set.slugs.has(item.slug)) imageFetches(item).forEach(f => want.set(f.path, f.fetch));
@@ -248,7 +248,7 @@
   async function clearAll() {
     _pins = null; _offlineSlugs = new Set();
     try {
-      if (root.caches) for (const k of await caches.keys()) if (k.startsWith('stello-offline-img-')) await caches.delete(k);
+      if (root.caches) for (const k of await caches.keys()) if (k.startsWith('senapso-offline-img-')) await caches.delete(k);
     } catch {}
     try {
       const db = await openDb();
@@ -265,7 +265,7 @@
     // Local dev serves from localhost; a cached shell there would hide edits.
     const local = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
     let devOptIn = false;
-    try { devOptIn = localStorage.getItem('stello.sw.dev') === '1'; } catch {}
+    try { devOptIn = localStorage.getItem('senapso.sw.dev') === '1'; } catch {}
     if (local && !devOptIn) return;
     navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then(reg => {
       // Tell the worker which files this page loaded, so the next offline
@@ -284,5 +284,5 @@
     saveLibrary, loadLibrary, loadPins, setPinned, isPinned,
     syncImages, isOffline, offlineCount, clearAll, registerServiceWorker,
   });
-  root.StelloOffline = api;
+  root.SenapsoOffline = api;
 })(typeof self !== 'undefined' ? self : this);

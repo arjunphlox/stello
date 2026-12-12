@@ -1,4 +1,4 @@
-// Port of StelloTests/MusicEnrichmentTests.swift (mood / why-saved vocabulary, panel-row
+// Port of SenapsoTests/MusicEnrichmentTests.swift (mood / why-saved vocabulary, panel-row
 // and SwiftData tests stay with the Apple app).
 import { test } from 'node:test';
 import { eq } from './readers-helpers.js';
