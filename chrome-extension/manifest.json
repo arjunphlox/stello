@@ -27,6 +27,8 @@
   "content_scripts": [
     {
       "matches": [
+        "https://senapso.com/*",
+        "https://senapso.app/*",
         "https://stello.arjunphlox.workers.dev/*",
         "http://localhost/*",
         "http://127.0.0.1/*"

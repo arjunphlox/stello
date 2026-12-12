@@ -16,7 +16,7 @@ Personal knowledge base — a rich item analysis and discovery tool with weighte
 ## Dev Commands
 
 - `npm run dev` — builds `dist/` (asset allowlist) then runs `wrangler dev` (plain files only since 2026-12-03).
-- Deploys are automatic: Cloudflare Workers Builds deploys every push to `main` (build `npm run build`, deploy `npx wrangler deploy`) to `stello.arjunphlox.workers.dev`. `npm run deploy` deploys by hand.
+- Deploys are automatic: Cloudflare Workers Builds deploys every push to `main` (build `npm run build`, deploy `npx wrangler deploy`) to `senapso.com` (custom domain added in the Cloudflare dashboard, Dec 2026; `senapso.app` and `www` forward there by a Cloudflare redirect rule) and `stello.arjunphlox.workers.dev`. `npm run deploy` deploys by hand.
 - `python3 -m http.server 8080` — static preview only, no auth or API (for CSS tweaks)
 
 ## Architecture
